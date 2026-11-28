@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:ismegg/design.dart';
 import 'package:ismegg/engine.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -13,6 +12,12 @@ import 'cinema_scene.dart';
 import 'title_page.dart';
 import 'native_engine.dart';
 import 'stream_player.dart';
+import 'desktop_style.dart';
+import 'desktop_poster.dart';
+import 'search_filters.dart';
+import 'setup_page.dart';
+
+export 'desktop_poster.dart' show DesktopPoster;
 
 Future<void> main()async{
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,20 +25,13 @@ Future<void> main()async{
   final prefs=await SharedPreferences.getInstance();
   runApp(DesktopApp(prefs:prefs,catalog:CinemetaDesktopCatalog()));
 }
-
 class DesktopApp extends StatelessWidget{
   final SharedPreferences prefs;
   final DesktopCatalog catalog;
   const DesktopApp({super.key,required this.prefs,required this.catalog});
-  @override Widget build(BuildContext context){
-    final theme=cinemaTheme();
-    return MaterialApp(title:'isme.gg Desktop',debugShowCheckedModeBanner:false,
-      theme:theme.copyWith(
-        colorScheme:theme.colorScheme.copyWith(secondary:CinemaColors.accent,
-          secondaryContainer:CinemaColors.panel,onSecondaryContainer:CinemaColors.ink),
-        textTheme:theme.textTheme.apply(fontFamily:'packages/ismegg/Poppins')),
-      home:DesktopHome(prefs:prefs,catalog:catalog));
-  }
+  @override Widget build(BuildContext context)=>MaterialApp(
+    title:'isme.gg Desktop',debugShowCheckedModeBanner:false,
+    theme:DesktopStyle.theme(),home:DesktopHome(prefs:prefs,catalog:catalog));
 }
 
 class DesktopHome extends StatefulWidget{
@@ -44,18 +42,21 @@ class DesktopHome extends StatefulWidget{
 }
 class _DesktopHomeState extends State<DesktopHome>{
   static const storageKey='desktop.saved.v1';
-  final search=TextEditingController();
-  final searchFocus=FocusNode();
+  final search=TextEditingController(),searchFocus=FocusNode();
   final scroll=ScrollController();
-  final saved=<String,Movie>{};
-  final watched=<String,Movie>{};
+  final saved=<String,Movie>{},watched=<String,Movie>{};
   DesktopPage page=DesktopPage.home;
-  List<Movie> items=[],pinoy=[],korean=[];
-  bool loading=true;
-  bool picking=false,saving=false;
-  int featuredIndex=0;
-  String? error;
-  int generation=0;
+  List<Movie> items=[],pinoy=[],korean=[],homeMovies=[],homeSeries=[];
+  bool loading=true,moviesLoading=true,seriesLoading=true;
+  String? error,moviesError,seriesError;
+  bool picking=false,saving=false,settings=false;
+  String settingsSection='Interface';
+  late bool setupDone=widget.prefs.getBool(desktopSetupKey)??false;
+  late bool reduceMotion=widget.prefs.getBool(desktopMotionKey)??false;
+  Movie? selected;
+  BrowseFilters filters=const BrowseFilters();
+  int featuredIndex=0,generation=0,homeGeneration=0;
+  double previousScroll=0;
   Timer? debounce;
   static const labels=['Home','Movies','Series','Search','My List'];
   static const icons=[Icons.home_outlined,Icons.movie_outlined,Icons.tv_outlined,
@@ -64,14 +65,10 @@ class _DesktopHomeState extends State<DesktopHome>{
   @override void initState(){
     super.initState();
     for(final row in widget.prefs.getStringList(storageKey)??[]){
-      try{
-        final m=Movie.fromJson(jsonDecode(row) as Map<String,dynamic>);
-        if(m.id.isNotEmpty&&m.title.isNotEmpty)saved[m.id]=m;
-      }catch(_){}
+      try{final m=Movie.fromJson(jsonDecode(row) as Map<String,dynamic>);
+        if(m.id.isNotEmpty&&m.title.isNotEmpty)saved[m.id]=m;}catch(_){}
     }
-    readWatched();
-    unawaited(loadRegional());
-    unawaited(load());
+    readWatched();unawaited(loadRegional());unawaited(loadHome());
   }
   Future<void> loadRegional()async{
     Future<List<Movie>> read(String name)async{
@@ -86,230 +83,330 @@ class _DesktopHomeState extends State<DesktopHome>{
   void readWatched(){
     watched.clear();
     for(final row in widget.prefs.getStringList('desktop.watched.v1')??[]){
-      try{
-        final m=Movie.fromJson(jsonDecode(row) as Map<String,dynamic>);
-        if(m.id.isNotEmpty&&m.title.isNotEmpty)watched[m.id]=m;
-      }catch(_){}
+      try{final m=Movie.fromJson(jsonDecode(row) as Map<String,dynamic>);
+        if(m.id.isNotEmpty&&m.title.isNotEmpty)watched[m.id]=m;}catch(_){}
     }
   }
   @override void dispose(){
-    debounce?.cancel();
-    search.dispose();searchFocus.dispose();scroll.dispose();
-    widget.catalog.close();
-    super.dispose();
+    DesktopPoster.dismissPreview();debounce?.cancel();
+    search.dispose();searchFocus.dispose();scroll.dispose();widget.catalog.close();super.dispose();
+  }
+  Future<void> loadHome()async{
+    final request=++homeGeneration;
+    setState((){moviesLoading=true;seriesLoading=true;moviesError=null;seriesError=null;});
+    Future<void> shelf(DesktopPage type)async{
+      try{
+        final rows=await widget.catalog.browse(type);
+        if(!mounted||request!=homeGeneration)return;
+        setState((){if(type==DesktopPage.movies){homeMovies=rows;moviesLoading=false;}
+          else{homeSeries=rows;seriesLoading=false;}});
+      }catch(_){
+        if(!mounted||request!=homeGeneration)return;
+        setState((){if(type==DesktopPage.movies){moviesError='Movies unavailable';moviesLoading=false;}
+          else{seriesError='Series unavailable';seriesLoading=false;}});
+      }
+    }
+    await Future.wait([shelf(DesktopPage.movies),shelf(DesktopPage.series)]);
   }
   Future<void> load()async{
     final request=++generation;
-    if(page==DesktopPage.saved){
-      setState((){loading=false;error=null;items=saved.values.toList();});
-      return;
+    final current=page;
+    if(current==DesktopPage.home){await loadHome();return;}
+    if(current==DesktopPage.saved){
+      setState((){loading=false;error=null;items=saved.values.toList();});return;
     }
-    final q=page==DesktopPage.search?search.text.trim():'';
-    setState((){loading=true;error=null;items=[];});
+    final q=current==DesktopPage.search?search.text.trim():'';
+    setState((){loading=true;error=null;});
     try{
-      final result=await widget.catalog.browse(page,query:q);
-      if(mounted&&request==generation)setState((){items=result;loading=false;});
+      final result=await widget.catalog.browse(current,query:q);
+      if(mounted&&request==generation&&page==current)setState((){items=result;loading=false;});
     }catch(_){
-      if(mounted&&request==generation)setState((){error='Could not load the catalog. Check your connection and try again.';loading=false;});
+      if(mounted&&request==generation&&page==current)setState((){error='Could not refresh titles. Check your connection.';loading=false;});
     }
   }
-  void navigate(DesktopPage next){
-    debounce?.cancel();
+  void navigate(DesktopPage next,{BrowseFilters? preset,bool focusSearch=false}){
+    DesktopPoster.dismissPreview();debounce?.cancel();++generation;
     if(scroll.hasClients)scroll.jumpTo(0);
-    setState((){page=next;featuredIndex=0;});
-    unawaited(load());
-    if(next==DesktopPage.search){
-      WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&page==next)searchFocus.requestFocus();});
+    setState((){
+      if(page!=next){items=[];error=null;loading=true;}
+      page=next;selected=null;settings=false;featuredIndex=0;
+      if(preset!=null){filters=preset;search.clear();}
+    });
+    if(next==DesktopPage.home){
+      if(homeMovies.isEmpty&&homeSeries.isEmpty&&!moviesLoading&&!seriesLoading)unawaited(loadHome());
+    }else{unawaited(load());}
+    if(next==DesktopPage.search&&focusSearch){
+      WidgetsBinding.instance.addPostFrameCallback((_){if(mounted&&page==next&&selected==null)searchFocus.requestFocus();});
     }else{searchFocus.unfocus();}
   }
   void searchChanged(String value){
-    debounce?.cancel();
-    ++generation;
-    setState((){items=[];loading=value.trim().isNotEmpty;error=null;});
+    debounce?.cancel();++generation;
+    setState((){loading=true;error=null;});
     debounce=Timer(const Duration(milliseconds:350),()=>unawaited(load()));
   }
-  Future<void> toggleSaved(Movie movie)async{
-    if(saving)return;
-    saving=true;
-    final wasSaved=saved.containsKey(movie.id);
+  Future<bool> toggleSaved(Movie movie)async{
+    if(saving)return saved.containsKey(movie.id);
+    saving=true;final wasSaved=saved.containsKey(movie.id);
     final updated=Map<String,Movie>.of(saved);
     if(wasSaved){updated.remove(movie.id);}else{updated[movie.id]=movie;}
     try{
-      if(!await widget.prefs.setStringList(storageKey,updated.values.map((m)=>jsonEncode(m.toJson())).toList())){
-        throw StateError('Save failed');
-      }
-      if(!mounted)return;
-      setState((){
-        saved..clear()..addAll(updated);
-        if(page==DesktopPage.saved)items=saved.values.toList();
-      });
+      if(!await widget.prefs.setStringList(storageKey,updated.values.map((m)=>jsonEncode(m.toJson())).toList()))throw StateError('Save failed');
+      if(mounted)setState((){saved..clear()..addAll(updated);
+        if(page==DesktopPage.saved)items=saved.values.toList();});
+      return !wasSaved;
     }catch(_){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save your list.')));
+      return wasSaved;
     }finally{saving=false;}
   }
   Future<void> openVideo()async{
     if(picking)return;
-    picking=true;
+    picking=true;DesktopPoster.dismissPreview();
     try{
       final file=await openFile(acceptedTypeGroups:const [
         XTypeGroup(label:'Video files',extensions:['mp4','mkv','webm','mov','avi','m4v','ts']),
       ]);
       if(file==null||!mounted)return;
       await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>DesktopLocalPlayer(path:file.path)));
-    }catch(_){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open a video file.')));
-    }finally{picking=false;}
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open a video file.')));}
+    finally{picking=false;}
   }
   Future<void> play(Movie movie,{String episode=''})async{
+    DesktopPoster.dismissPreview();
     if(!DesktopNativeEngine.available){
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Prepare the native desktop engine to watch online.')));
-      return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Prepare the native desktop engine to watch online.')));return;
     }
     await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>
       DesktopStreamPlayer(movie:movie,prefs:widget.prefs,episode:episode)));
     if(mounted)setState(readWatched);
   }
-  Future<void> details(Movie m)async{
-    await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>DesktopTitlePage(
-      movie:m,initialSaved:saved.containsKey(m.id),catalog:widget.catalog,
-      onSave:()=>toggleSaved(m),onPlay:(episode)=>play(m,episode:episode))));
+  void details(Movie m){
+    DesktopPoster.dismissPreview();searchFocus.unfocus();
+    if(selected==null&&scroll.hasClients)previousScroll=scroll.offset;
+    setState((){selected=m;settings=false;});
   }
+  void back(){
+    if(DesktopPoster.hasPreview){DesktopPoster.dismissPreview();return;}
+    if(selected!=null||settings){
+      setState((){selected=null;settings=false;});
+      WidgetsBinding.instance.addPostFrameCallback((_){
+        if(mounted&&scroll.hasClients)scroll.jumpTo(previousScroll.clamp(0.0,scroll.position.maxScrollExtent).toDouble());
+      });
+    }else if(page!=DesktopPage.home){navigate(DesktopPage.home);}
+  }
+  void openSettings(){
+    DesktopPoster.dismissPreview();
+    if(selected==null&&scroll.hasClients)previousScroll=scroll.offset;
+    setState((){settings=true;selected=null;});
+  }
+  void motion(bool value){
+    setState(()=>reduceMotion=value);
+    unawaited(widget.prefs.setBool(desktopMotionKey,value));
+  }
+  Future<void> finishSetup()async{
+    if(!await widget.prefs.setBool(desktopSetupKey,true))throw StateError('Save failed');
+    if(mounted)setState(()=>setupDone=true);
+  }
+  List<Movie> unique(Iterable<Movie> rows){
+    final seen=<String>{};return rows.where((m)=>seen.add(m.id)).toList();
+  }
+  List<Movie> get catalogRows=>unique([...homeMovies,...homeSeries,...items,...pinoy,...korean]);
   Widget poster(Movie m)=>DesktopPoster(key:ValueKey(m.id),movie:m,saved:saved.containsKey(m.id),
-    onOpen:()=>unawaited(details(m)),onSave:()=>unawaited(toggleSaved(m)));
+    onOpen:()=>details(m),onSave:()=>unawaited(toggleSaved(m)));
+  List<Movie> related(Movie m){
+    final genres=m.genre.split(',').map((s)=>s.trim().toLowerCase()).where((s)=>s.isNotEmpty).toSet();
+    return catalogRows.where((other)=>other.id!=m.id&&other.episodic==m.episodic&&
+      other.genre.split(',').any((g)=>genres.contains(g.trim().toLowerCase()))).toList();
+  }
+  Widget shelfSkeleton(String title)=>Padding(padding:const EdgeInsets.fromLTRB(24,12,24,20),child:Column(
+    crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(title,style:const TextStyle(fontWeight:FontWeight.w600)),const SizedBox(height:12),
+      SizedBox(height:245,child:ListView.separated(physics:const NeverScrollableScrollPhysics(),
+        scrollDirection:Axis.horizontal,itemCount:14,separatorBuilder:(_,__)=>const SizedBox(width:14),
+        itemBuilder:(_,__)=>const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          DesktopSkeleton(width:154,height:216),SizedBox(height:8),DesktopSkeleton(width:110,height:12),
+        ]))),
+    ]));
+  Widget shelfError(String message)=>Padding(padding:const EdgeInsets.symmetric(horizontal:24,vertical:14),
+    child:Row(children:[Expanded(child:Text(message,style:const TextStyle(color:DesktopStyle.muted))),
+      TextButton(onPressed:()=>unawaited(loadHome()),child:const Text('Retry'))]));
   Widget cinematicHome(){
-    final candidates=items.where((m)=>m.backdrop.isNotEmpty).take(6).toList();
-    final featured=candidates.isEmpty?items.first:candidates[featuredIndex%candidates.length];
-    final movies=items.where((m)=>!m.episodic&&m.id!=featured.id).toList();
-    final series=items.where((m)=>m.episodic&&m.id!=featured.id).toList();
-    final resume=watched.values.toList();
+    final all=unique([...homeMovies,...homeSeries]);
+    final candidates=all.where((m)=>m.backdrop.isNotEmpty).take(8).toList();
+    final features=candidates.isEmpty?all.take(8).toList():candidates;
+    final featured=features.isEmpty?null:features[featuredIndex%features.length];
+    Widget selector()=>Row(mainAxisSize:MainAxisSize.min,children:[
+      IconButton(tooltip:'Previous feature',iconSize:18,
+        onPressed:()=>setState(()=>featuredIndex=(featuredIndex+features.length-1)%features.length),icon:const Icon(Icons.chevron_left)),
+      for(var i=0;i<features.length;i++)Tooltip(message:'Feature ${i+1}',child:InkWell(
+        onTap:()=>setState(()=>featuredIndex=i),child:Padding(padding:const EdgeInsets.symmetric(vertical:14,horizontal:3),
+          child:Container(width:i==featuredIndex%features.length?24:12,height:3,
+            decoration:BoxDecoration(color:i==featuredIndex%features.length?DesktopStyle.accent:DesktopStyle.line,
+              borderRadius:BorderRadius.circular(3)))))),
+      IconButton(tooltip:'Next feature',iconSize:18,
+        onPressed:()=>setState(()=>featuredIndex=(featuredIndex+1)%features.length),icon:const Icon(Icons.chevron_right)),
+    ]);
+    return LayoutBuilder(builder:(context,box){
+      final heroHeight=(box.maxHeight*.79).clamp(360.0,1000.0).toDouble();
+      return CustomScrollView(key:const PageStorageKey('home'),controller:scroll,slivers:[
+        SliverToBoxAdapter(child:featured!=null?CinemaScene(movie:featured,height:heroHeight,
+          saved:saved.containsKey(featured.id),onSave:()=>unawaited(toggleSaved(featured)),
+          onDetails:()=>details(featured),onPlay:DesktopNativeEngine.available&&!featured.episodic?()=>unawaited(play(featured)):null,
+          footer:features.length>1?selector():null):moviesLoading||seriesLoading?
+          DesktopSkeleton(height:heroHeight):shelfError('Featured titles could not load.')),
+        SliverToBoxAdapter(child:CinemaShelf(title:'Continue watching',movies:watched.values.toList(),poster:(m)=>DesktopPoster(
+          movie:m,saved:saved.containsKey(m.id),onSave:()=>unawaited(toggleSaved(m)),onOpen:(){
+            final episode=widget.prefs.getString('desktop.lastEpisode.${m.id}')??'';
+            if(DesktopNativeEngine.available&&(!m.episodic||episode.isNotEmpty)){unawaited(play(m,episode:episode));}
+            else{details(m);}
+          }))),
+        SliverToBoxAdapter(child:homeMovies.isEmpty&&moviesLoading?shelfSkeleton('Discover movies'):
+          moviesError!=null&&homeMovies.isEmpty?shelfError(moviesError!):CinemaShelf(title:'Discover movies',
+            movies:homeMovies,poster:poster,onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Movies')))),
+        SliverToBoxAdapter(child:homeSeries.isEmpty&&seriesLoading?shelfSkeleton('Series to explore'):
+          seriesError!=null&&homeSeries.isEmpty?shelfError(seriesError!):CinemaShelf(title:'Series to explore',
+            movies:homeSeries,poster:poster,onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Series')))),
+        SliverToBoxAdapter(child:CinemaShelf(title:'Filipino cinema',movies:pinoy,poster:poster,
+          onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(collection:'Filipino')))),
+        SliverToBoxAdapter(child:CinemaShelf(title:'Korean cinema',movies:korean,poster:poster,
+          onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(collection:'Korean')))),
+        SliverToBoxAdapter(child:CinemaShelf(title:'My List',movies:saved.values.toList(),poster:poster,
+          onMore:()=>navigate(DesktopPage.saved))),
+      ]);
+    });
+  }
+  Widget gridPage(){
+    final regional=filters.collection=='Filipino'?pinoy:filters.collection=='Korean'?korean:unique([...pinoy,...korean]);
+    final q=search.text.trim().toLowerCase();
+    final base=page==DesktopPage.search?unique([
+      if(filters.collection=='All')...items,
+      ...regional.where((m)=>q.isEmpty||m.title.toLowerCase().contains(q)),
+      if(filters.collection!='All')...items,
+    ]):items;
+    final shown=page==DesktopPage.search?filters.apply(base,
+      filipino:pinoy.map((m)=>m.id).toSet(),korean:korean.map((m)=>m.id).toSet()):base;
     return CustomScrollView(controller:scroll,slivers:[
-      SliverToBoxAdapter(child:LayoutBuilder(builder:(context,box)=>CinemaScene(
-        movie:featured,height:(box.maxWidth*.40).clamp(430.0,720.0).toDouble(),saved:saved.containsKey(featured.id),
-        onSave:()=>unawaited(toggleSaved(featured)),onDetails:()=>unawaited(details(featured)),
-        onPlay:DesktopNativeEngine.available&&!featured.episodic?()=>unawaited(play(featured)):null,
-        footer:candidates.length>1?Row(mainAxisSize:MainAxisSize.min,children:[
-          IconButton(tooltip:'Previous feature',onPressed:()=>setState(()=>featuredIndex=(featuredIndex+candidates.length-1)%candidates.length),icon:const Icon(Icons.chevron_left)),
-          Text('${featuredIndex%candidates.length+1} / ${candidates.length}',style:const TextStyle(color:CinemaColors.muted)),
-          IconButton(tooltip:'Next feature',onPressed:()=>setState(()=>featuredIndex=(featuredIndex+1)%candidates.length),icon:const Icon(Icons.chevron_right)),
-        ]):null,
-      ))),
-      SliverToBoxAdapter(child:CinemaShelf(title:'Continue watching',movies:resume,poster:(m)=>DesktopPoster(
-        movie:m,saved:saved.containsKey(m.id),onSave:()=>unawaited(toggleSaved(m)),
-        onOpen:(){
-          final episode=widget.prefs.getString('desktop.lastEpisode.${m.id}')??'';
-          if(DesktopNativeEngine.available&&(!m.episodic||episode.isNotEmpty)){
-            unawaited(play(m,episode:episode));
-          }else{unawaited(details(m));}
-        }))),
-      SliverToBoxAdapter(child:CinemaShelf(title:'Discover movies',movies:movies,poster:poster)),
-      SliverToBoxAdapter(child:CinemaShelf(title:'Series to explore',movies:series,poster:poster)),
-      SliverToBoxAdapter(child:CinemaShelf(title:'Filipino cinema',movies:pinoy,poster:poster)),
-      SliverToBoxAdapter(child:CinemaShelf(title:'Korean cinema',movies:korean,poster:poster)),
-      SliverToBoxAdapter(child:CinemaShelf(title:'My List',movies:saved.values.toList(),poster:poster)),
+      SliverToBoxAdapter(child:page==DesktopPage.search?DesktopSearchFilters(
+        controller:search,focus:searchFocus,onQuery:searchChanged,filters:filters,
+        available:base,onChange:(v){DesktopPoster.dismissPreview();setState(()=>filters=v);}):
+        Padding(padding:const EdgeInsets.fromLTRB(24,20,24,18),child:Text(labels[page.index],
+          style:const TextStyle(fontSize:24,fontWeight:FontWeight.w700)))),
+      if(loading)const SliverToBoxAdapter(child:LinearProgressIndicator(minHeight:2)),
+      if(error!=null)SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(24),child:Row(children:[
+        Expanded(child:Text(error!)),TextButton(onPressed:()=>unawaited(load()),child:const Text('Retry')),
+      ]))),
+      if(shown.isEmpty&&!loading&&error==null)SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.all(48),
+        child:Center(child:Text(page==DesktopPage.saved?'Your list is empty.':'No titles match your filters.')))),
+      if(shown.isNotEmpty||loading)SliverPadding(padding:const EdgeInsets.fromLTRB(24,14,24,24),
+        sliver:SliverGrid(delegate:SliverChildBuilderDelegate((context,i)=>shown.isEmpty?
+          const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Expanded(child:DesktopSkeleton(width:double.infinity)),SizedBox(height:6),DesktopSkeleton(width:110,height:12),
+          ]):poster(shown[i]),childCount:shown.isEmpty?24:shown.length),
+          gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent:178,
+            crossAxisSpacing:14,mainAxisSpacing:18,childAspectRatio:.55))),
     ]);
   }
-
-  @override Widget build(BuildContext context)=>CallbackShortcuts(
-    bindings:{
-      const SingleActivator(LogicalKeyboardKey.keyK,control:true):()=>navigate(DesktopPage.search),
+  Widget railButton(String label,IconData icon,bool active,VoidCallback action)=>Padding(
+    padding:const EdgeInsets.symmetric(horizontal:5,vertical:2),child:Tooltip(message:label,
+      child:IconButton(onPressed:action,icon:Icon(icon,size:20),style:IconButton.styleFrom(
+        foregroundColor:active?DesktopStyle.canvas:DesktopStyle.muted,
+        backgroundColor:active?DesktopStyle.ink:Colors.transparent,
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(4)),
+        minimumSize:const Size(44,42),padding:EdgeInsets.zero))));
+  Widget rail()=>SizedBox(width:DesktopStyle.railWidth,child:ColoredBox(color:DesktopStyle.rail,
+    child:Column(children:[
+      Padding(padding:const EdgeInsets.symmetric(vertical:14),child:Text.rich(TextSpan(
+        style:const TextStyle(fontSize:12,fontWeight:FontWeight.w800),
+        children:const [TextSpan(text:'isme'),TextSpan(text:'.gg',style:TextStyle(color:DesktopStyle.accent))]))),
+      Expanded(child:ListView(padding:EdgeInsets.zero,children:[
+        for(final i in [0,3,1,2,4])railButton(labels[i],icons[i],!settings&&page.index==i,
+          ()=>navigate(DesktopPage.values[i],focusSearch:i==3)),
+      ])),
+      railButton('Open file',Icons.folder_open_outlined,false,()=>unawaited(openVideo())),
+      railButton('Settings',Icons.settings_outlined,settings,openSettings),
+      const SizedBox(height:10),
+    ])));
+  Widget settingsPage()=>LayoutBuilder(builder:(context,box){
+    const sections=['Interface','Playback','App'];
+    final compact=box.maxWidth<650;
+    final body=Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(settingsSection,style:const TextStyle(fontSize:19,fontWeight:FontWeight.w700)),
+      const SizedBox(height:16),
+      if(settingsSection=='Interface')...[
+        SwitchListTile(contentPadding:EdgeInsets.zero,value:reduceMotion,onChanged:motion,title:const Text('Reduce motion'),
+          subtitle:const Text('Disable decorative transitions and automatic hover previews.')),
+        const SizedBox(height:22),
+        const Text('Appearance',style:TextStyle(fontWeight:FontWeight.w600)),
+        const SizedBox(height:10),
+        Container(width:double.infinity,padding:const EdgeInsets.all(18),
+          decoration:BoxDecoration(color:DesktopStyle.panel,border:Border.all(color:DesktopStyle.accent),
+            borderRadius:BorderRadius.circular(DesktopStyle.radius)),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('isme.gg dark',style:TextStyle(fontSize:16,fontWeight:FontWeight.w700)),
+            const SizedBox(height:8),const Text('Artwork-first cinema palette',style:TextStyle(color:DesktopStyle.muted)),
+            const SizedBox(height:12),
+            Wrap(spacing:8,children:[for(final c in [DesktopStyle.canvas,DesktopStyle.panel,DesktopStyle.ink,DesktopStyle.accent])
+              Container(width:36,height:36,decoration:BoxDecoration(color:c,border:Border.all(color:DesktopStyle.line),
+                borderRadius:BorderRadius.circular(4)))]),
+          ])),
+      ]else if(settingsSection=='Playback')...[
+        ListTile(contentPadding:EdgeInsets.zero,title:Text(DesktopNativeEngine.available?'Native engine detected':'Native engine not prepared'),
+          subtitle:const Text('The native engine runs on this computer. Media is not hosted by isme.gg.'),
+          leading:const Icon(Icons.memory)),
+        const Divider(),
+        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Open local video'),subtitle:const Text('Choose a file to play'),
+          trailing:const Icon(Icons.folder_open),onTap:()=>unawaited(openVideo())),
+      ]else...[
+        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Revisit first-run setup'),trailing:const Icon(Icons.chevron_right),
+          onTap:()=>setState(()=>setupDone=false)),
+        const Divider(),
+        const ListTile(contentPadding:EdgeInsets.zero,title:Text('Keyboard shortcuts'),
+          subtitle:Text('Ctrl+K Search / Ctrl+O Open file / Ctrl+R Refresh / Escape Back')),
+      ],
+    ]);
+    Widget category(String section)=>TextButton(
+      style:TextButton.styleFrom(alignment:Alignment.centerLeft,
+        backgroundColor:section==settingsSection?DesktopStyle.ink:Colors.transparent,
+        foregroundColor:section==settingsSection?DesktopStyle.canvas:DesktopStyle.muted,
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(4))),
+      onPressed:()=>setState(()=>settingsSection=section),child:Text(section));
+    return Padding(padding:const EdgeInsets.fromLTRB(24,20,24,0),child:Column(
+      crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Settings',style:TextStyle(fontSize:24,fontWeight:FontWeight.w700)),
+        const SizedBox(height:6),const Text('Make isme.gg yours.',style:TextStyle(color:DesktopStyle.muted)),
+        const SizedBox(height:18),
+        if(compact)Wrap(spacing:8,children:[for(final s in sections)category(s)]),
+        if(compact)const SizedBox(height:14),
+        Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          if(!compact)SizedBox(width:190,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,
+            children:[for(final s in sections)category(s)])),
+          if(!compact)const SizedBox(width:24),
+          Expanded(child:SingleChildScrollView(key:ValueKey(settingsSection),
+            child:Align(alignment:Alignment.topLeft,child:ConstrainedBox(
+              constraints:const BoxConstraints(maxWidth:960),child:body)))),
+        ])),
+      ]));
+  });
+  Widget content(){
+    final m=selected;
+    if(settings)return settingsPage();
+    if(m!=null)return DesktopTitlePage(key:ValueKey(m.id),movie:m,initialSaved:saved.containsKey(m.id),
+      catalog:widget.catalog,onSave:()=>toggleSaved(m),onPlay:(episode)=>play(m,episode:episode),
+      onBack:back,related:related(m),onTitle:details);
+    return page==DesktopPage.home?cinematicHome():gridPage();
+  }
+  @override Widget build(BuildContext context)=>MediaQuery(
+    data:MediaQuery.of(context).copyWith(disableAnimations:reduceMotion||MediaQuery.disableAnimationsOf(context)),
+    child:Scaffold(body:SafeArea(child:setupDone?CallbackShortcuts(bindings:{
+      const SingleActivator(LogicalKeyboardKey.keyK,control:true):()=>navigate(DesktopPage.search,focusSearch:true),
       const SingleActivator(LogicalKeyboardKey.keyO,control:true):()=>unawaited(openVideo()),
       const SingleActivator(LogicalKeyboardKey.keyR,control:true):()=>unawaited(load()),
-    },
-    child:Focus(autofocus:true,child:Scaffold(body:SafeArea(child:LayoutBuilder(builder:(context,box){
-      final expanded=box.maxWidth>=1000;
-      return Row(children:[
-        SizedBox(width:expanded?224:76,child:ColoredBox(color:CinemaColors.panel,child:Column(children:[
-          Padding(padding:const EdgeInsets.symmetric(vertical:24),child:Text.rich(TextSpan(
-            style:TextStyle(fontSize:expanded?26:16,fontWeight:FontWeight.w800),
-            children:[const TextSpan(text:'isme'),if(expanded)const TextSpan(text:'.gg',style:TextStyle(color:CinemaColors.accent))]))),
-          Expanded(child:ListView(padding:const EdgeInsets.symmetric(horizontal:8),children:[
-            for(var i=0;i<labels.length;i++)Padding(padding:const EdgeInsets.symmetric(vertical:3),
-              child:expanded?ListTile(
-                contentPadding:const EdgeInsets.symmetric(horizontal:14),
-                shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(8)),
-                leading:Icon(icons[i],color:page.index==i?CinemaColors.accent:CinemaColors.muted),
-                title:Text(labels[i],maxLines:1),
-                selected:page.index==i,selectedTileColor:CinemaColors.canvas,
-                onTap:()=>navigate(DesktopPage.values[i])):
-                IconButton(tooltip:labels[i],isSelected:page.index==i,
-                  onPressed:()=>navigate(DesktopPage.values[i]),
-                  icon:Icon(icons[i]),selectedIcon:Icon(icons[i],color:CinemaColors.accent))),
-          ])),
-          if(expanded)const Padding(padding:EdgeInsets.all(16),child:Text('Desktop preview',style:TextStyle(color:CinemaColors.muted,fontSize:12))),
-        ]))),
-        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-          Padding(padding:const EdgeInsets.fromLTRB(24,20,24,12),child:Wrap(
-            alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,
-            spacing:12,runSpacing:10,children:[
-              Text(labels[page.index],style:Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight:FontWeight.w700)),
-              FilledButton.icon(onPressed:()=>unawaited(openVideo()),icon:const Icon(Icons.folder_open),
-                label:const Text('Open file')),
-            ])),
-          if(page==DesktopPage.search)Padding(padding:const EdgeInsets.fromLTRB(24,0,24,12),child:TextField(
-            focusNode:searchFocus,controller:search,onChanged:searchChanged,
-            decoration:const InputDecoration(hintText:'Search movies and series',prefixIcon:Icon(Icons.search)))),
-          if(page!=DesktopPage.home)Padding(padding:const EdgeInsets.fromLTRB(24,0,24,16),child:Text(
-            page==DesktopPage.saved?'Saved on this computer.': 'Find your next favorite.',
-            style:const TextStyle(color:CinemaColors.muted,fontSize:12))),
-          Expanded(child:loading?const Center(child:CircularProgressIndicator()):error!=null?Center(child:Padding(
-            padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
-              Text(error!,textAlign:TextAlign.center),const SizedBox(height:12),
-              OutlinedButton(onPressed:()=>unawaited(load()),child:const Text('Retry')),
-            ]))):items.isEmpty?Center(child:Text(page==DesktopPage.saved?'Your list is empty.':
-              page==DesktopPage.search&&search.text.trim().isEmpty?'Search for a title.':'No titles found.')):
-              page==DesktopPage.home?cinematicHome():GridView.builder(
-                controller:scroll,padding:const EdgeInsets.fromLTRB(24,0,24,24),
-                gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent:234,mainAxisSpacing:24,crossAxisSpacing:20,childAspectRatio:.59),
-                itemCount:items.length,itemBuilder:(context,i){
-                  return poster(items[i]);
-                }),
-            ),
-          ],
-        )),
-      ]);
-    })))));
-}
-
-class DesktopPoster extends StatefulWidget{
-  final Movie movie;
-  final bool saved;
-  final VoidCallback onOpen,onSave;
-  const DesktopPoster({super.key,required this.movie,required this.saved,required this.onOpen,required this.onSave});
-  @override State<DesktopPoster> createState()=>_DesktopPosterState();
-}
-class _DesktopPosterState extends State<DesktopPoster>{
-  bool hovered=false,focused=false,saveFocused=false;
-  @override Widget build(BuildContext context){
-    final motion=MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:160);
-    final active=hovered||focused||saveFocused;
-    return MouseRegion(cursor:SystemMouseCursors.click,onEnter:(_)=>setState(()=>hovered=true),
-      onExit:(_)=>setState(()=>hovered=false),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Expanded(child:Stack(fit:StackFit.expand,children:[
-          FocusableActionDetector(
-            onFocusChange:(v)=>setState(()=>focused=v),
-            shortcuts:const {SingleActivator(LogicalKeyboardKey.enter):ActivateIntent(),
-              SingleActivator(LogicalKeyboardKey.space):ActivateIntent()},
-            actions:{ActivateIntent:CallbackAction<ActivateIntent>(onInvoke:(_){widget.onOpen();return null;})},
-            child:Semantics(button:true,label:widget.movie.title,child:GestureDetector(
-              onTap:widget.onOpen,child:AnimatedContainer(duration:motion,padding:const EdgeInsets.all(2),
-                decoration:BoxDecoration(border:Border.all(color:active?CinemaColors.accent:Colors.transparent,width:2),
-                  borderRadius:BorderRadius.circular(8)),
-                child:ClipRRect(borderRadius:BorderRadius.circular(5),child:AnimatedScale(
-                  duration:motion,scale:active&&!MediaQuery.disableAnimationsOf(context)?1.035:1,
-                  child:CinemaArt(widget.movie.poster))))))),
-          Positioned(top:8,right:8,child:AnimatedOpacity(
-            duration:motion,opacity:active||widget.saved?1:0,
-            child:Focus(onFocusChange:(v)=>setState(()=>saveFocused=v),skipTraversal:true,
-              child:IconButton(tooltip:widget.saved?'Remove from My List':'Add to My List',
-              style:IconButton.styleFrom(backgroundColor:CinemaColors.canvas.withValues(alpha:.85),
-                foregroundColor:widget.saved?CinemaColors.accent:CinemaColors.ink),
-              onPressed:widget.onSave,icon:Icon(widget.saved?Icons.bookmark:Icons.bookmark_border))))),
-        ])),
-        const SizedBox(height:7),
-        Text(widget.movie.title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w600)),
-        Text(widget.movie.year.isEmpty?widget.movie.type:widget.movie.year,maxLines:1,
-          overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:CinemaColors.muted)),
-      ]));
-  }
+      const SingleActivator(LogicalKeyboardKey.escape):back,
+    },child:Focus(autofocus:true,child:Row(children:[
+      rail(),
+      Expanded(child:NotificationListener<ScrollNotification>(
+        onNotification:(notification){if(notification is ScrollStartNotification)DesktopPoster.dismissPreview();return false;},
+        child:content())),
+    ]))):DesktopSetup(artwork:unique([...pinoy,...korean,...homeMovies,...homeSeries]),
+      reduceMotion:reduceMotion,onMotion:motion,onFinish:finishSetup))));
 }

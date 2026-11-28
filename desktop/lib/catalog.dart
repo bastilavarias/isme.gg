@@ -18,7 +18,7 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
   @override Future<List<Movie>> browse(DesktopPage page,{String query=''}) async {
     if(page==DesktopPage.saved)return [];
     final q=query.trim();
-    if(page==DesktopPage.search&&q.isEmpty)return [];
+    // Empty Search shows the actual top catalog, so filters remain useful.
     final types=page==DesktopPage.series?['series']:(page==DesktopPage.search||page==DesktopPage.home)?['movie','series']:['movie'];
     final batches=await Future.wait(types.map((type)=>_fetch(type,q)));
     final seen=<String>{};
@@ -54,7 +54,9 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
         'id':'imdb:$id','title':title,'type':type=='series'?'Series':'Movie',
         'poster':image(row['poster']),'backdrop':image(row['background']),
         'description':field(row['description']),'year':field(row['releaseInfo']??row['year']),
-        'genres':row['genres']??row['genre'],'rating':field(row['imdbRating']),
+        'genre':(row['genres']??row['genre']) is List
+          ?((row['genres']??row['genre']) as List).map(field).where((g)=>g.isNotEmpty).join(', ')
+          :field(row['genres']??row['genre']),'rating':field(row['imdbRating']),
       }));
       if(movies.length==50)break;
     }
@@ -74,7 +76,10 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
       if(row is! Map)continue;
       final season=row['season'],number=row['episode'];
       if(season is! int||number is! int||season<0||number<1)continue;
-      result.add(DesktopEpisode(season,number,row['title']?.toString()??'Episode $number','$id:$season:$number'));
+      final thumbnail=Uri.tryParse(row['thumbnail']?.toString()??'');
+      result.add(DesktopEpisode(season,number,row['title']?.toString()??'Episode $number','$id:$season:$number',
+        thumbnail:thumbnail!=null&&thumbnail.scheme=='https'&&thumbnail.host.isNotEmpty?thumbnail.toString():'',
+        description:row['overview']?.toString()??''));
     }
     result.sort((a,b)=>a.season==b.season?a.number.compareTo(b.number):a.season.compareTo(b.season));
     return result;

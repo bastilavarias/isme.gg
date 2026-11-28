@@ -1,61 +1,70 @@
 import 'package:flutter/material.dart';
 import 'package:ismegg/design.dart';
 import 'package:ismegg/engine.dart';
+import 'desktop_style.dart';
 
-/// Artwork is the stage; navigation and controls sit above it, never fake data.
+/// The reference puts the artwork above all chrome, with two groups at the foot.
 class CinemaScene extends StatelessWidget{
   final Movie movie;
   final VoidCallback onDetails,onSave;
   final VoidCallback? onPlay;
   final bool saved;
   final Widget? footer;
-  final String detailsLabel;
   final double height;
   const CinemaScene({super.key,required this.movie,required this.onDetails,
-    required this.onSave,required this.saved,this.onPlay,this.footer,this.height=460,
-    this.detailsLabel='Explore title'});
+    required this.onSave,required this.saved,this.onPlay,this.footer,this.height=460});
   @override Widget build(BuildContext context)=>SizedBox(height:height,child:Stack(
     fit:StackFit.expand,children:[
-      AnimatedSwitcher(
-        duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:320),
-        layoutBuilder:(current,previous)=>Stack(fit:StackFit.expand,children:[...previous,if(current!=null)current]),
-        child:CinemaArt(movie.art,key:ValueKey(movie.id),cacheWidth:1920),
-      ),
+      AnimatedSwitcher(duration:DesktopStyle.motion(context,300),
+        layoutBuilder:(current,previous)=>Stack(fit:StackFit.expand,children:[
+          ...previous,if(current!=null)current]),
+        child:CinemaArt(movie.art,key:ValueKey(movie.id),cacheWidth:1920)),
       const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
-        begin:Alignment.centerLeft,end:Alignment.centerRight,stops:[0,.45,1],
-        colors:[CinemaColors.canvas,Color(0xD911110F),Color(0x1511110F)]))),
+        begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.40,.72,1],
+        colors:[Color(0x22000000),Colors.transparent,Color(0x88080808),DesktopStyle.canvas]))),
       const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
-        begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[.5,1],
-        colors:[Colors.transparent,CinemaColors.canvas]))),
-      LayoutBuilder(builder:(context,box)=>Align(alignment:Alignment.bottomLeft,child:Padding(
-        padding:const EdgeInsets.fromLTRB(32,24,24,32),child:ConstrainedBox(
-          constraints:BoxConstraints(maxWidth:box.maxWidth<680?(box.maxWidth-56).clamp(0.0,520.0).toDouble():520),
-          child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Text(movie.type,style:const TextStyle(color:CinemaColors.accent,fontWeight:FontWeight.w600)),
-            const SizedBox(height:8),
-            Text(movie.title,maxLines:2,overflow:TextOverflow.ellipsis,
-              style:TextStyle(fontSize:box.maxWidth<680?32:box.maxWidth>1250?58:48,height:1.07,fontWeight:FontWeight.w800)),
-            const SizedBox(height:12),
-            Text([movie.year,movie.genre,if(movie.rating.isNotEmpty)'IMDb ${movie.rating}']
-              .where((v)=>v.isNotEmpty).join('  |  '),maxLines:2,overflow:TextOverflow.ellipsis,
-              style:const TextStyle(color:CinemaColors.muted)),
-            if(movie.description.isNotEmpty)...[
-              const SizedBox(height:14),
-              Text(movie.description,maxLines:box.maxWidth<680?2:3,overflow:TextOverflow.ellipsis,
-                style:const TextStyle(fontSize:14,height:1.6)),
-            ],
-            const SizedBox(height:22),
-            Wrap(spacing:10,runSpacing:8,children:[
-              FilledButton.icon(onPressed:onPlay??onDetails,icon:Icon(onPlay==null?Icons.info_outline:Icons.play_arrow),
-                label:Text(onPlay==null?detailsLabel:'Watch now')),
-              OutlinedButton.icon(onPressed:onSave,icon:Icon(saved?Icons.check:Icons.add),
-                label:Text(saved?'In My List':'My List')),
-              if(onPlay!=null)IconButton(tooltip:'Details',onPressed:onDetails,icon:const Icon(Icons.info_outline)),
+        begin:Alignment.centerLeft,end:Alignment.centerRight,
+        colors:[Color(0x44080808),Colors.transparent,Color(0x22080808)]))),
+      LayoutBuilder(builder:(context,box){
+        final compact=box.maxWidth<780;
+        final tags=[movie.year,movie.type,movie.runtime,if(movie.rating.isNotEmpty)'IMDb ${movie.rating}']
+          .where((s)=>s.isNotEmpty).toList();
+        final left=Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(movie.title,maxLines:3,overflow:TextOverflow.ellipsis,
+            style:TextStyle(fontSize:compact?32:box.maxWidth>1600?60:46,
+              height:1.04,fontWeight:FontWeight.w800,shadows:const [Shadow(color:Colors.black,blurRadius:18)])),
+          const SizedBox(height:14),
+          Wrap(spacing:6,runSpacing:5,children:[for(final tag in tags)DesktopTag(tag,highlighted:true)]),
+          const SizedBox(height:16),
+          Wrap(spacing:8,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            FilledButton.icon(onPressed:onPlay??onDetails,
+              icon:Icon(onPlay==null?Icons.info_outline:Icons.play_arrow_rounded,size:18),
+              label:Text(onPlay==null?'View details':'Watch now')),
+            IconButton(tooltip:saved?'Remove from My List':'Add to My List',onPressed:onSave,
+              icon:Icon(saved?Icons.bookmark:Icons.bookmark_border,color:saved?DesktopStyle.accent:DesktopStyle.ink)),
+            if(onPlay!=null)IconButton(tooltip:'View details',onPressed:onDetails,icon:const Icon(Icons.info_outline)),
+          ]),
+        ]);
+        final right=Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.end,children:[
+          if(movie.description.isNotEmpty)Text(movie.description,maxLines:compact?2:4,
+            overflow:TextOverflow.ellipsis,textAlign:compact?TextAlign.left:TextAlign.right,
+            style:const TextStyle(fontSize:12,height:1.65,shadows:[Shadow(color:Colors.black,blurRadius:8)])),
+          const SizedBox(height:8),
+          Wrap(alignment:compact?WrapAlignment.start:WrapAlignment.end,spacing:6,runSpacing:5,
+            children:[for(final tag in movie.genre.split(',').map((x)=>x.trim()).where((x)=>x.isNotEmpty))DesktopTag(tag,highlighted:true)]),
+        ]);
+        return Align(alignment:Alignment.bottomCenter,child:Padding(
+          padding:const EdgeInsets.fromLTRB(24,20,24,8),child:Column(mainAxisSize:MainAxisSize.min,children:[
+            if(compact)Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              left,const SizedBox(height:10),Align(alignment:Alignment.centerLeft,child:right),
+            ])else Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
+              Expanded(flex:6,child:left),const SizedBox(width:28),
+              Expanded(flex:4,child:right),
             ]),
-            if(footer!=null)...[const SizedBox(height:14),footer!],
-          ])),
-        ),
-      ))),
+            if(footer!=null)Center(child:footer!),
+          ]),
+        ));
+      }),
     ]));
 }
 
@@ -63,7 +72,8 @@ class CinemaShelf extends StatefulWidget{
   final String title;
   final List<Movie> movies;
   final Widget Function(Movie) poster;
-  const CinemaShelf({super.key,required this.title,required this.movies,required this.poster});
+  final VoidCallback? onMore;
+  const CinemaShelf({super.key,required this.title,required this.movies,required this.poster,this.onMore});
   @override State<CinemaShelf> createState()=>_CinemaShelfState();
 }
 class _CinemaShelfState extends State<CinemaShelf>{
@@ -73,27 +83,29 @@ class _CinemaShelfState extends State<CinemaShelf>{
     final next=(scroll.offset+direction*scroll.position.viewportDimension*.83)
       .clamp(0.0,scroll.position.maxScrollExtent).toDouble();
     if(MediaQuery.disableAnimationsOf(context)){scroll.jumpTo(next);}
-    else{scroll.animateTo(next,duration:const Duration(milliseconds:240),curve:Curves.easeOutCubic);}
+    else{scroll.animateTo(next,duration:DesktopStyle.motion(context,240),curve:Curves.easeOutCubic);}
   }
   @override void dispose(){scroll.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     if(widget.movies.isEmpty)return const SizedBox.shrink();
-    return Padding(padding:const EdgeInsets.fromLTRB(32,6,24,26),
+    return Padding(padding:const EdgeInsets.fromLTRB(24,4,20,22),
       child:LayoutBuilder(builder:(context,box){
-        final width=(box.maxWidth/6.4).clamp(164.0,244.0).toDouble();
-        final canScroll=widget.movies.length*(width+16)>box.maxWidth;
+        // Stable poster width: a larger viewport reveals more titles rather than scaling them indefinitely.
+        const width=154.0;
+        final canScroll=widget.movies.length*(width+14)>box.maxWidth;
         return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Row(children:[
-            Expanded(child:Text(widget.title,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w700))),
+            Expanded(child:Text(widget.title,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w600))),
+            if(widget.onMore!=null)TextButton(onPressed:widget.onMore,child:const Text('View more',style:TextStyle(fontSize:11))),
             if(canScroll)...[
-              IconButton(tooltip:'Previous titles',onPressed:()=>move(-1),icon:const Icon(Icons.chevron_left)),
-              IconButton(tooltip:'More titles',onPressed:()=>move(1),icon:const Icon(Icons.chevron_right)),
+              IconButton(tooltip:'Previous titles',onPressed:()=>move(-1),iconSize:18,icon:const Icon(Icons.chevron_left)),
+              IconButton(tooltip:'More titles',onPressed:()=>move(1),iconSize:18,icon:const Icon(Icons.chevron_right)),
             ],
           ]),
-          const SizedBox(height:10),
+          const SizedBox(height:5),
           SizedBox(height:width*1.5+52,child:ListView.separated(
             controller:scroll,scrollDirection:Axis.horizontal,itemCount:widget.movies.length,
-            separatorBuilder:(_,__)=>const SizedBox(width:16),
+            separatorBuilder:(_,__)=>const SizedBox(width:14),
             itemBuilder:(_,i)=>SizedBox(width:width,child:widget.poster(widget.movies[i])),
           )),
         ]);
