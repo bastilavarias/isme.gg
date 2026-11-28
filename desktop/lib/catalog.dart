@@ -15,6 +15,14 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
   CinemetaDesktopCatalog({http.Client? client}):_client=client??http.Client();
   final http.Client _client;
   static const host='v3-cinemeta.strem.io';
+  final _logos=<String,String>{};
+  String logoFor(Movie movie)=>_logos[movie.id]??'';
+  static String logoFromMeta(Map row){
+    final id=row['id']?.toString()??'';
+    final url=Uri.tryParse(row['logo']?.toString()??'');
+    return RegExp(r'^tt[0-9]{7,10}$').hasMatch(id)&&url!=null&&url.scheme=='https'&&url.host.isNotEmpty
+      ?url.toString():'';
+  }
   @override Future<List<Movie>> browse(DesktopPage page,{String query=''}) async {
     if(page==DesktopPage.saved)return [];
     final q=query.trim();
@@ -37,7 +45,24 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
     if(request.statusCode!=200)throw StateError('Catalog unavailable (HTTP ${request.statusCode})');
     final data=jsonDecode(utf8.decode(buffer));
     if(data is! Map||data['metas'] is! List)throw const FormatException('Invalid catalog response');
-    return parseMetas(data['metas'] as List,type);
+    final rows=data['metas'] as List;
+    for(final row in rows.whereType<Map>()){
+      final logo=logoFromMeta(row);
+      if(logo.isNotEmpty){
+        _logos['imdb:${row['id']}']=logo;
+        if(_logos.length>500)_logos.remove(_logos.keys.first);
+      }
+    }
+    return parseMetas(rows,type);
+  }
+  // Cinemeta's small poster is 300×450; its verified medium variant is 500×750.
+  static String desktopPosterUrl(String value){
+    final uri=Uri.tryParse(value);
+    if(uri!=null&&uri.scheme=='https'&&uri.host=='images.metahub.space'&&
+      RegExp(r'^/poster/small/tt[0-9]{7,10}/img$').hasMatch(uri.path)){
+      return uri.replace(path:uri.path.replaceFirst('/small/','/medium/')).toString();
+    }
+    return value;
   }
   static List<Movie> parseMetas(List rows,String type){
     String field(Object? value)=>value?.toString().trim()??'';
@@ -52,7 +77,7 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
       if(!RegExp(r'^tt[0-9]{7,10}$').hasMatch(id)||title.isEmpty)continue;
       movies.add(Movie.fromJson({
         'id':'imdb:$id','title':title,'type':type=='series'?'Series':'Movie',
-        'poster':image(row['poster']),'backdrop':image(row['background']),
+        'poster':desktopPosterUrl(image(row['poster'])),'backdrop':image(row['background']),
         'description':field(row['description']),'year':field(row['releaseInfo']??row['year']),
         'genre':(row['genres']??row['genre']) is List
           ?((row['genres']??row['genre']) as List).map(field).where((g)=>g.isNotEmpty).join(', ')

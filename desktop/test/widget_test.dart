@@ -27,6 +27,14 @@ void main(){
     expect(items.single.id,'imdb:tt1234567');
     expect(items.single.poster,isEmpty);
   });
+  test('wordmarks and poster variants use real catalog fields',(){
+    expect(CinemetaDesktopCatalog.logoFromMeta({'id':'tt1375666','logo':'https://images.metahub.space/logo/medium/tt1375666/img'}),
+      'https://images.metahub.space/logo/medium/tt1375666/img');
+    expect(CinemetaDesktopCatalog.logoFromMeta({'id':'tt1375666','logo':'http://example.org/logo'}),isEmpty);
+    expect(CinemetaDesktopCatalog.desktopPosterUrl('https://images.metahub.space/poster/small/tt1375666/img'),
+      'https://images.metahub.space/poster/medium/tt1375666/img');
+    expect(CinemetaDesktopCatalog.desktopPosterUrl('https://example.org/poster/small/img'),'https://example.org/poster/small/img');
+  });
   test('filters use real genres, years, formats and collection membership',(){
     const rows=[FakeCatalog.movie,FakeCatalog.series];
     expect(const BrowseFilters(genres:{'Action'}).apply(rows),[FakeCatalog.movie]);

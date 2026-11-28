@@ -46,8 +46,8 @@ class _DesktopPosterState extends State<DesktopPoster>{
     final pos=box.localToGlobal(Offset.zero,ancestor:overlayBox);
     final size=overlayBox.size;
     if(size.width<420||size.height<380)return;
-    final width=(size.width-80).clamp(260.0,340.0).toDouble();
-    final left=(pos.dx-(width-box.size.width)/2).clamp(60.0,size.width-width-12).toDouble();
+    final width=(size.width-80).clamp(260.0,292.0).toDouble();
+    final left=(pos.dx-(width-box.size.width)/2).clamp(DesktopStyle.railWidth,size.width-width-12).toDouble();
     final top=pos.dy.clamp(8.0,size.height-355).toDouble();
     entry=OverlayEntry(builder:(ctx)=>Positioned(left:left,top:top,width:width,
       child:MouseRegion(onEnter:(_)=>hideTimer?.cancel(),onExit:(_)=>delayedHide(),
@@ -97,7 +97,7 @@ class _DesktopPosterState extends State<DesktopPoster>{
                 decoration:BoxDecoration(borderRadius:BorderRadius.circular(DesktopStyle.radius),
                   border:Border.all(color:active?DesktopStyle.accent:Colors.transparent,width:1.5)),
                 child:ClipRRect(borderRadius:BorderRadius.circular(DesktopStyle.radius-1),
-                  child:CinemaArt(widget.movie.poster,cacheWidth:360))),
+                  child:CinemaArt(widget.movie.poster,cacheWidth:500))),
               if(active||widget.saved)Positioned(top:3,right:3,child:IconButton(tooltip:widget.saved?'Remove from My List':'Add to My List',
                   onPressed:(){hide();widget.onSave();},iconSize:18,
                   style:IconButton.styleFrom(backgroundColor:DesktopStyle.scrim),
@@ -107,11 +107,17 @@ class _DesktopPosterState extends State<DesktopPoster>{
                 icon:const Icon(Icons.open_in_full))),
             ])),
             const SizedBox(height:6),
-            Text(widget.movie.title,maxLines:2,overflow:TextOverflow.ellipsis,
-              style:const TextStyle(fontSize:12,fontWeight:FontWeight.w600,height:1.25)),
-            const SizedBox(height:3),
-            Text([widget.movie.year,widget.movie.type].where((s)=>s.isNotEmpty).join('  |  '),
-              maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10,color:DesktopStyle.muted)),
+            SizedBox(height:28,child:Text(widget.movie.title,maxLines:2,overflow:TextOverflow.ellipsis,
+              style:const TextStyle(fontSize:11,fontWeight:FontWeight.w600,height:1.25))),
+            Row(children:[
+              const Icon(Icons.calendar_today_outlined,size:10,color:DesktopStyle.muted),
+              const SizedBox(width:4),
+              Expanded(child:Text(widget.movie.year,maxLines:1,overflow:TextOverflow.ellipsis,
+                style:const TextStyle(fontSize:10,color:DesktopStyle.muted))),
+              Icon(widget.movie.episodic?Icons.tv_outlined:Icons.movie_outlined,size:11,color:DesktopStyle.muted),
+              const SizedBox(width:4),
+              Text(widget.movie.type,style:const TextStyle(fontSize:10,color:DesktopStyle.muted)),
+            ]),
           ])))));
   }
 }

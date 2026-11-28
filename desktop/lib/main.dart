@@ -16,6 +16,7 @@ import 'desktop_style.dart';
 import 'desktop_poster.dart';
 import 'search_filters.dart';
 import 'setup_page.dart';
+import 'brand_mark.dart';
 
 export 'desktop_poster.dart' show DesktopPoster;
 
@@ -218,16 +219,16 @@ class _DesktopHomeState extends State<DesktopHome>{
     return catalogRows.where((other)=>other.id!=m.id&&other.episodic==m.episodic&&
       other.genre.split(',').any((g)=>genres.contains(g.trim().toLowerCase()))).toList();
   }
-  Widget shelfSkeleton(String title)=>Padding(padding:const EdgeInsets.fromLTRB(24,12,24,20),child:Column(
+  Widget shelfSkeleton(String title)=>Padding(padding:const EdgeInsets.fromLTRB(72,12,0,20),child:Column(
     crossAxisAlignment:CrossAxisAlignment.start,children:[
       Text(title,style:const TextStyle(fontWeight:FontWeight.w600)),const SizedBox(height:12),
-      SizedBox(height:245,child:ListView.separated(physics:const NeverScrollableScrollPhysics(),
-        scrollDirection:Axis.horizontal,itemCount:14,separatorBuilder:(_,__)=>const SizedBox(width:14),
+      SizedBox(height:DesktopStyle.shelfHeight,child:ListView.separated(physics:const NeverScrollableScrollPhysics(),
+        scrollDirection:Axis.horizontal,itemCount:14,separatorBuilder:(_,__)=>const SizedBox(width:DesktopStyle.posterGap),
         itemBuilder:(_,__)=>const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          DesktopSkeleton(width:154,height:216),SizedBox(height:8),DesktopSkeleton(width:110,height:12),
+          DesktopSkeleton(width:DesktopStyle.posterWidth,height:DesktopStyle.posterHeight),SizedBox(height:8),DesktopSkeleton(width:110,height:12),
         ]))),
     ]));
-  Widget shelfError(String message)=>Padding(padding:const EdgeInsets.symmetric(horizontal:24,vertical:14),
+  Widget shelfError(String message)=>Padding(padding:const EdgeInsets.fromLTRB(72,14,24,14),
     child:Row(children:[Expanded(child:Text(message,style:const TextStyle(color:DesktopStyle.muted))),
       TextButton(onPressed:()=>unawaited(loadHome()),child:const Text('Retry'))]));
   Widget cinematicHome(){
@@ -247,9 +248,11 @@ class _DesktopHomeState extends State<DesktopHome>{
         onPressed:()=>setState(()=>featuredIndex=(featuredIndex+1)%features.length),icon:const Icon(Icons.chevron_right)),
     ]);
     return LayoutBuilder(builder:(context,box){
-      final heroHeight=(box.maxHeight*.79).clamp(360.0,1000.0).toDouble();
+      final heroHeight=(box.maxHeight*.80).clamp(360.0,1280.0).toDouble();
+      final catalog=widget.catalog;
       return CustomScrollView(key:const PageStorageKey('home'),controller:scroll,slivers:[
         SliverToBoxAdapter(child:featured!=null?CinemaScene(movie:featured,height:heroHeight,
+          titleLogo:catalog is CinemetaDesktopCatalog?catalog.logoFor(featured):'',
           saved:saved.containsKey(featured.id),onSave:()=>unawaited(toggleSaved(featured)),
           onDetails:()=>details(featured),onPlay:DesktopNativeEngine.available&&!featured.episodic?()=>unawaited(play(featured)):null,
           footer:features.length>1?selector():null):moviesLoading||seriesLoading?
@@ -302,22 +305,21 @@ class _DesktopHomeState extends State<DesktopHome>{
           const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
             Expanded(child:DesktopSkeleton(width:double.infinity)),SizedBox(height:6),DesktopSkeleton(width:110,height:12),
           ]):poster(shown[i]),childCount:shown.isEmpty?24:shown.length),
-          gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent:178,
-            crossAxisSpacing:14,mainAxisSpacing:18,childAspectRatio:.55))),
+          gridDelegate:const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent:164,
+            crossAxisSpacing:DesktopStyle.posterGap,mainAxisSpacing:18,childAspectRatio:.58))),
     ]);
   }
   Widget railButton(String label,IconData icon,bool active,VoidCallback action)=>Padding(
-    padding:const EdgeInsets.symmetric(horizontal:5,vertical:2),child:Tooltip(message:label,
-      child:IconButton(onPressed:action,icon:Icon(icon,size:20),style:IconButton.styleFrom(
+    padding:const EdgeInsets.symmetric(horizontal:4,vertical:1),child:Tooltip(message:label,
+      child:IconButton(onPressed:action,icon:Icon(icon,size:18),style:IconButton.styleFrom(
         foregroundColor:active?DesktopStyle.canvas:DesktopStyle.muted,
         backgroundColor:active?DesktopStyle.ink:Colors.transparent,
         shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(4)),
-        minimumSize:const Size(44,42),padding:EdgeInsets.zero))));
+        minimumSize:const Size(40,40),padding:EdgeInsets.zero))));
   Widget rail()=>SizedBox(width:DesktopStyle.railWidth,child:ColoredBox(color:DesktopStyle.rail,
     child:Column(children:[
-      Padding(padding:const EdgeInsets.symmetric(vertical:14),child:Text.rich(TextSpan(
-        style:const TextStyle(fontSize:12,fontWeight:FontWeight.w800),
-        children:const [TextSpan(text:'isme'),TextSpan(text:'.gg',style:TextStyle(color:DesktopStyle.accent))]))),
+      Padding(padding:const EdgeInsets.symmetric(vertical:9),child:Tooltip(message:'isme.gg',
+        child:InkWell(onTap:()=>navigate(DesktopPage.home),child:const DesktopBrandMark(size:30)))),
       Expanded(child:ListView(padding:EdgeInsets.zero,children:[
         for(final i in [0,3,1,2,4])railButton(labels[i],icons[i],!settings&&page.index==i,
           ()=>navigate(DesktopPage.values[i],focusSearch:i==3)),
@@ -402,11 +404,12 @@ class _DesktopHomeState extends State<DesktopHome>{
       const SingleActivator(LogicalKeyboardKey.keyO,control:true):()=>unawaited(openVideo()),
       const SingleActivator(LogicalKeyboardKey.keyR,control:true):()=>unawaited(load()),
       const SingleActivator(LogicalKeyboardKey.escape):back,
-    },child:Focus(autofocus:true,child:Row(children:[
-      rail(),
-      Expanded(child:NotificationListener<ScrollNotification>(
-        onNotification:(notification){if(notification is ScrollStartNotification)DesktopPoster.dismissPreview();return false;},
-        child:content())),
+    },child:Focus(autofocus:true,child:Stack(children:[
+      Positioned.fill(left:!settings&&selected==null&&page==DesktopPage.home?0:DesktopStyle.railWidth,
+        child:NotificationListener<ScrollNotification>(
+          onNotification:(notification){if(notification is ScrollStartNotification)DesktopPoster.dismissPreview();return false;},
+          child:content())),
+      Positioned(left:0,top:0,bottom:0,child:rail()),
     ]))):DesktopSetup(artwork:unique([...pinoy,...korean,...homeMovies,...homeSeries]),
       reduceMotion:reduceMotion,onMotion:motion,onFinish:finishSetup))));
 }
