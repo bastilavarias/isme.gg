@@ -116,6 +116,31 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.containsKey(WhatsNewController.acknowledgedKey),isFalse);
   });
+  testWidgets('v2.1.1 mobile modal preserves settings and acknowledges only once',(t)async{
+    final p=await open(t,version:'2.1.1',code:20,saved:{
+      WhatsNewController.acknowledgedKey:19,AppPreferences.awakeKey:false,
+    });
+    expect(find.text('Uninterrupted entertainment.'),findsOneWidget);
+    expect(find.text("WHAT'S NEW · v2.1.1"),findsOneWidget);
+    expect(find.text("We've improved screen-awake protection to prevent your TV from dimming or entering screensaver mode during playback."),findsOneWidget);
+    expect(find.text('Sit back, relax, and enjoy your movie.'),findsOneWidget);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await confirm(t);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),20);
+    expect(AppPreferences.awake(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v2.1.1 TV remote select acknowledges focused modal',(t)async{
+    final p=await open(t,version:'2.1.1',code:20,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),20);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);
