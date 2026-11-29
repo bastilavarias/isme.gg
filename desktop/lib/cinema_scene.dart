@@ -13,7 +13,7 @@ class CinemaScene extends StatelessWidget {
   final String titleLogo;
   const CinemaScene({super.key,required this.movie,required this.onDetails,
     required this.onSave,required this.saved,this.onPlay,this.footer,this.height=460,
-    this.leftInset=72,this.titleLogo=''});
+    this.leftInset=28,this.titleLogo=''});
 
   @override Widget build(BuildContext context)=>SizedBox(height:height,child:Stack(
     fit:StackFit.expand,children:[
@@ -21,49 +21,45 @@ class CinemaScene extends StatelessWidget {
         layoutBuilder:(current,previous)=>Stack(fit:StackFit.expand,children:[
           ...previous,if(current!=null)current]),
         child:CinemaArt(movie.art,key:ValueKey(movie.id),cacheWidth:1920)),
-      const ColoredBox(color:Color(0x38000000)),
+      const ColoredBox(color:Color(0x20000000)),
+      const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
+        begin:Alignment.centerLeft,end:Alignment.centerRight,stops:[0,.48,1],
+        colors:[Color(0xEB0D0D0F),Color(0x650D0D0F),Colors.transparent]))),
       const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
         begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.48,.70,.90,1],
-        colors:[Color(0x22000000),Colors.transparent,Color(0x50050505),Color(0xCC050505),DesktopStyle.canvas]))),
+        colors:[Color(0x18000000),Colors.transparent,Color(0x300D0D0F),Color(0xB00D0D0F),DesktopStyle.canvas]))),
       LayoutBuilder(builder:(context,box){
-        final narrow=box.maxWidth<760;
+        final narrow=box.maxWidth<680;
         final tags=[movie.year,movie.type,movie.runtime,if(movie.rating.isNotEmpty)'IMDb ${movie.rating}']
           .where((s)=>s.isNotEmpty);
         final left=Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('FEATURED',style:TextStyle(fontSize:12,fontWeight:FontWeight.w600,letterSpacing:2.5,color:DesktopStyle.accent)),
+          const SizedBox(height:12),
           DesktopTitleLogo(title:movie.title,url:titleLogo,
-            width:narrow?300:box.maxWidth<1200?400:480,height:narrow?85:108),
+            width:narrow?340:box.maxWidth<1200?460:560,height:narrow?88:136),
           const SizedBox(height:10),
           Wrap(spacing:6,runSpacing:5,children:[for(final tag in tags)DesktopTag(tag,highlighted:true)]),
-          const SizedBox(height:10),
-          Wrap(spacing:6,runSpacing:6,crossAxisAlignment:WrapCrossAlignment.center,children:[
-            SizedBox(width:188,height:36,child:FilledButton.icon(onPressed:onPlay??onDetails,
-              icon:Icon(onPlay==null?Icons.info_outline:Icons.play_arrow_rounded,size:16),
+          if(movie.description.isNotEmpty)...[
+            const SizedBox(height:14),
+            Text(movie.description,maxLines:narrow?2:4,overflow:TextOverflow.ellipsis,
+              style:TextStyle(fontSize:narrow?14:16,height:1.6,color:DesktopStyle.ink)),
+          ],
+          const SizedBox(height:18),
+          Wrap(spacing:10,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+            SizedBox(width:192,height:48,child:FilledButton.icon(onPressed:onPlay??onDetails,
+              icon:Icon(onPlay==null?Icons.info_outline:Icons.play_arrow_rounded,size:22),
               label:Text(onPlay==null?'View details':'Watch now'))),
-            IconButton(tooltip:saved?'Remove from My List':'Add to My List',onPressed:onSave,iconSize:18,
+            IconButton(tooltip:saved?'Remove from My List':'Add to My List',onPressed:onSave,iconSize:24,
               icon:Icon(saved?Icons.bookmark:Icons.bookmark_border,color:saved?DesktopStyle.accent:DesktopStyle.ink)),
-            if(onPlay!=null)IconButton(tooltip:'View details',onPressed:onDetails,iconSize:18,icon:const Icon(Icons.info_outline)),
+            if(onPlay!=null)IconButton(tooltip:'View details',onPressed:onDetails,iconSize:24,icon:const Icon(Icons.info_outline)),
           ]),
         ]);
-        final right=Column(mainAxisSize:MainAxisSize.min,
-          crossAxisAlignment:narrow?CrossAxisAlignment.start:CrossAxisAlignment.end,children:[
-          if(movie.description.isNotEmpty)Text(movie.description,maxLines:narrow?2:3,
-            overflow:TextOverflow.ellipsis,textAlign:narrow?TextAlign.left:TextAlign.right,
-            style:const TextStyle(fontSize:12,height:1.5,shadows:[Shadow(color:Colors.black,blurRadius:8)])),
-          const SizedBox(height:8),
-          Wrap(alignment:narrow?WrapAlignment.start:WrapAlignment.end,spacing:6,runSpacing:5,
-            children:[for(final tag in movie.genre.split(',').map((x)=>x.trim()).where((x)=>x.isNotEmpty).take(5))
-              DesktopTag(tag,highlighted:true)]),
-        ]);
-        return Align(alignment:Alignment.bottomCenter,child:Padding(
-          padding:EdgeInsets.fromLTRB(leftInset,12,24,8),child:Column(mainAxisSize:MainAxisSize.min,children:[
-            if(narrow)Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-              left,const SizedBox(height:8),right,
-            ])else Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
-              Expanded(flex:6,child:left),const SizedBox(width:24),
-              Expanded(flex:4,child:Align(alignment:Alignment.bottomRight,child:ConstrainedBox(
-                constraints:const BoxConstraints(maxWidth:820),child:right))),
-            ]),
-            if(footer!=null)Padding(padding:const EdgeInsets.only(top:4),child:Center(child:footer!)),
+        return Align(alignment:Alignment.bottomLeft,child:Padding(
+          padding:EdgeInsets.fromLTRB(leftInset,12,28,10),child:Column(
+            mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+              ConstrainedBox(constraints:BoxConstraints(maxWidth:narrow?box.maxWidth:(box.maxWidth*.58).clamp(340.0,660.0).toDouble()),
+                child:left),
+              if(footer!=null)Padding(padding:const EdgeInsets.only(top:8),child:Align(alignment:Alignment.centerRight,child:footer!)),
           ]),
         ));
       }),
@@ -76,7 +72,7 @@ class DesktopTitleLogo extends StatelessWidget{
   const DesktopTitleLogo({super.key,required this.title,required this.url,required this.width,required this.height});
   @override Widget build(BuildContext context){
     Widget fallback()=>Align(alignment:Alignment.bottomLeft,child:Text(title,maxLines:2,
-      overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:height<90?30:43,
+      overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:height<90?36:56,
         fontWeight:FontWeight.w800,height:1.05,shadows:const [Shadow(color:Colors.black,blurRadius:16)])));
     return SizedBox(width:width,height:height,child:url.startsWith('https://')?
       Semantics(label:title,image:true,child:Image.network(url,fit:BoxFit.contain,alignment:Alignment.bottomLeft,
@@ -91,7 +87,7 @@ class CinemaShelf extends StatefulWidget{
   final Widget Function(Movie) poster;
   final VoidCallback? onMore;
   final double leftInset;
-  const CinemaShelf({super.key,required this.title,required this.movies,required this.poster,this.onMore,this.leftInset=72});
+  const CinemaShelf({super.key,required this.title,required this.movies,required this.poster,this.onMore,this.leftInset=28});
   @override State<CinemaShelf> createState()=>_CinemaShelfState();
 }
 class _CinemaShelfState extends State<CinemaShelf>{
@@ -112,15 +108,15 @@ class _CinemaShelfState extends State<CinemaShelf>{
         final canScroll=widget.movies.length*(width+DesktopStyle.posterGap)>box.maxWidth;
         return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Padding(padding:const EdgeInsets.only(right:24),child:Row(children:[
-            Expanded(child:Text(widget.title,style:const TextStyle(fontSize:15,fontWeight:FontWeight.w600,color:DesktopStyle.muted))),
+            Expanded(child:Text(widget.title,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w700,color:DesktopStyle.ink))),
             if(widget.onMore!=null)TextButton(onPressed:widget.onMore,
-              child:const Text('View more',style:TextStyle(fontSize:10,color:DesktopStyle.muted))),
+              child:const Text('View more',style:TextStyle(fontSize:13,color:DesktopStyle.muted))),
             if(canScroll)...[
               IconButton(tooltip:'Previous titles',onPressed:()=>move(-1),iconSize:16,icon:const Icon(Icons.chevron_left)),
               IconButton(tooltip:'More titles',onPressed:()=>move(1),iconSize:16,icon:const Icon(Icons.chevron_right)),
             ],
           ])),
-          const SizedBox(height:6),
+          const SizedBox(height:12),
           SizedBox(height:DesktopStyle.shelfHeight,child:ListView.separated(
             controller:scroll,scrollDirection:Axis.horizontal,itemCount:widget.movies.length,
             padding:const EdgeInsets.only(right:24),

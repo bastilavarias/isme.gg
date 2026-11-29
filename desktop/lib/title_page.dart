@@ -58,7 +58,7 @@ class _DesktopTitlePageState extends State<DesktopTitlePage>{
   }
   Widget header(BuildContext context,double width){
     final m=widget.movie,compact=width<700;
-    return SizedBox(height:compact?300:width>1500?440:350,child:Stack(fit:StackFit.expand,children:[
+    return SizedBox(height:compact?360:width>1500?540:440,child:Stack(fit:StackFit.expand,children:[
       CinemaArt(m.art,cacheWidth:1920),
       const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
         begin:Alignment.topCenter,end:Alignment.bottomCenter,stops:[0,.40,.8,1],
@@ -66,14 +66,14 @@ class _DesktopTitlePageState extends State<DesktopTitlePage>{
       Positioned(left:20,top:16,child:IconButton(tooltip:'Back to library',onPressed:widget.onBack,
         style:IconButton.styleFrom(backgroundColor:DesktopStyle.scrim),icon:const Icon(Icons.arrow_back))),
       Positioned(left:24,right:24,bottom:0,child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
-        SizedBox(width:compact?100:150,child:AspectRatio(aspectRatio:2/3,
+        SizedBox(width:compact?136:200,child:AspectRatio(aspectRatio:2/3,
           child:InkWell(onTap:cover,borderRadius:BorderRadius.circular(DesktopStyle.radius),
             child:ClipRRect(borderRadius:BorderRadius.circular(DesktopStyle.radius),child:CinemaArt(m.poster,cacheWidth:480))))),
         const SizedBox(width:18),
         Expanded(child:Padding(padding:const EdgeInsets.only(bottom:8),child:Column(
           crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
             Text(m.title,maxLines:3,overflow:TextOverflow.ellipsis,
-              style:TextStyle(fontSize:compact?24:36,fontWeight:FontWeight.w800,height:1.12)),
+              style:TextStyle(fontSize:compact?32:48,fontWeight:FontWeight.w800,height:1.12)),
             const SizedBox(height:12),
             Wrap(spacing:6,runSpacing:5,children:[
               for(final tag in [m.type,m.year,m.runtime,if(m.rating.isNotEmpty)'IMDb ${m.rating}'].where((x)=>x.isNotEmpty))
@@ -105,7 +105,7 @@ class _DesktopTitlePageState extends State<DesktopTitlePage>{
           child:Material(color:DesktopStyle.panel,borderRadius:BorderRadius.circular(DesktopStyle.radius),
             child:InkWell(onTap:available?()=>unawaited(widget.onPlay(e.id)):null,
               child:Row(children:[
-                SizedBox(width:width<400?110:154,child:AspectRatio(aspectRatio:16/9,
+                SizedBox(width:width<400?120:182,child:AspectRatio(aspectRatio:16/9,
                   child:Stack(fit:StackFit.expand,children:[
                     CinemaArt(e.thumbnail.isNotEmpty?e.thumbnail:widget.movie.art,cacheWidth:360),
                     Positioned(left:5,bottom:5,child:DesktopTag('Episode ${e.number}')),
@@ -113,9 +113,9 @@ class _DesktopTitlePageState extends State<DesktopTitlePage>{
                 const SizedBox(width:12),
                 Expanded(child:Padding(padding:const EdgeInsets.symmetric(vertical:12),child:Column(
                   crossAxisAlignment:CrossAxisAlignment.start,children:[
-                    Text(e.title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:12)),
+                    Text(e.title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:15)),
                     if(e.description.isNotEmpty)Padding(padding:const EdgeInsets.only(top:6),child:Text(e.description,
-                      maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10,color:DesktopStyle.muted))),
+                      maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:DesktopStyle.muted))),
                   ]))),
                 IconButton(tooltip:'Play episode ${e.number}',onPressed:available?()=>unawaited(widget.onPlay(e.id)):null,
                   icon:const Icon(Icons.play_circle_outline)),
@@ -154,13 +154,13 @@ class _DesktopTitlePageState extends State<DesktopTitlePage>{
           if(tab=='Episodes')episodeBody(available)
           else if(tab=='Overview')ConstrainedBox(constraints:const BoxConstraints(maxWidth:850),child:Text(
             m.description.isEmpty?'No description available.':m.description,
-            style:const TextStyle(fontSize:14,height:1.7)))
+            style:const TextStyle(fontSize:16,height:1.7)))
           else if(widget.related.isEmpty)const Text('No matching titles in the loaded catalog.')
           else Wrap(spacing:14,runSpacing:16,children:[
-            for(final related in widget.related.take(12))SizedBox(width:140,child:InkWell(
+            for(final related in widget.related.take(12))SizedBox(width:DesktopStyle.posterWidth,child:InkWell(
               onTap:()=>widget.onTitle(related),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
                 AspectRatio(aspectRatio:2/3,child:ClipRRect(borderRadius:BorderRadius.circular(4),child:CinemaArt(related.poster))),
-                const SizedBox(height:6),Text(related.title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12)),
+                const SizedBox(height:6),Text(related.title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:14)),
               ]))),
           ]),
         ],

@@ -46,13 +46,13 @@ class _DesktopPosterState extends State<DesktopPoster>{
     final pos=box.localToGlobal(Offset.zero,ancestor:overlayBox);
     final size=overlayBox.size;
     if(size.width<420||size.height<380)return;
-    final width=(size.width-80).clamp(260.0,292.0).toDouble();
+    final width=(size.width-80).clamp(260.0,360.0).toDouble();
     final left=(pos.dx-(width-box.size.width)/2).clamp(DesktopStyle.railWidth,size.width-width-12).toDouble();
-    final top=pos.dy.clamp(8.0,size.height-355).toDouble();
+    final top=pos.dy.clamp(8.0,(size.height-430).clamp(8.0,size.height).toDouble()).toDouble();
     entry=OverlayEntry(builder:(ctx)=>Positioned(left:left,top:top,width:width,
       child:MouseRegion(onEnter:(_)=>hideTimer?.cancel(),onExit:(_)=>delayedHide(),
         child:Material(color:DesktopStyle.panel,elevation:16,borderRadius:BorderRadius.circular(DesktopStyle.radius),
-          clipBehavior:Clip.antiAlias,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+          clipBehavior:Clip.antiAlias,child:ConstrainedBox(constraints:BoxConstraints(maxHeight:size.height-top-8),child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
             AspectRatio(aspectRatio:16/9,child:Stack(fit:StackFit.expand,children:[
               CinemaArt(widget.movie.art,cacheWidth:720),
               const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
@@ -60,7 +60,7 @@ class _DesktopPosterState extends State<DesktopPoster>{
               Positioned(right:4,top:4,child:IconButton(tooltip:'Close preview',onPressed:hide,
                 icon:const Icon(Icons.close,size:18))),
               Positioned(left:12,right:12,bottom:12,child:Text(widget.movie.title,
-                maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:16))),
+                maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w700,fontSize:19))),
             ])),
             Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
               Row(children:[
@@ -71,12 +71,12 @@ class _DesktopPosterState extends State<DesktopPoster>{
               ]),
               const SizedBox(height:8),
               Text(widget.movie.metadata,maxLines:1,overflow:TextOverflow.ellipsis,
-                style:const TextStyle(color:DesktopStyle.muted,fontSize:11)),
+                style:const TextStyle(color:DesktopStyle.muted,fontSize:13)),
               if(widget.movie.description.isNotEmpty)Padding(padding:const EdgeInsets.only(top:8),
                 child:Text(widget.movie.description,maxLines:3,overflow:TextOverflow.ellipsis,
-                  style:const TextStyle(fontSize:11,height:1.5))),
+                  style:const TextStyle(fontSize:13,height:1.5))),
             ])),
-          ])))));
+          ])))))));
     DesktopPoster._dismiss=hide;
     overlay.insert(entry!);
   }
@@ -106,17 +106,17 @@ class _DesktopPosterState extends State<DesktopPoster>{
                 onPressed:show,iconSize:18,style:IconButton.styleFrom(backgroundColor:DesktopStyle.scrim),
                 icon:const Icon(Icons.open_in_full))),
             ])),
-            const SizedBox(height:6),
-            SizedBox(height:28,child:Text(widget.movie.title,maxLines:2,overflow:TextOverflow.ellipsis,
-              style:const TextStyle(fontSize:11,fontWeight:FontWeight.w600,height:1.25))),
+            const SizedBox(height:9),
+            SizedBox(height:36,child:Text(widget.movie.title,maxLines:2,overflow:TextOverflow.ellipsis,
+              style:const TextStyle(fontSize:14,fontWeight:FontWeight.w600,height:1.25))),
             Row(children:[
               const Icon(Icons.calendar_today_outlined,size:10,color:DesktopStyle.muted),
               const SizedBox(width:4),
               Expanded(child:Text(widget.movie.year,maxLines:1,overflow:TextOverflow.ellipsis,
-                style:const TextStyle(fontSize:10,color:DesktopStyle.muted))),
+                style:const TextStyle(fontSize:12,color:DesktopStyle.muted))),
               Icon(widget.movie.episodic?Icons.tv_outlined:Icons.movie_outlined,size:11,color:DesktopStyle.muted),
               const SizedBox(width:4),
-              Text(widget.movie.type,style:const TextStyle(fontSize:10,color:DesktopStyle.muted)),
+              Flexible(child:Text(widget.movie.type,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:DesktopStyle.muted))),
             ]),
           ])))));
   }

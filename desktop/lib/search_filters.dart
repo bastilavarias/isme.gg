@@ -37,13 +37,13 @@ class DesktopSearchFilters extends StatelessWidget {
     required this.onQuery,required this.filters,required this.onChange,required this.available});
 
   Widget field(String label,Widget input)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Text(label,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:12)),
+    Text(label,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:14)),
     const SizedBox(height:5),input,
   ]);
   Widget dropdown(String value,List<String> options,ValueChanged<String> change)=>DropdownButtonFormField<String>(
     key:ValueKey('${options.first}:${options.last}:$value'),
     initialValue:value,items:options.map((s)=>DropdownMenuItem(value:s,child:Text(s,
-      style:const TextStyle(fontSize:12),overflow:TextOverflow.ellipsis))).toList(),
+      style:const TextStyle(fontSize:14),overflow:TextOverflow.ellipsis))).toList(),
     isExpanded:true,onChanged:(s){if(s!=null)change(s);});
   @override Widget build(BuildContext context){
     final genres=<String>{...filters.genres};
@@ -57,11 +57,11 @@ class DesktopSearchFilters extends StatelessWidget {
     final sortedYears=years.toList()..sort((a,b)=>b.compareTo(a));
     return Padding(padding:const EdgeInsets.fromLTRB(24,18,24,12),
       child:LayoutBuilder(builder:(context,box){
-        final columns=box.maxWidth>=760?4:box.maxWidth>=440?2:1;
+        final columns=box.maxWidth>=1000?3:box.maxWidth>=440?2:1;
         final width=(box.maxWidth-(columns-1)*12)/columns;
         final fields=[
           field('Title',TextField(controller:controller,focusNode:focus,onChanged:onQuery,
-            style:const TextStyle(fontSize:12),decoration:InputDecoration(hintText:'Search titles',
+            style:const TextStyle(fontSize:14),decoration:InputDecoration(hintText:'Search titles',
               prefixIcon:const Icon(Icons.search,size:18),suffixIcon:controller.text.isEmpty?null:
                 IconButton(tooltip:'Clear search',onPressed:(){controller.clear();onQuery('');},icon:const Icon(Icons.close,size:16))))),
           field('Genres',_GenreMenu(genres:sorted,selected:filters.genres,
@@ -72,7 +72,9 @@ class DesktopSearchFilters extends StatelessWidget {
           field('Sort',dropdown(filters.order,['Default','Title','Newest','IMDb rating'],(v)=>onChange(filters.copyWith(order:v)))),
         ];
         return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Wrap(spacing:12,runSpacing:12,children:[for(final f in fields)SizedBox(width:width,child:f)]),
+          const Text('Search',style:TextStyle(fontSize:30,fontWeight:FontWeight.w700)),
+          const SizedBox(height:20),
+          Wrap(spacing:12,runSpacing:16,children:[for(final f in fields)SizedBox(width:width,child:f)]),
           const SizedBox(height:10),
           Wrap(spacing:6,runSpacing:4,crossAxisAlignment:WrapCrossAlignment.center,children:[
             for(final g in filters.genres)InputChip(label:Text(g),onDeleted:()=>onChange(filters.copyWith(genres:{...filters.genres}..remove(g)))),
@@ -81,7 +83,7 @@ class DesktopSearchFilters extends StatelessWidget {
             if(filters.collection!='All')InputChip(label:Text(filters.collection),onDeleted:()=>onChange(filters.copyWith(collection:'All'))),
             if(filters.order!='Default')InputChip(label:Text(filters.order),onDeleted:()=>onChange(filters.copyWith(order:'Default'))),
             TextButton(onPressed:()=>onChange(const BrowseFilters()),child:const Text('Reset filters')),
-            const Text('Filters apply to loaded catalog results.',style:TextStyle(color:DesktopStyle.muted,fontSize:10)),
+            const Text('Filters apply to loaded catalog results.',style:TextStyle(color:DesktopStyle.muted,fontSize:12)),
           ]),
         ]);
       }));
@@ -104,7 +106,7 @@ class _GenreMenuState extends State<_GenreMenu>{
         onChanged:(s)=>setState(()=>query=s),decoration:const InputDecoration(hintText:'Find genre'))),
       Expanded(child:ListView(children:[
         for(final genre in widget.genres.where((g)=>g.toLowerCase().contains(query.toLowerCase())))
-          CheckboxListTile(dense:true,value:widget.selected.contains(genre),title:Text(genre,style:const TextStyle(fontSize:12)),
+          CheckboxListTile(dense:true,value:widget.selected.contains(genre),title:Text(genre,style:const TextStyle(fontSize:14)),
             onChanged:(v){final next={...widget.selected};if(v==true){next.add(genre);}else{next.remove(genre);}widget.onChanged(next);}),
         if(widget.genres.isEmpty)const Padding(padding:EdgeInsets.all(12),child:Text('No genre data loaded.')),
       ])),
@@ -114,5 +116,5 @@ class _GenreMenuState extends State<_GenreMenu>{
         alignment:Alignment.centerLeft,side:BorderSide.none,padding:const EdgeInsets.symmetric(horizontal:12)),
       onPressed:(){if(controller.isOpen){controller.close();}else{setState(()=>query='');controller.open();}},
       child:Row(children:[Expanded(child:Text(widget.selected.isEmpty?'All genres':widget.selected.join(', '),
-        maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12))),const Icon(Icons.expand_more,size:18)])));
+        maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:14))),const Icon(Icons.expand_more,size:18)])));
 }
