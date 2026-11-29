@@ -10,7 +10,12 @@ class DesktopPoster extends StatefulWidget{
   final Movie movie;
   final bool saved;
   final VoidCallback onOpen,onSave;
-  const DesktopPoster({super.key,required this.movie,required this.saved,required this.onOpen,required this.onSave});
+  final Widget? providerBadge;
+  final VoidCallback? onRemoveHistory;
+  final double? watchProgress;
+  final int? rank;
+  const DesktopPoster({super.key,required this.movie,required this.saved,required this.onOpen,required this.onSave,
+    this.providerBadge,this.onRemoveHistory,this.watchProgress,this.rank});
   static VoidCallback? _dismiss;
   static bool get hasPreview=>_dismiss!=null;
   static void dismissPreview()=>_dismiss?.call();
@@ -98,11 +103,20 @@ class _DesktopPosterState extends State<DesktopPoster>{
                   border:Border.all(color:active?DesktopStyle.accent:Colors.transparent,width:1.5)),
                 child:ClipRRect(borderRadius:BorderRadius.circular(DesktopStyle.radius-1),
                   child:CinemaArt(widget.movie.poster,cacheWidth:500))),
-              if(active||widget.saved)Positioned(top:3,right:3,child:IconButton(tooltip:widget.saved?'Remove from My List':'Add to My List',
+              if(widget.providerBadge!=null)Positioned(top:6,right:6,child:widget.providerBadge!),
+              if(active||widget.saved)Positioned(top:3,left:3,child:IconButton(tooltip:widget.saved?'Remove from My List':'Add to My List',
                   onPressed:(){hide();widget.onSave();},iconSize:18,
                   style:IconButton.styleFrom(backgroundColor:DesktopStyle.scrim),
                   icon:Icon(widget.saved?Icons.bookmark:Icons.bookmark_border,color:widget.saved?DesktopStyle.accent:DesktopStyle.ink))),
-              if(active)Positioned(bottom:3,right:3,child:IconButton(tooltip:'Expand preview',
+              if(widget.rank!=null)Positioned(left:8,bottom:8,child:Text('#${widget.rank}',style:const TextStyle(
+                fontSize:32,fontWeight:FontWeight.w800,color:Colors.white,shadows:[Shadow(color:Colors.black,blurRadius:8)]))),
+              if(widget.watchProgress!=null)Positioned(left:6,right:6,bottom:6,child:ClipRRect(
+                borderRadius:BorderRadius.circular(6),child:LinearProgressIndicator(value:widget.watchProgress,
+                  minHeight:4,color:DesktopStyle.accent,backgroundColor:DesktopStyle.scrim))),
+              if(active&&widget.onRemoveHistory!=null)Positioned(bottom:12,left:3,child:IconButton(
+                tooltip:'Remove from Continue Watching',onPressed:(){hide();widget.onRemoveHistory!();},
+                style:IconButton.styleFrom(backgroundColor:DesktopStyle.scrim),icon:const Icon(Icons.close,size:18))),
+              if(active)Positioned(bottom:12,right:3,child:IconButton(tooltip:'Expand preview',
                 onPressed:show,iconSize:18,style:IconButton.styleFrom(backgroundColor:DesktopStyle.scrim),
                 icon:const Icon(Icons.open_in_full))),
             ])),

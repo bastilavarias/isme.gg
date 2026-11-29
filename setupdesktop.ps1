@@ -7,6 +7,18 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+# Reuse the owner's existing ignored Android metadata configuration for development.
+# Never echo credentials, embed them in binaries, or pass them on a command line.
+if (!$env:TMDB_READ_TOKEN -and !$env:TMDB_API_KEY) {
+    $metadataFile = Join-Path $root 'android\metadata.properties'
+    if (Test-Path -LiteralPath $metadataFile -PathType Leaf) {
+        foreach ($line in (Get-Content -LiteralPath $metadataFile)) {
+            if ($line -match '^\s*(TMDB_READ_TOKEN|TMDB_API_KEY)\s*=\s*(\S.*?)\s*$') {
+                [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2].Trim(), 'Process')
+            }
+        }
+    }
+}
 if ($EngineOnly) {
     & (Join-Path $root 'desktop\prepare-engine.ps1') -BundleRuntime -Force:$Engine -ValidateOnly:$PreparedEngine
     return
@@ -40,6 +52,7 @@ try {
         if (-not (Test-Path 'windows/CMakeLists.txt')) {
             Invoke-Flutter create --platforms=windows --project-name ismegg_desktop --org gg.isme --no-pub --empty .
         }
+        & (Join-Path $root 'desktop\configure-windows-runner.ps1')
         Invoke-Flutter pub get
         if ($Test -or $Build) {
             Invoke-Flutter analyze --no-pub --no-fatal-infos

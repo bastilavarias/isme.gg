@@ -48,6 +48,21 @@ jobs:
         env:
           ISME_SMOKE_ENGINE_DIR: ${{ github.workspace }}\desktop\native-engine\target
         run: flutter test integration_test/torrent_decoder_test.dart -d windows --no-pub
+      - name: Package preview installer
+        shell: pwsh
+        run: |
+          $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          if (!$compiler -and !(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          ./desktop/package-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ismegg-windows-installer
+          path: desktop/packaging/output/ismegg-desktop-setup.exe
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: ismegg-windows-preview

@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'library_store.dart';
 
 /// Read the same per-title/episode keys as the existing desktop player.
 class DesktopWatchProgress {
@@ -12,10 +13,11 @@ class DesktopWatchProgress {
     if(minutes>0)return '${minutes}m';
     return '${position}s';
   }
-  static DesktopWatchProgress read(SharedPreferences prefs,String movieId,String episode){
+  static DesktopWatchProgress read(SharedPreferences prefs,String movieId,String episode,{DesktopLibrary? library}){
+    final store=library??DesktopLibrary.legacy(prefs);
     final suffix='$movieId:$episode';
-    final position=prefs.getInt('desktop.resume.$suffix')??0;
-    final duration=prefs.getInt('desktop.duration.$suffix')??0;
+    final position=store.getInt('desktop.resume.$suffix')??0;
+    final duration=store.getInt('desktop.duration.$suffix')??0;
     return DesktopWatchProgress(position:position<0?0:position,duration:duration<0?0:duration);
   }
 }

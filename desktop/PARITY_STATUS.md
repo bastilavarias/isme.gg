@@ -1,0 +1,16 @@
+# Desktop parity milestone (2026-11-29)
+
+The approved Home order is hero, Continue Watching, Explore platforms, then catalog shelves. The expanded sidebar and cinematic title showcase are retained. This milestone is desktop-only.
+
+## Implementation
+- Regional TMDB/JustWatch subscription availability, using Android brand aliases and existing bundled logos. Provider badges on every common poster surface; hover bookmark moved away from badge.
+- Platform carousel (wheel, arrows, keyboard-accessible tiles, persistent All/reset), separate platform movie/series shelves, platform-aware filtering of loaded Search results. Region defaults to PH. No badges are guessed from production studios; absent credentials disable provider-specific discovery without disabling the regular catalog or playback.
+- Weekly trending, recent releases, Filipino/Korean shelves, Japanese animation movies and series, genre chips on Movies/Series, and Anime collection filter. A complete ten-title TMDB weekly result is labeled/ranked; incomplete results use weekly trending labels. Recommendations remain based on loaded catalog.
+- Canonical IMDb IDs for imported TMDB rows; TMDB ratings are not mislabeled IMDb. Credential is obtained from runtime environment or the existing ignored Android metadata.properties during Windows development; a manually entered credential is session-only. No committed or embedded secret.
+- Persistent SQLite library/cache, transactional migration of the old preference keys, original values retained as migration backup, atomic watch-position/duration/history updates. Clearing watch history leaves My List intact. Metadata response caches have bounded entries/age and deduplicated requests. General catalog retains Cinemeta fallback.
+- Subtitle language and size, keep-screen-awake setting via media_kit Video, next-episode completion preview with eight-second cancellable autoplay, playback diagnostics, per-title Continue Watching removal, settings groups, data credits and issue reporting.
+- Window title/brand icon configured from existing artwork in generated runner, official desktop-tag-only update check (off for development), Inno Setup packaging script and CI preview installer.
+- Native integrity fix: wait for libtorrent cache-flush alert before a newly verified piece is read using an independent file handle; batch already verified pieces and invalidate on stop. Linux Maven suite passed. Windows CI remains necessary to verify the previously observed failure.
+
+## Validation and remaining work
+Run desktop preview CI (analyzer, widget tests, SQLite migration/metadata mock tests, Windows native tests, decoder smoke, installer packaging). Actual metadata credential/provider coverage and compact/maximized layout require the owner's Windows testing. No public release authorized. Public release-specific What's New modal requires the owner's explicit approval. Update detection only opens official releases; no automatic installer execution, signing, or public release yet. Full automatic playback recovery, final custom player control redesign, UI-scale control, storage-limit customization, explicit local-data reset, and macOS/Linux distribution remain follow-ups. Do not claim full parity until these are completed and validated. Android main is unchanged.

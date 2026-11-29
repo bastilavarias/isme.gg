@@ -39,6 +39,8 @@ final class TorrentEngine {
     private FileStorage storage;
     private int selectedIndex = -1;
     private int pieceLength;
+    private final Object diskFlushGate = new Object();
+    private final java.util.BitSet durablePieces = new java.util.BitSet();
     private long fileOffset;
     private long movieLength;
     private String currentId = "";
@@ -433,6 +435,66 @@ final class TorrentEngine {
 
     long generation() { synchronized (lock) { return sequence; } }
 
+    /**
+     * havePiece confirms a verified piece, but does not guarantee visibility
+     * through an independent RandomAccessFile while native writes are pending.
+     * Establish a native disk-cache flush barrier before serving new pieces.
+     * The barrier is shared by readers and batched over already verified pieces.
+     */
+    private void ensureDiskVisible(TorrentHandle torrent, int piece, long token,
+            long epoch, long deadline) throws Exception {
+        synchronized (diskFlushGate) {
+            final SessionManager owner;
+            final java.util.BitSet snapshot = new java.util.BitSet();
+            final java.util.concurrent.CountDownLatch flushed = new java.util.concurrent.CountDownLatch(1);
+            final org.libtorrent4j.AlertListener listener;
+            synchronized (lock) {
+                if (token != sequence || epoch != directReadEpoch || torrent != handle || !torrent.isValid())
+                    throw new IOException("Playback changed");
+                if (!torrent.havePiece(piece)) {
+                    durablePieces.clear(piece);
+                    throw new IOException("Verified piece no longer available");
+                }
+                if (durablePieces.get(piece)) return;
+                owner = session;
+                if (owner == null) throw new IOException("Playback changed");
+                TorrentInfo info = torrent.torrentFile();
+                int end = Math.min(info.numPieces(), piece + 64);
+                for (int p = piece; p < end; p++) {
+                    if (torrent.havePiece(p)) snapshot.set(p);
+                }
+                final Sha1Hash hash = torrent.infoHash();
+                listener = new org.libtorrent4j.AlertListener() {
+                    @Override public int[] types() {
+                        return new int[] {org.libtorrent4j.alerts.AlertType.CACHE_FLUSHED.swig()};
+                    }
+                    @Override public void alert(org.libtorrent4j.alerts.Alert<?> alert) {
+                        if (alert instanceof org.libtorrent4j.alerts.CacheFlushedAlert event &&
+                            hash.equals(event.handle().infoHash())) flushed.countDown();
+                    }
+                };
+                owner.addListener(listener);
+                try { torrent.flushCache(); }
+                catch (Throwable failure) { owner.removeListener(listener); throw failure; }
+            }
+            try {
+                while (!flushed.await(125, TimeUnit.MILLISECONDS)) {
+                    synchronized (lock) {
+                        if (token != sequence || epoch != directReadEpoch || torrent != handle)
+                            throw new IOException("Playback changed");
+                    }
+                    if (DesktopPlatform.elapsedRealtime() >= deadline)
+                        throw new IOException("Verified media disk flush timed out");
+                }
+                synchronized (lock) {
+                    if (token != sequence || epoch != directReadEpoch || torrent != handle)
+                        throw new IOException("Playback changed");
+                    durablePieces.or(snapshot);
+                }
+            } finally { owner.removeListener(listener); }
+        }
+    }
+
     /** A seekable, read-only view of one selected file in one generation.
      * No socket, no unverified reads, no exposure of the cache path.
      */
@@ -512,15 +574,17 @@ final class TorrentEngine {
                         if (token != sequence || epoch != directReadEpoch || torrent != handle || !torrent.isValid())
                             throw new IOException("Playback changed");
                         if (torrent.havePiece(piece)) break;
+                        durablePieces.clear(piece);
                         if (fastStartup || runtimeUrgentUntil != 0) scheduleStartupLocked(position + received);
                     }
                     if (DesktopPlatform.elapsedRealtime() >= deadline)
                         throw new IOException("Media data deadline exceeded");
                     Thread.sleep(125);
                 }
+                ensureDiskVisible(torrent, piece, token, epoch, deadline);
                 synchronized (lock) {
-                    if (token != sequence || epoch != directReadEpoch || torrent != handle)
-                        throw new IOException("Playback changed");
+                    if (token != sequence || epoch != directReadEpoch || torrent != handle || !torrent.havePiece(piece))
+                        throw new IOException("Playback changed or piece lost");
                     file.readFully(data, received, chunk);
                 }
                 received += chunk;
@@ -576,6 +640,7 @@ final class TorrentEngine {
         adaptiveBuffering = false;
         runtimeUrgentUntil = 0;
         startupWindow = null;
+        durablePieces.clear();
         SessionManager previous = session;
         File oldPath = activePath;
         activePath = null;

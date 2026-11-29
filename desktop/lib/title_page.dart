@@ -9,10 +9,12 @@ import 'cinema_scene.dart';
 import 'desktop_style.dart';
 import 'episode_model.dart';
 import 'title_history.dart';
+import 'library_store.dart';
 
 class DesktopTitlePage extends StatefulWidget {
   final Movie movie;
   final SharedPreferences prefs;
+  final DesktopLibrary? library;
   final bool initialSaved,playbackAvailable;
   final DesktopCatalog catalog;
   final Future<bool> Function() onSave;
@@ -21,7 +23,7 @@ class DesktopTitlePage extends StatefulWidget {
   final List<Movie> related;
   final String relatedHeading;
   final Widget Function(Movie) relatedPoster;
-  const DesktopTitlePage({super.key,required this.movie,required this.prefs,
+  const DesktopTitlePage({super.key,required this.movie,required this.prefs,this.library,
     required this.initialSaved,required this.playbackAvailable,required this.catalog,
     required this.onSave,required this.onPlay,required this.onBack,
     required this.related,required this.relatedPoster,this.relatedHeading='More like this'});
@@ -44,9 +46,9 @@ class _DesktopTitlePageState extends State<DesktopTitlePage> {
     }
     return [];
   }
-  String get lastEpisode=>widget.prefs.getString('desktop.lastEpisode.${widget.movie.id}')??'';
+  String get lastEpisode=>(widget.library??DesktopLibrary.legacy(widget.prefs)).getString('desktop.lastEpisode.${widget.movie.id}')??'';
   DesktopWatchProgress progress([String episode=''])=>
-    DesktopWatchProgress.read(widget.prefs,widget.movie.id,episode);
+    DesktopWatchProgress.read(widget.prefs,widget.movie.id,episode,library:widget.library);
   DesktopEpisode? preferredEpisode(List<DesktopEpisode> all){
     for(final e in all){if(e.id==lastEpisode)return e;}
     for(final e in all){if(e.season>0)return e;}

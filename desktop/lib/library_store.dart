@@ -1,0 +1,94 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+/// SQLite is the production library authority. Legacy preferences are retained
+/// as a migration backup and used only by injected test/legacy adapters.
+class DesktopLibrary {
+  DesktopLibrary.legacy(this._prefs):_db=null,_values={};
+  DesktopLibrary._(this._prefs,this._db,this._values);
+  final SharedPreferences _prefs;
+  final Database? _db;
+  final Map<String,Object?> _values;
+  Future<void> _tail=Future.value();
+  static const _marker='migration.preferences.v1';
+  static bool owns(String key)=>key=='desktop.saved.v1'||key=='desktop.watched.v1'||
+    key.startsWith('desktop.resume.')||key.startsWith('desktop.duration.')||
+    key.startsWith('desktop.lastEpisode.')||key.startsWith('desktop.metadata.v1.');
+
+  static Future<DesktopLibrary> open(SharedPreferences prefs,{DatabaseFactory? factory,String? path})async{
+    sqfliteFfiInit();
+    if(path==null){
+      final support=await getApplicationSupportDirectory();
+      final dir=Directory('${support.path}${Platform.pathSeparator}library');
+      await dir.create(recursive:true);
+      path='${dir.path}${Platform.pathSeparator}ismegg.sqlite3';
+    }
+    final db=await (factory??databaseFactoryFfi).openDatabase(path,
+      options:OpenDatabaseOptions(version:1,onCreate:(db,_)async{
+        await db.execute('CREATE TABLE library (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)');
+      }));
+    try{
+      await db.transaction((txn)async{
+        final migrated=await txn.query('library',where:'key = ?',whereArgs:[_marker],limit:1);
+        if(migrated.isNotEmpty)return;
+        // Insert only missing keys, so recovery cannot overwrite existing rows.
+        for(final key in prefs.getKeys().where(owns)){
+          final value=prefs.get(key);
+          if(value!=null)await txn.insert('library',{'key':key,'value':jsonEncode(value)},
+            conflictAlgorithm:ConflictAlgorithm.ignore);
+        }
+        await txn.insert('library',{'key':_marker,'value':'true'});
+      });
+      final values=<String,Object?>{};
+      for(final row in await db.query('library')){
+        final key=row['key'] as String;
+        if(owns(key))values[key]=jsonDecode(row['value'] as String);
+      }
+      return DesktopLibrary._(prefs,db,values);
+    }catch(_){await db.close();rethrow;}
+  }
+  Object? get(String key)=>_db==null?_prefs.get(key):_values[key];
+  int? getInt(String key){final value=get(key);return value is int?value:null;}
+  String? getString(String key){final value=get(key);return value is String?value:null;}
+  List<String>? getStringList(String key){
+    final value=get(key);return value is List?value.whereType<String>().toList():null;
+  }
+  Set<String> getKeys()=>_db==null?_prefs.getKeys().where(owns).toSet():_values.keys.toSet();
+  Future<void> apply(Map<String,Object?> changes){
+    final updates=Map<String,Object?>.of(changes);
+    if(updates.keys.any((k)=>!owns(k)))return Future.error(ArgumentError('Invalid library key'));
+    final task=_tail.then((_)async{
+      final db=_db;
+      if(db!=null){
+        await db.transaction((txn)async{
+          for(final entry in updates.entries){
+            if(entry.value==null){await txn.delete('library',where:'key = ?',whereArgs:[entry.key]);}
+            else{await txn.insert('library',{'key':entry.key,'value':jsonEncode(entry.value)},
+              conflictAlgorithm:ConflictAlgorithm.replace);}
+          }
+        });
+        for(final entry in updates.entries){
+          if(entry.value==null){_values.remove(entry.key);}else{_values[entry.key]=entry.value;}
+        }
+      }else{
+        for(final entry in updates.entries){
+          final value=entry.value;
+          final ok=switch(value){
+            null=>await _prefs.remove(entry.key),
+            int v=>await _prefs.setInt(entry.key,v),
+            String v=>await _prefs.setString(entry.key,v),
+            List<String> v=>await _prefs.setStringList(entry.key,v),
+            _=>throw ArgumentError('Unsupported library value'),
+          };
+          if(!ok)throw StateError('Library preference write failed');
+        }
+      }
+    });
+    _tail=task.then<void>((_){},onError:(Object _,StackTrace __){});
+    return task;
+  }
+  Future<void> close()async{await _tail;await _db?.close();}
+}

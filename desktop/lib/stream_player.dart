@@ -10,20 +10,26 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'native_engine.dart';
 import 'episode_model.dart';
 import 'playback_tracks.dart';
+import 'library_store.dart';
+import 'playback_preferences.dart';
 
 class DesktopStreamPlayer extends StatefulWidget {
   final Movie movie;
   final SharedPreferences prefs;
+  final DesktopLibrary? library;
   final String episode;
   final Future<List<DesktopEpisode>> Function()? loadEpisodes;
-  const DesktopStreamPlayer({super.key,required this.movie,required this.prefs,this.episode='',this.loadEpisodes});
+  const DesktopStreamPlayer({super.key,required this.movie,required this.prefs,this.library,this.episode='',this.loadEpisodes});
   @override State<DesktopStreamPlayer> createState()=>_DesktopStreamPlayerState();
 }
 class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
+  late final DesktopLibrary library=widget.library??DesktopLibrary.legacy(widget.prefs);
   late final Player player;
   late final VideoController video;
   DesktopNativeEngine? engine;
-  Timer? poll;
+  Timer? poll,countdown;
+  int countdownSeconds=0;
+  Map<String,dynamic> latestMetrics={};
   StreamSubscription<Duration>? progress;
   StreamSubscription<String>? errors;
   StreamSubscription<bool>? completion;
@@ -90,7 +96,6 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     finally{preparingNext=false;}
   }
   Future<void> saveResume({bool completed=false,DesktopEpisode? continueWith})async{
-    final prefs=widget.prefs;
     final movie=widget.movie;
     final key=resumeKey;
     final episode=activeEpisode;
@@ -100,26 +105,20 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     final finished=completed;
     historyWrites=historyWrites.then((_)async{
     try{
-      await prefs.setInt(key,finished?0:position);
-      if(duration>0)await prefs.setInt('desktop.duration.${movie.id}:$episode',duration);
-      final rows=prefs.getStringList('desktop.watched.v1')??[];
+      final rows=library.getStringList('desktop.watched.v1')??[];
       final encoded=jsonEncode(movie.toJson());
       final remaining=rows.where((row){
         try{return (jsonDecode(row) as Map)['id']!=movie.id;}catch(_){return false;}
       });
-      await prefs.setStringList('desktop.watched.v1',[
-        if((!finished&&position>0)||(finished&&continueWith!=null))encoded,...remaining
-      ].take(30).toList());
-      if(episode.isNotEmpty){
-        final lastKey='desktop.lastEpisode.${movie.id}';
-        if(finished&&continueWith!=null){
-          await prefs.setString(lastKey,continueWith.id);
-        }else if(!finished){
-          await prefs.setString(lastKey,episode);
-        }else{
-          await prefs.remove(lastKey);
-        }
-      }
+      await library.apply({
+        key:finished?0:position,
+        if(duration>0)'desktop.duration.${movie.id}:$episode':duration,
+        'desktop.watched.v1':[
+          if((!finished&&position>0)||(finished&&continueWith!=null))encoded,...remaining
+        ].take(30).toList(),
+        if(episode.isNotEmpty)'desktop.lastEpisode.${movie.id}':
+          finished?continueWith?.id:episode,
+      });
     }catch(_){/* Playback must remain usable if local preferences fail. */}
     });
     await historyWrites;
@@ -136,10 +135,22 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     await saveResume(completed:true,continueWith:next);
     if(!mounted||completionGen!=generation)return;
     if(autoplay&&next!=null){
-      setState(()=>opening=false);
-      await begin(0,episode:next.id);
+      setState((){opening=false;countdownSeconds=8;});
+      countdown=Timer.periodic(const Duration(seconds:1),(timer){
+        if(!mounted||completionGen!=generation){timer.cancel();return;}
+        if(countdownSeconds<=1){
+          timer.cancel();setState(()=>countdownSeconds=0);
+          unawaited(begin(0,episode:next.id));
+        }else{setState(()=>countdownSeconds--);}
+      });
       return;
     }
+    await stopCompleted(completionGen);
+  }
+  Future<void> stopCompleted(int completionGen)async{
+    countdown?.cancel();
+    if(!mounted||completionGen!=generation)return;
+    setState((){countdownSeconds=0;opening=true;});
     try{
       await player.stop().timeout(const Duration(seconds:5));
       final current=engine;
@@ -175,14 +186,14 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   Future<void> begin(int index,{String? episode})async{
     if(opening)return;
     final gen=++generation;
-    poll?.cancel();
+    poll?.cancel();countdown?.cancel();
     final wasReady=ready;
     if(wasReady)lastSaved=player.state.position.inSeconds;
     final saved=wasReady?saveResume():historyWrites;
     setState((){source=index;ready=false;opening=true;status='resolving';
       preparedEpisode='';
       if(episode!=null&&episode!=activeEpisode){activeEpisode=episode;sources=[];lastSaved=0;}
-      message='Finding a compatible source';peers=0;percent=0;});
+      message='Finding a compatible source';peers=0;percent=0;countdownSeconds=0;latestMetrics={};});
     try{
       await saved;
       if(!mounted||gen!=generation)return;
@@ -208,6 +219,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
         if(!mounted||gen!=generation)return;
         final phase=state['status']?.toString()??'loading';
         setState((){
+          latestMetrics=state;
           status=phase;message=state['message']?.toString()??'Preparing playback';
           if(state['sources'] is List&&(state['sources'] as List).isNotEmpty)sources=state['sources'] as List;
           peers=(state['peers'] as num?)?.toInt()??0;
@@ -226,7 +238,9 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           await player.open(Media(uri.toString(),httpHeaders:current.headers),play:false)
             .timeout(const Duration(seconds:45));
           if(!mounted||gen!=generation)return;
-          final resume=widget.prefs.getInt(resumeKey)??0;
+          await DesktopPlaybackPreferences.applyLanguage(player,widget.prefs);
+          if(!mounted||gen!=generation)return;
+          final resume=library.getInt(resumeKey)??0;
           if(resume>0)await player.seek(Duration(seconds:resume)).timeout(const Duration(seconds:15));
           if(!mounted||gen!=generation)return;
           lastSaved=resume;
@@ -257,6 +271,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
         if(state['status']!='ready'){
           await fail(gen,state['error']?.toString()??'The torrent session stopped.');
         }else if(ready){
+          latestMetrics=state;
           unawaited(prepareNext(gen,current));
         }
       }catch(_){
@@ -265,7 +280,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     });
   }
   @override void dispose(){
-    generation++;poll?.cancel();
+    generation++;poll?.cancel();countdown?.cancel();
     if(ready){lastSaved=player.state.position.inSeconds;unawaited(saveResume());}
     unawaited(progress?.cancel());unawaited(errors?.cancel());unawaited(completion?.cancel());
     final current=engine;engine=null;
@@ -277,6 +292,27 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     }());
     super.dispose();
   }
+  Future<void> showDiagnostics()async{
+    final data=latestMetrics;
+    final metrics=data['timings'];
+    final details=<String,String>{
+      'Playback status':status,
+      'Decoder':'media_kit / libmpv',
+      'Transport':'Authenticated local HTTP',
+      'Peers':(data['peers']??peers).toString(),
+      'Position':'${player.state.position.inSeconds}s',
+      'Duration':'${player.state.duration.inSeconds}s',
+      if(data['downloadSpeed'] is num)'Download speed':'${((data['downloadSpeed'] as num)/1024).toStringAsFixed(1)} KiB/s',
+      if(metrics is Map)for(final key in ['resolveMs','metadataMs','readyMs'])
+        if(metrics[key] is num&&metrics[key]>=0)key:'${metrics[key]} ms',
+    };
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Playback diagnostics'),
+      content:SizedBox(width:420,child:SingleChildScrollView(child:Column(
+        mainAxisSize:MainAxisSize.min,children:[for(final item in details.entries)
+          ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(item.key),trailing:Text(item.value))]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
+  }
   IsmePlaybackPose get pose=>switch(status){
     'resolving'=>IsmePlaybackPose.finding,
     'loading'=>IsmePlaybackPose.connecting,
@@ -287,7 +323,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   @override Widget build(BuildContext context)=>Scaffold(
     backgroundColor:CinemaColors.black,
     appBar:AppBar(backgroundColor:CinemaColors.black,title:Text(displayTitle),
-      actions:[if(ready)...[
+      actions:[IconButton(tooltip:'Playback diagnostics',onPressed:()=>unawaited(showDiagnostics()),icon:const Icon(Icons.info_outline)),if(ready)...[
         PlaybackTrackMenu(player:player,subtitles:false),PlaybackTrackMenu(player:player,subtitles:true),
         if(nextEpisode!=null)IconButton(tooltip:'Next episode',icon:const Icon(Icons.skip_next),
           onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id))),
@@ -297,7 +333,8 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           final name=row is Map?row['name']?.toString()??'Source ${i+1}':'Source ${i+1}';
           return PopupMenuItem(value:i,child:SizedBox(width:300,child:Text(name,maxLines:2,overflow:TextOverflow.ellipsis)));
         }))]),
-    body:ready?Video(controller:video):Center(child:SingleChildScrollView(child:Padding(
+    body:ready?Video(controller:video,wakelock:DesktopPlaybackPreferences.awake(widget.prefs),
+      subtitleViewConfiguration:DesktopPlaybackPreferences.subtitles(widget.prefs)):Center(child:SingleChildScrollView(child:Padding(
       padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
         PlaybackMascot(pose:pose,size:160),
         const SizedBox(height:20),
@@ -309,7 +346,19 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
         ],
         if(status=='completed')...[
           const SizedBox(height:16),
-          if(nextEpisode!=null)FilledButton(onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id)),child:const Text('Play next episode')),
+          if(nextEpisode!=null)...[
+            SizedBox(width:360,child:ClipRRect(borderRadius:BorderRadius.circular(12),
+              child:AspectRatio(aspectRatio:16/9,child:CinemaArt(nextEpisode!.thumbnail.isNotEmpty?
+                nextEpisode!.thumbnail:widget.movie.art,cacheWidth:640)))),
+            const SizedBox(height:12),
+            Text('Up next · S${nextEpisode!.season} E${nextEpisode!.number}',style:const TextStyle(color:CinemaColors.muted)),
+            Text(nextEpisode!.title,textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height:12),
+            FilledButton(onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id)),
+              child:Text(countdownSeconds>0?'Play next episode · ${countdownSeconds}s':'Play next episode')),
+            if(countdownSeconds>0)TextButton(onPressed:()=>unawaited(stopCompleted(generation)),
+              child:const Text('Cancel autoplay')),
+          ],
           TextButton(onPressed:opening?null:()=>unawaited(begin(source)),child:const Text('Replay')),
         ],
         if(status=='error')...[

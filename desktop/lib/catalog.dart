@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:ismegg/engine.dart';
 import 'episode_model.dart';
+import 'library_store.dart';
 
 enum DesktopPage { home, movies, series, search, saved }
 
@@ -12,7 +13,8 @@ abstract interface class DesktopCatalog {
   void close();
 }
 class CinemetaDesktopCatalog implements DesktopCatalog {
-  CinemetaDesktopCatalog({http.Client? client}):_client=client??http.Client();
+  CinemetaDesktopCatalog({http.Client? client,this.library}):_client=client??http.Client();
+  final DesktopLibrary? library;
   final http.Client _client;
   static const host='v3-cinemeta.strem.io';
   final _logos=<String,String>{};
@@ -33,6 +35,31 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
     return batches.expand((x)=>x).where((m)=>seen.add(m.id)).toList();
   }
   Future<List<Movie>> _fetch(String type,String query)async{
+    final key='desktop.metadata.v1.cinemeta:$type:${Uri.encodeComponent(query)}';
+    List? cached;
+    try{
+      final entry=jsonDecode(library?.getString(key)??'null');
+      if(entry is Map&&entry['rows'] is List&&entry['at'] is int){
+        final age=DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(entry['at'] as int));
+        if(age<const Duration(days:2))cached=entry['rows'] as List;
+        if(cached!=null&&age<const Duration(minutes:15))return _parseRows(cached,type);
+      }
+    }catch(_){}
+    try{
+      final rows=await _fetchRows(type,query);
+      if(library!=null){
+        try{
+          final keys=library!.getKeys().where((k)=>k.startsWith('desktop.metadata.v1.cinemeta:')).toList();
+          await library!.apply({
+            if(keys.length>=32&&!keys.contains(key))for(final k in keys.take(8))k:null,
+            key:jsonEncode({'at':DateTime.now().millisecondsSinceEpoch,'rows':rows}),
+          });
+        }catch(_){}
+      }
+      return _parseRows(rows,type);
+    }catch(_){if(cached!=null)return _parseRows(cached,type);rethrow;}
+  }
+  Future<List> _fetchRows(String type,String query)async{
     final suffix=query.isEmpty?'':'/search=${Uri.encodeComponent(query)}';
     final url=Uri.parse('https://$host/catalog/$type/top$suffix.json');
     final request=await _client.send(http.Request('GET',url)..headers['Accept']='application/json')
@@ -45,7 +72,9 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
     if(request.statusCode!=200)throw StateError('Catalog unavailable (HTTP ${request.statusCode})');
     final data=jsonDecode(utf8.decode(buffer));
     if(data is! Map||data['metas'] is! List)throw const FormatException('Invalid catalog response');
-    final rows=data['metas'] as List;
+    return data['metas'] as List;
+  }
+  List<Movie> _parseRows(List rows,String type){
     for(final row in rows.whereType<Map>()){
       final logo=logoFromMeta(row);
       if(logo.isNotEmpty){
