@@ -141,6 +141,31 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),20);
   });
+  testWidgets('v0.2.1 mobile acknowledges upgrade from misnumbered build',(t)async{
+    final p=await open(t,version:'0.2.1',code:21,saved:{
+      WhatsNewController.acknowledgedKey:20,AppPreferences.nativeDirectKey:false,
+      AppPreferences.fastStartupKey:false,
+    });
+    expect(find.text("What's new in 0.2.1"),findsOneWidget);
+    expect(find.text('Improved subtitle switching'),findsOneWidget);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.tap(find.text('Continue watching'));await t.pumpAndSettle();
+    expect(p.getInt(WhatsNewController.acknowledgedKey),21);
+    expect(AppPreferences.nativeDirect(p),isFalse);
+    expect(AppPreferences.fastStartup(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.2.1 TV remote select acknowledges focused modal',(t)async{
+    final p=await open(t,version:'0.2.1',code:21,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),21);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);

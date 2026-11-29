@@ -152,7 +152,10 @@ jobs:
           prior = json.loads((Path(os.environ["RUNNER_TEMP"]) / "previous-update.json").read_text())
           assert re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag) and prior["version"] == tag[1:], f"Invalid prior release metadata for {tag}"
           version = lambda value: tuple(map(int, value.split(".")))
-          assert version(os.environ["VERSION"]) > version(prior["version"]), f"Version must be newer than {tag}"
+          # One-time owner-approved correction of the erroneous 2.x releases.
+          correction = (os.environ["VERSION"] == "0.2.1" and os.environ["CODE"] == "21"
+                        and tag in {"v2.0.1", "v2.1.0", "v2.1.1"})
+          assert correction or version(os.environ["VERSION"]) > version(prior["version"]), f"Version must be newer than {tag}"
           assert type(prior["versionCode"]) is int and 0 < prior["versionCode"] < int(os.environ["CODE"]), f"versionCode must increase beyond {tag}"
           '
           done <<< "$tags"

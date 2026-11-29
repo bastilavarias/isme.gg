@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'releases/v0_2_0.dart';
+import 'releases/v0_2_1.dart';
 import 'releases/v2_0_1.dart';
 import 'releases/v2_1_0.dart';
 import 'releases/v2_1_1.dart';
@@ -11,6 +12,7 @@ typedef WhatsNewBuilder=Widget Function(SharedPreferences prefs,String version,
 /// Explicit version/build registration is required for every public release.
 const Map<String,WhatsNewBuilder> whatsNewRegistry={
   '0.2.0+17':buildV020,
+  '0.2.1+21':buildV021,
   '2.0.1+18':buildV201,
   '2.1.0+19':buildV210,
   '2.1.1+20':buildV211,
