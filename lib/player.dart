@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show FontFeature;
 import 'package:flutter/foundation.dart';
 import 'playback_recovery.dart';
 import 'cinema_decoder.dart';
@@ -583,11 +584,12 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     try{
       final state=await widget.engine.status();
       if(!active(n)||busy||!identical(player,c))return;
+      final peersChanged=playbackPeerLabel(nativeState)!=playbackPeerLabel(state);
       nativeState=state;
       final failure=state['error']?.toString();
       if(state['status']=='error'&&failure!=null&&storageFailureMessage(failure)!=null){
         recoverRuntime(PlaybackFailure(PlaybackFault.internal,failure));
-      }else if(diagnostics&&mounted){
+      }else if((diagnostics||(c.value.isBuffering&&peersChanged))&&mounted){
         setState((){});
       }
     }catch(_){/* Existing player watchdog handles transport errors. */}
@@ -969,7 +971,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     leaving:leaving,failed:error!=null,attempts:recovery.total);
   String? get mascotProgress=>!leaving&&phase=='Preparing media'&&nativeState['status']=='buffering'&&
     nativeState['progress'] is num?'$progress%':null;
-  Widget loadingView({required String caption,required IsmePlaybackPose pose,String? percentage}){
+  Widget loadingView({required String caption,required IsmePlaybackPose pose,String? percentage,bool showPeers=false}){
+    final peerLabel=showPeers?playbackPeerLabel(nativeState,leaving:leaving):null;
     return IgnorePointer(child:Center(child:LayoutBuilder(builder:(context,limits){
       final size=(limits.maxHeight*.36).clamp(72.0,widget.engine.tv?180.0:144.0).toDouble();
       return Column(mainAxisSize:MainAxisSize.min,children:[
@@ -978,6 +981,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         const SizedBox(height:8),
         Semantics(liveRegion:true,child:AnimatedSwitcher(duration:motion,child:Text(caption,key:ValueKey(caption),
           textAlign:TextAlign.center,style:TextStyle(fontSize:widget.engine.tv?16:14,color:CinemaColors.muted)))),
+        if(peerLabel!=null)...[
+          const SizedBox(height:8),
+          Text(peerLabel,textAlign:TextAlign.center,style:TextStyle(
+            fontSize:widget.engine.tv?14:12,color:CinemaColors.muted,fontFeatures:const [FontFeature.tabularFigures()])),
+        ],
       ]);
     })));
   }
@@ -1100,7 +1108,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             unawaited(seek(x<MediaQuery.sizeOf(context).width/2?-10:10));
           },
           child:Center(child:AspectRatio(aspectRatio:c.value.aspectRatio,child:c.surface()))),
-        if(busy||leaving)loadingView(caption:loadingCaption,pose:mascotPose,percentage:mascotProgress),
+        if(busy||leaving)loadingView(caption:loadingCaption,pose:mascotPose,percentage:mascotProgress,showPeers:true),
         if(error!=null&&!leaving)Center(child:Padding(padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
           PlaybackMascot(pose:IsmePlaybackPose.failed,size:(MediaQuery.sizeOf(context).height*.22).clamp(48.0,120.0).toDouble()),
           Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:()=>start(index:source),child:const Text('Retry')),
@@ -1110,7 +1118,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           final caption=subtitleSession.textAt(v.position);
           return Stack(children:[
           if(v.hasError)loadingView(caption:'Checking playback…',pose:IsmePlaybackPose.retrying),
-          if(v.isBuffering&&!v.hasError)loadingView(caption:'Buffering playback…',pose:IsmePlaybackPose.buffering),
+          if(v.isBuffering&&!v.hasError)loadingView(caption:'Buffering playback…',pose:IsmePlaybackPose.buffering,showPeers:true),
           if(caption.isNotEmpty)AnimatedAlign(duration:motion,curve:Curves.easeOutCubic,
             alignment:controls?const Alignment(0,.34):const Alignment(0,.84),
             child:ConstrainedBox(constraints:BoxConstraints(maxWidth:MediaQuery.sizeOf(context).width*.88),

@@ -3,6 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ismegg/playback_mascot.dart';
 
 void main() {
+  test('peer count represents actual connected peers, not seed estimates', () {
+    expect(playbackPeerLabel({'status':'loading','peers':0}),'0 connected peers');
+    expect(playbackPeerLabel({'status':'buffering','peers':1}),'1 connected peer');
+    expect(playbackPeerLabel({'status':'ready','peers':24}),'24 connected peers');
+    expect(playbackPeerLabel({'status':'loading','seeders':200}),isNull);
+    expect(playbackPeerLabel({'status':'loading','peers':-1}),isNull);
+    expect(playbackPeerLabel({'status':'resolving','peers':24}),isNull);
+    expect(playbackPeerLabel({'status':'error','peers':24}),isNull);
+    expect(playbackPeerLabel({'status':'ready','peers':24},leaving:true),isNull);
+  });
   test('native states map to distinct mascot poses', () {
     for (final entry in {
       'resolving': IsmePlaybackPose.finding,

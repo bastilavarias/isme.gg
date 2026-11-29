@@ -20,6 +20,14 @@ IsmePlaybackPose playbackPose({required String phase, Object? nativeStatus,
   };
 }
 
+/// The native count is connected peers, not the provider's advertised seeders.
+String? playbackPeerLabel(Map<String,dynamic> state,{bool leaving=false}){
+  if(leaving||!const ['loading','buffering','ready'].contains(state['status']))return null;
+  final peers=state['peers'];
+  if(peers is! int||peers<0)return null;
+  return '$peers connected ${peers==1?'peer':'peers'}';
+}
+
 /// Offline vector character. Animation is decorative and never drives progress.
 class PlaybackMascot extends StatefulWidget {
   const PlaybackMascot({super.key, required this.pose, this.size = 150});
