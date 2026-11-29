@@ -11,6 +11,7 @@ import 'native_engine.dart';
 import 'episode_model.dart';
 import 'playback_tracks.dart';
 import 'automatic_subtitles.dart';
+import 'external_subtitles.dart';
 
 class DesktopStreamPlayer extends StatefulWidget {
   final Movie movie;
@@ -23,6 +24,7 @@ class DesktopStreamPlayer extends StatefulWidget {
 class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   late final Player player;
   late final AutomaticSubtitles subtitles;
+  late final ExternalSubtitleSession externalSubtitles;
   late final VideoController video;
   DesktopNativeEngine? engine;
   Timer? poll;
@@ -53,6 +55,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     super.initState();
     player=Player();video=VideoController(player);
     subtitles=AutomaticSubtitles.forPlayer(player);
+    externalSubtitles=ExternalSubtitleSession(ExternalSubtitleService(),subtitles);
     errors=player.stream.error.listen((_){
       if(mounted&&ready&&!opening)unawaited(fail(generation,'Playback failed. Try another source.'));
     });
@@ -130,6 +133,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   Future<void> completePlayback(int gen)async{
     if(!mounted||gen!=generation||!ready||opening)return;
     final completionGen=++generation;
+    externalSubtitles.reset();
     poll?.cancel();
     final subtitleStop=subtitles.stop();
     lastSaved=player.state.duration.inSeconds;
@@ -159,6 +163,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   Future<void> fail(int gen,String reason)async{
     if(!mounted||gen!=generation)return;
     final failureGen=++generation;
+    externalSubtitles.reset();
     poll?.cancel();
     final subtitleStop=subtitles.stop();
     final wasReady=ready;
@@ -182,6 +187,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   Future<void> begin(int index,{String? episode})async{
     if(opening)return;
     final gen=++generation;
+    externalSubtitles.reset();
     poll?.cancel();
     final subtitleStop=subtitles.stop();
     final wasReady=ready;
@@ -235,7 +241,8 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           await player.open(Media(uri.toString(),httpHeaders:current.headers),play:false)
             .timeout(const Duration(seconds:45));
           if(!mounted||gen!=generation)return;
-          subtitles.start(language:widget.prefs.getString('desktop.subtitleLanguage')??'auto');
+          final language=widget.prefs.getString('desktop.subtitleLanguage')??'auto';
+          subtitles.start(language:language);
           final resume=widget.prefs.getInt(resumeKey)??0;
           if(resume>0)await player.seek(Duration(seconds:resume)).timeout(const Duration(seconds:15));
           if(!mounted||gen!=generation)return;
@@ -243,6 +250,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           await player.play().timeout(const Duration(seconds:10));
           if(!mounted||gen!=generation)return;
           setState((){ready=true;opening=false;});
+          externalSubtitles.start(ExternalSubtitleService.mediaId(widget.movie.id,activeEpisode),preference:language);
           monitor(gen,current);
           unawaited(prepareNext(gen,current));
           if(player.state.completed)unawaited(completePlayback(gen));
@@ -276,6 +284,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   }
   @override void dispose(){
     generation++;poll?.cancel();
+    externalSubtitles.dispose();
     if(ready){lastSaved=player.state.position.inSeconds;unawaited(saveResume());}
     unawaited(progress?.cancel());unawaited(errors?.cancel());unawaited(completion?.cancel());
     final current=engine;engine=null;
@@ -299,7 +308,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     backgroundColor:CinemaColors.black,
     appBar:AppBar(backgroundColor:CinemaColors.black,title:Text(displayTitle),
       actions:[if(ready)...[
-        PlaybackTrackMenu(player:player,subtitles:false),PlaybackTrackMenu(player:player,subtitles:true,automatic:subtitles),
+        PlaybackTrackMenu(player:player,subtitles:false),DesktopSubtitleButton(player:player,session:externalSubtitles),
         if(nextEpisode!=null)IconButton(tooltip:'Next episode',icon:const Icon(Icons.skip_next),
           onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id))),
       ],if(sources.length>1)PopupMenuButton<int>(tooltip:'Choose source',enabled:!opening,onSelected:(i)=>unawaited(begin(i)),
