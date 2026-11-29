@@ -95,10 +95,13 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     final key=resumeKey;
     final episode=activeEpisode;
     final position=lastSaved;
+    // Store the decoder's real duration for watch-history UI; no change to playback.
+    final duration=player.state.duration.inSeconds;
     final finished=completed;
     historyWrites=historyWrites.then((_)async{
     try{
       await prefs.setInt(key,finished?0:position);
+      if(duration>0)await prefs.setInt('desktop.duration.${movie.id}:$episode',duration);
       final rows=prefs.getStringList('desktop.watched.v1')??[];
       final encoded=jsonEncode(movie.toJson());
       final remaining=rows.where((row){

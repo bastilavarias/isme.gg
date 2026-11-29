@@ -440,9 +440,16 @@ class _DesktopHomeState extends State<DesktopHome>{
   Widget content(){
     final m=selected;
     if(settings)return settingsPage();
-    if(m!=null)return DesktopTitlePage(key:ValueKey(m.id),movie:m,initialSaved:saved.containsKey(m.id),
-      catalog:widget.catalog,onSave:()=>toggleSaved(m),onPlay:(episode)=>play(m,episode:episode),
-      onBack:back,related:related(m),onTitle:details);
+    if(m!=null){
+      final matches=related(m);
+      final fallback=catalogRows.where((other)=>other.id!=m.id&&other.episodic==m.episodic).toList();
+      return DesktopTitlePage(key:ValueKey(m.id),movie:m,prefs:widget.prefs,
+        initialSaved:saved.containsKey(m.id),playbackAvailable:DesktopNativeEngine.available,
+        catalog:widget.catalog,onSave:()=>toggleSaved(m),onPlay:(episode)=>play(m,episode:episode),
+        onBack:back,related:matches.isNotEmpty?matches:fallback,
+        relatedHeading:matches.isNotEmpty?'More like this':m.episodic?'Explore more series':'Explore more movies',
+        relatedPoster:poster);
+    }
     return page==DesktopPage.home?cinematicHome():gridPage();
   }
   @override Widget build(BuildContext context)=>MediaQuery(

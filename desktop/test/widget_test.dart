@@ -72,7 +72,7 @@ void main(){
     expect(find.byType(CinemaScene),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
-  testWidgets('rail remains available on title tabs, and saved titles survive resize',(tester)async{
+  testWidgets('sidebar remains available on cinematic title page, and saved titles survive resize',(tester)async{
     SharedPreferences.setMockInitialValues({desktopSetupKey:true,desktopMotionKey:true});
     final prefs=await SharedPreferences.getInstance();
     tester.view.physicalSize=const Size(1602,870);
@@ -95,11 +95,10 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.byType(DesktopTitlePage),findsOneWidget);
     expect(find.text('In My List'),findsOneWidget);
-    await tester.tap(find.text('More like this'));
-    await tester.pumpAndSettle();
+    expect(find.text('Overview'),findsNothing);
     expect(find.text('Example film'),findsOneWidget);
     expect(find.byTooltip('Home'),findsOneWidget);
-    await tester.tap(find.byTooltip('Back to library'));
+    await tester.tap(find.text('Back to library'));
     await tester.pumpAndSettle();
     expect(find.byType(DesktopTitlePage),findsNothing);
   });
