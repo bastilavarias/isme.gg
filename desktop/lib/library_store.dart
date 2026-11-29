@@ -90,5 +90,6 @@ class DesktopLibrary {
     _tail=task.then<void>((_){},onError:(Object _,StackTrace __){});
     return task;
   }
+  Future<void> flush()async{await _tail;}
   Future<void> close()async{await _tail;await _db?.close();}
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File,exit;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +24,7 @@ import 'title_history.dart';
 import 'library_store.dart';
 import 'playback_preferences.dart';
 import 'desktop_updates.dart';
+import 'desktop_update_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:ismegg/platform_rail.dart' show PlatformBrand;
 
@@ -79,9 +81,33 @@ class _DesktopHomeState extends State<DesktopHome>{
   String? platformError;
   int platformGeneration=0,metadataGeneration=0;
   String pageGenre='All';
-  bool checkingUpdates=false;
+  bool checkingUpdates=false,installingUpdate=false;
+  bool get canOfferUpdate=>mounted&&!picking&&!saving&&(ModalRoute.of(context)?.isCurrent??false);
+  Future<void> updateOnStartup()async{
+    if(!mounted||!DesktopUpdates.publicBuild)return;
+    final pending=widget.prefs.getString(DesktopUpdates.pendingInstallerKey);
+    if(pending!=null&&await DesktopUpdates.cleanInstaller(pending)){
+      await widget.prefs.remove(DesktopUpdates.pendingInstallerKey);
+    }
+    if(!mounted)return;
+    final previous=widget.prefs.getString(DesktopUpdates.acknowledgedKey);
+    Future<void> acknowledge()async{
+      if(!await widget.prefs.setString(DesktopUpdates.acknowledgedKey,DesktopUpdates.version))
+        throw StateError('Could not save update acknowledgment');
+    }
+    try{
+      if(DesktopUpdates.isUpgrade(previous,DesktopUpdates.version)){
+        if(!canOfferUpdate)return;
+        await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>
+          DesktopUpdateSuccessDialog(version:DesktopUpdates.version,acknowledge:acknowledge));
+      }else if(previous==null){
+        await acknowledge();
+      }
+    }catch(_){/* Retry acknowledgment on the next launch. */}
+    if(mounted)await checkUpdates(quiet:true);
+  }
   Future<void> checkUpdates({bool quiet=false})async{
-    if(checkingUpdates)return;
+    if(checkingUpdates||!canOfferUpdate)return;
     if(!DesktopUpdates.publicBuild){
       if(!quiet&&mounted)ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content:Text('Updates are disabled in development previews.')));
@@ -90,17 +116,32 @@ class _DesktopHomeState extends State<DesktopHome>{
     checkingUpdates=true;
     try{
       final release=await DesktopUpdates.check();
-      if(!mounted)return;
+      if(!canOfferUpdate)return;
       if(release==null){
         if(!quiet)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('You are up to date.')));
         return;
       }
-      final open=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
-        title:Text('Desktop update ${release.version} available'),
-        content:const Text('Open the official GitHub release to review and download the installer.'),
-        actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Later')),
-          FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('View release'))]));
-      if(open==true)await launchUrl(release.url,mode:LaunchMode.externalApplication);
+      final action=await showDialog<Object>(context:context,barrierDismissible:false,builder:(_)=>
+        DesktopUpdateDialog(release:release,canInstall:DesktopUpdates.installedWindows&&release.verifiedDownload));
+      if(action==true){await launchUrl(release.url,mode:LaunchMode.externalApplication);}
+      if(action is File){
+        installingUpdate=true;
+        try{
+          if(!canOfferUpdate)throw StateError('Playback or another task is active');
+          await library.flush();
+          if(!canOfferUpdate)throw StateError('Playback or another task is active');
+          if(!await widget.prefs.setString(DesktopUpdates.pendingInstallerKey,action.path))
+            throw StateError('Could not save update state');
+          await DesktopUpdates.launchInstaller(action);
+          exit(0);
+        }catch(_){
+          if(await DesktopUpdates.cleanInstaller(action.path)){
+            await widget.prefs.remove(DesktopUpdates.pendingInstallerKey);
+          }
+          if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content:Text('Could not start the update installer. Please retry.')));
+        }finally{installingUpdate=false;}
+      }
     }catch(_){
       if(!quiet&&mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not check for updates.')));
     }finally{checkingUpdates=false;}
@@ -225,7 +266,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     }
     readWatched();unawaited(loadRegional());unawaited(loadHome());
     if(metadata.configured)unawaited(refreshMetadata());
-    if(DesktopUpdates.publicBuild)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(checkUpdates(quiet:true));});
+    if(DesktopUpdates.publicBuild)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(updateOnStartup());});
   }
   Future<void> loadRegional()async{
     Future<List<Movie>> read(String name)async{
@@ -309,7 +350,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     debounce=Timer(const Duration(milliseconds:350),()=>unawaited(load()));
   }
   Future<bool> toggleSaved(Movie movie)async{
-    if(saving)return saved.containsKey(movie.id);
+    if(saving||installingUpdate)return saved.containsKey(movie.id);
     saving=true;final wasSaved=saved.containsKey(movie.id);
     final updated=Map<String,Movie>.of(saved);
     if(wasSaved){updated.remove(movie.id);}else{updated[movie.id]=movie;}
@@ -324,7 +365,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     }finally{saving=false;}
   }
   Future<void> openVideo()async{
-    if(picking)return;
+    if(picking||installingUpdate)return;
     picking=true;DesktopPoster.dismissPreview();
     try{
       final file=await openFile(acceptedTypeGroups:const [
@@ -336,6 +377,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     finally{picking=false;}
   }
   Future<void> play(Movie movie,{String episode=''})async{
+    if(installingUpdate)return;
     DesktopPoster.dismissPreview();
     if(!DesktopNativeEngine.available){
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Prepare the native desktop engine to watch online.')));return;

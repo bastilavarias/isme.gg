@@ -1,5 +1,10 @@
-param([string]$Version='0.1.0')
+param([string]$Version='')
 $ErrorActionPreference = 'Stop'
+$versionLine = Get-Content (Join-Path $PSScriptRoot 'pubspec.yaml') | Where-Object { $_ -match '^version:' }
+if ($versionLine -notmatch '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+\s*$') { throw 'Invalid desktop package version.' }
+$packageVersion = $Matches[1]
+if (!$Version) { $Version = $packageVersion }
+if ($Version -ne $packageVersion) { throw 'Installer version must match the desktop pubspec.' }
 if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid desktop version.' }
 $bundle=Join-Path $PSScriptRoot 'build\windows\x64\runner\Release'
 foreach ($file in @('ismegg_desktop.exe','engine\classes\gg\isme\desktop\DesktopServer.class',
@@ -11,3 +16,7 @@ $path=if($compiler){$compiler.Source}else{Join-Path "${env:ProgramFiles(x86)}" '
 if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'Inno Setup 6 is required for installer packaging.'}
 & $path "/DAppVersion=$Version" (Join-Path $PSScriptRoot 'packaging\windows.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Installer packaging failed.' }
+$installer = Join-Path $PSScriptRoot 'packaging\output\ismegg-desktop-setup.exe'
+if (!(Test-Path -LiteralPath $installer -PathType Leaf)) { throw 'Installer missing.' }
+$hash = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+"$hash  ismegg-desktop-setup.exe" | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'packaging\output\desktop-SHA256SUMS.txt') -Encoding ascii

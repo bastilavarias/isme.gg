@@ -60,7 +60,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ismegg-windows-installer
-          path: desktop/packaging/output/ismegg-desktop-setup.exe
+          path: |
+            desktop/packaging/output/ismegg-desktop-setup.exe
+            desktop/packaging/output/desktop-SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@v4

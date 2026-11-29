@@ -3,10 +3,16 @@ param(
     [switch]$Build,
     [switch]$Engine,
     [switch]$EngineOnly,
-    [switch]$PreparedEngine
+    [switch]$PreparedEngine,
+    [switch]$PublicBuild
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+if ($PublicBuild -and (!$Build -or $EngineOnly)) { throw '-PublicBuild requires -Build.' }
+$versionLine = Get-Content (Join-Path $root 'desktop\pubspec.yaml') | Where-Object { $_ -match '^version:' }
+if ($versionLine -notmatch '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+\s*$') { throw 'Invalid desktop package version.' }
+$desktopVersion = $Matches[1]
+if ($env:ISME_DESKTOP_SIGNER -and $env:ISME_DESKTOP_SIGNER -notmatch '^[0-9a-fA-F]{40}$') { throw 'Invalid desktop signer pin.' }
 # Reuse the owner's existing ignored Android metadata configuration for development.
 # Never echo credentials, embed them in binaries, or pass them on a command line.
 if (!$env:TMDB_READ_TOKEN -and !$env:TMDB_API_KEY) {
@@ -59,7 +65,10 @@ try {
             Invoke-Flutter test --no-pub
         }
         if ($Build) {
-            Invoke-Flutter build windows --release --no-pub
+            $publicFlag = if ($PublicBuild) { 'true' } else { 'false' }
+            $defines = @("--dart-define=ISME_DESKTOP_VERSION=$desktopVersion", "--dart-define=ISME_DESKTOP_PUBLIC_BUILD=$publicFlag")
+            if ($PublicBuild -and $env:ISME_DESKTOP_SIGNER) { $defines += "--dart-define=ISME_DESKTOP_SIGNER=$($env:ISME_DESKTOP_SIGNER)" }
+            Invoke-Flutter build windows --release --no-pub @defines
             $release = Join-Path (Get-Location) 'build\windows\x64\runner\Release'
             $engineDir = Join-Path $release 'engine'
             New-Item -ItemType Directory -Force $engineDir | Out-Null
