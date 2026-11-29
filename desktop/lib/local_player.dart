@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'playback_tracks.dart';
+import 'automatic_subtitles.dart';
 
 /// Plays only the local file explicitly selected by the user.
 class DesktopLocalPlayer extends StatefulWidget {
@@ -13,6 +14,7 @@ class DesktopLocalPlayer extends StatefulWidget {
 }
 class _DesktopLocalPlayerState extends State<DesktopLocalPlayer>{
   late final Player player;
+  late final AutomaticSubtitles subtitles;
   late final VideoController controller;
   StreamSubscription<String>? errors;
   String? error;
@@ -20,6 +22,7 @@ class _DesktopLocalPlayerState extends State<DesktopLocalPlayer>{
   @override void initState(){
     super.initState();
     player=Player();
+    subtitles=AutomaticSubtitles.forPlayer(player);
     controller=VideoController(player);
     errors=player.stream.error.listen((message){
       if(mounted)setState(()=>error='Playback failed. Check the video format and file.');
@@ -31,6 +34,7 @@ class _DesktopLocalPlayerState extends State<DesktopLocalPlayer>{
       if(!await File(widget.path).exists())throw StateError('File missing');
       if(!mounted)return;
       await player.open(Media(Uri.file(widget.path,windows:Platform.isWindows).toString()));
+      if(mounted)subtitles.start();
     }catch(_){
       if(mounted)setState(()=>error='Could not open this video.');
     }finally{
@@ -39,12 +43,15 @@ class _DesktopLocalPlayerState extends State<DesktopLocalPlayer>{
   }
   @override void dispose(){
     unawaited(errors?.cancel());
-    unawaited(player.dispose());
+    unawaited(()async{
+      try{await subtitles.dispose().timeout(const Duration(seconds:3));}catch(_){}
+      try{await player.dispose().timeout(const Duration(seconds:8));}catch(_){}
+    }());
     super.dispose();
   }
   @override Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('Local playback'),actions:[if(!opening&&error==null)...[
-      PlaybackTrackMenu(player:player,subtitles:false),PlaybackTrackMenu(player:player,subtitles:true),
+      PlaybackTrackMenu(player:player,subtitles:false),PlaybackTrackMenu(player:player,subtitles:true,automatic:subtitles),
     ]]),
     body:Stack(fit:StackFit.expand,children:[
       Video(controller:controller),

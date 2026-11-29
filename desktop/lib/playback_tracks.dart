@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
+import 'automatic_subtitles.dart';
 
 /// Expose the decoder's actual tracks without reopening the media.
 class PlaybackTrackMenu extends StatelessWidget {
   final Player player;
   final bool subtitles;
-  const PlaybackTrackMenu({super.key,required this.player,required this.subtitles});
+  final AutomaticSubtitles? automatic;
+  const PlaybackTrackMenu({super.key,required this.player,required this.subtitles,this.automatic});
 
   String label(String id,String? title,String? language){
     if(id=='auto')return 'Automatic';
@@ -16,7 +18,9 @@ class PlaybackTrackMenu extends StatelessWidget {
   }
   Future<void> choose(BuildContext context,String id)async{
     try{
-      if(subtitles){
+      if(subtitles&&automatic!=null){
+        await automatic!.select(id);
+      }else if(subtitles){
         final tracks=player.state.tracks.subtitle;
         final matches=tracks.where((t)=>t.id==id);
         if(id=='auto'){await player.setSubtitleTrack(SubtitleTrack.auto());}
@@ -38,10 +42,10 @@ class PlaybackTrackMenu extends StatelessWidget {
     icon:Icon(subtitles?Icons.closed_caption_outlined:Icons.audiotrack),
     onSelected:(id)=>unawaited(choose(context,id)),
     itemBuilder:(_){
-      final selected=subtitles?player.state.track.subtitle.id:player.state.track.audio.id;
+      final selected=subtitles?(automatic?.isAutomatic==true?'auto':player.state.track.subtitle.id):player.state.track.audio.id;
       final options=<String,String>{'auto':'Automatic','no':subtitles?'Off':'Mute audio track'};
       if(subtitles){
-        for(final t in player.state.tracks.subtitle){options[t.id]=label(t.id,t.title,t.language);}
+        for(final t in player.state.tracks.subtitle){if(t.id!='auto'&&t.id!='no')options[t.id]=label(t.id,t.title,t.language);}
       }else{
         for(final t in player.state.tracks.audio){options[t.id]=label(t.id,t.title,t.language);}
       }

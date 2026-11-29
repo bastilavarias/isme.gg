@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:ismegg_desktop/automatic_subtitles.dart';
 
 Future<void> waitFor(bool Function() check,String what,{int seconds=25})async{
   final clock=Stopwatch()..start();
@@ -34,6 +35,7 @@ void main(){
     final client=http.Client();
     final player=Player();
     final controller=VideoController(player);
+    final automatic=AutomaticSubtitles.forPlayer(player);
     try{
       final line=await child.stdout.transform(utf8.decoder).transform(const LineSplitter()).first
         .timeout(const Duration(seconds:35));
@@ -59,6 +61,7 @@ void main(){
       await tester.pump();
       await player.open(Media(origin.resolve(state['streamUrl'] as String).toString(),httpHeaders:headers),play:false)
         .timeout(const Duration(seconds:30));
+      automatic.start();
       await waitFor(()=>player.state.duration.inMilliseconds>=3500,'video duration');
       await waitFor(()=>player.state.tracks.audio.where((t)=>t.id!='auto'&&t.id!='no').length>=2&&
         player.state.tracks.subtitle.any((t)=>t.id!='auto'&&t.id!='no'),'embedded tracks');
@@ -66,18 +69,17 @@ void main(){
       final subs=player.state.tracks.subtitle.where((t)=>t.id!='auto'&&t.id!='no').toList();
       await player.setAudioTrack(audios.last);
       await waitFor(()=>player.state.track.audio.id==audios.last.id,'alternate audio');
-      await player.setSubtitleTrack(subs.first);
-      await waitFor(()=>player.state.track.subtitle.id==subs.first.id,'subtitle selection');
+      await waitFor(()=>player.state.track.subtitle.id==subs.first.id,'automatic subtitle selection');
       await player.seek(const Duration(seconds:2));
       await waitFor(()=>player.state.position.inMilliseconds>=1500,'seek');
       await player.play();
       await waitFor(()=>player.state.position.inMilliseconds>=2500,'playback progression');
       await tester.pump();
-      await player.setSubtitleTrack(SubtitleTrack.no());
+      await automatic.select('no');
       await waitFor(()=>player.state.track.subtitle.id=='no','disable subtitles');
       await waitFor(()=>player.state.completed,'end of video',seconds:15);
     }finally{
-      try{await player.dispose().timeout(const Duration(seconds:10));}catch(_){}
+      try{await automatic.dispose();await player.dispose().timeout(const Duration(seconds:10));}catch(_){}
       client.close();
       try{await child.stdin.close().timeout(const Duration(seconds:3));}catch(_){}
       try{await child.exitCode.timeout(const Duration(seconds:10));}on TimeoutException{child.kill();}

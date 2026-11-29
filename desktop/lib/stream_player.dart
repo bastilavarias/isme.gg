@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'native_engine.dart';
 import 'episode_model.dart';
 import 'playback_tracks.dart';
+import 'automatic_subtitles.dart';
 
 class DesktopStreamPlayer extends StatefulWidget {
   final Movie movie;
@@ -21,6 +22,7 @@ class DesktopStreamPlayer extends StatefulWidget {
 }
 class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   late final Player player;
+  late final AutomaticSubtitles subtitles;
   late final VideoController video;
   DesktopNativeEngine? engine;
   Timer? poll;
@@ -50,6 +52,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   @override void initState(){
     super.initState();
     player=Player();video=VideoController(player);
+    subtitles=AutomaticSubtitles.forPlayer(player);
     errors=player.stream.error.listen((_){
       if(mounted&&ready&&!opening)unawaited(fail(generation,'Playback failed. Try another source.'));
     });
@@ -128,6 +131,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     if(!mounted||gen!=generation||!ready||opening)return;
     final completionGen=++generation;
     poll?.cancel();
+    final subtitleStop=subtitles.stop();
     lastSaved=player.state.duration.inSeconds;
     setState((){ready=false;opening=true;status='completed';message='Playback finished';});
     await episodeLookup;
@@ -141,6 +145,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       return;
     }
     try{
+      await subtitleStop.timeout(const Duration(seconds:3));
       await player.stop().timeout(const Duration(seconds:5));
       final current=engine;
       if(current!=null&&current.connected)await current.request('/api/stop',body:{});
@@ -155,6 +160,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     if(!mounted||gen!=generation)return;
     final failureGen=++generation;
     poll?.cancel();
+    final subtitleStop=subtitles.stop();
     final wasReady=ready;
     if(wasReady)lastSaved=player.state.position.inSeconds;
     setState((){ready=false;opening=true;status='error';message=reason;});
@@ -162,6 +168,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     if(!mounted||failureGen!=generation)return;
     final current=engine;
     try{
+      await subtitleStop.timeout(const Duration(seconds:3));
       await player.stop().timeout(const Duration(seconds:5));
       if(current!=null&&current.connected)await current.request('/api/stop',body:{});
       else if(current!=null){engine=null;await current.close();}
@@ -176,6 +183,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     if(opening)return;
     final gen=++generation;
     poll?.cancel();
+    final subtitleStop=subtitles.stop();
     final wasReady=ready;
     if(wasReady)lastSaved=player.state.position.inSeconds;
     final saved=wasReady?saveResume():historyWrites;
@@ -185,6 +193,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       message='Finding a compatible source';peers=0;percent=0;});
     try{
       await saved;
+      await subtitleStop.timeout(const Duration(seconds:3));
       if(!mounted||gen!=generation)return;
       await player.stop().timeout(const Duration(seconds:8));
       if(!mounted||gen!=generation)return;
@@ -226,6 +235,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           await player.open(Media(uri.toString(),httpHeaders:current.headers),play:false)
             .timeout(const Duration(seconds:45));
           if(!mounted||gen!=generation)return;
+          subtitles.start(language:widget.prefs.getString('desktop.subtitleLanguage')??'auto');
           final resume=widget.prefs.getInt(resumeKey)??0;
           if(resume>0)await player.seek(Duration(seconds:resume)).timeout(const Duration(seconds:15));
           if(!mounted||gen!=generation)return;
@@ -271,6 +281,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     final current=engine;engine=null;
     // Stop the sidecar even if media_kit takes too long to dispose.
     unawaited(()async{
+      try{await subtitles.dispose().timeout(const Duration(seconds:3));}catch(_){}
       try{await player.dispose().timeout(const Duration(seconds:8));}
       catch(_){}
       finally{await current?.close();}
@@ -288,7 +299,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     backgroundColor:CinemaColors.black,
     appBar:AppBar(backgroundColor:CinemaColors.black,title:Text(displayTitle),
       actions:[if(ready)...[
-        PlaybackTrackMenu(player:player,subtitles:false),PlaybackTrackMenu(player:player,subtitles:true),
+        PlaybackTrackMenu(player:player,subtitles:false),PlaybackTrackMenu(player:player,subtitles:true,automatic:subtitles),
         if(nextEpisode!=null)IconButton(tooltip:'Next episode',icon:const Icon(Icons.skip_next),
           onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id))),
       ],if(sources.length>1)PopupMenuButton<int>(tooltip:'Choose source',enabled:!opening,onSelected:(i)=>unawaited(begin(i)),
