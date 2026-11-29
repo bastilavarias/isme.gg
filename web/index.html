@@ -70,6 +70,7 @@ header{height:72px;position:sticky;top:0;z-index:50;backdrop-filter:blur(14px);b
 .technology-copy p,.technology-security p{margin-top:12px;font-size:16px}
 .technology-copy a{color:var(--fg);font-weight:800;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--ember)}
 .technology-security{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:clamp(18px,3vw,30px)}
+.technology-security>.icon{display:block;width:28px;height:28px;color:var(--ember);margin-bottom:12px}.technology-features{list-style:none;padding:16px 0 0;margin:18px 0 0;border-top:1px solid var(--rule);display:grid;gap:10px}.technology-features li{display:flex;align-items:flex-start;gap:10px;font-size:14px;line-height:1.5}.technology-features .icon{width:16px;height:16px;flex:none;margin-top:2px;color:var(--ember)}.technology-security .technology-note{font-size:13px;color:var(--muted)}
 @media(max-width:760px){.technology{grid-template-columns:minmax(0,1fr);padding-block:42px}}
 .source-section{display:flex;align-items:center;justify-content:space-between;gap:24px;padding-block:56px}
 .source-section p{margin-top:10px;font-size:17px}
@@ -103,13 +104,22 @@ header{height:72px;position:sticky;top:0;z-index:50;backdrop-filter:blur(14px);b
 </div></section>
 <section class="wrap section technology rule" id="technology" aria-labelledby="technology-title">
   <div class="technology-copy">
-    <h2 id="technology-title">How P2P streaming works</h2>
-    <p>During playback, isme.gg requests video pieces from other devices, called peers. It prioritizes the pieces the player needs next. How quickly playback starts depends on the peers sharing them.</p>
-    <p><a href="https://en.wikipedia.org/wiki/Peer-to-peer">Peer-to-peer networking on Wikipedia</a></p>
+    <h2 id="technology-title">Powered by P2P. Built for streaming.</h2>
+    <p>isme.gg retrieves video pieces directly from peers, prioritizing the data needed for playback. Intelligent piece scheduling and adaptive buffering are designed to help deliver a smoother viewing experience.</p>
+    <p>Playback performance depends on peer availability, your connection and device. Peers can see your IP address during playback.</p>
+    <p><a href="https://en.wikipedia.org/wiki/Peer-to-peer">Learn how peer-to-peer streaming works</a></p>
   </div>
   <div class="technology-security">
-    <h3>How playback is secured</h3>
-    <p>Video reaches the player over a local connection secured with an access token. HTTPS encryption protects catalog requests to TMDB and Cinemeta in transit.</p>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/></svg>
+    <h3>Native Direct Playback</h3>
+    <p>Our default playback transport delivers verified media data from the torrent engine to the Android player through a private on-device content provider, without an intermediate HTTP video stream.</p>
+    <ul class="technology-features">
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Fast startup optimization</li>
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Adaptive buffering</li>
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Private on-device media delivery</li>
+      <li><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>Legacy HTTP compatibility option</li>
+    </ul>
+    <p class="technology-note">Legacy HTTP is selectable in Settings and uses a token-protected local video stream. Catalog requests to TMDB and Cinemeta remain protected by HTTPS in transit.</p>
   </div>
 </section>
 <section class="wrap section rule" id="watch"><div class="section-head"><h2>A world of entertainment.</h2><p>From international blockbusters to stories from home. Find something for every mood.</p></div><div class="catalog-grid"><article class="category"><img class="category-art" src="assets/posters/movies.webp" width="500" height="750" alt="The Odyssey poster" loading="lazy" decoding="async"><h3>Movies</h3><p>Blockbusters, timeless classics and everything in between.</p></article><article class="category"><img class="category-art" src="assets/posters/series.webp" width="500" height="750" alt="The Lord of the Rings: The Rings of Power poster" loading="lazy" decoding="async"><h3>TV series</h3><p>From the first episode to the season finale.</p></article><article class="category"><img class="category-art" src="assets/posters/anime.webp" width="500" height="750" alt="Solo Leveling poster" loading="lazy" decoding="async"><h3>Anime</h3><p>Discover new worlds and beloved favorites.</p></article><article class="category"><img class="category-art" src="assets/posters/pinoy.webp" width="500" height="750" alt="Hello, Love, Again poster" loading="lazy" decoding="async"><h3>Filipino movies</h3><p>Discover Pinoy films, Tagalog movies and stories from home.</p></article><article class="category"><img class="category-art" src="assets/posters/kdrama.webp" width="500" height="750" alt="The Remarried Empress poster" loading="lazy" decoding="async"><h3>K-Drama</h3><p>Heartfelt romances, gripping thrillers and unforgettable Korean stories.</p></article></div></section>
