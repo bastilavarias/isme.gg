@@ -26,9 +26,22 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: desktop/native-engine/pom.xml
+      - name: Compile and test native engine, validate bundled JVM
+        shell: pwsh
+        run: ./setupdesktop.ps1 -EngineOnly
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ismegg-windows-engine
+          path: |
+            desktop/native-engine/target/classes/
+            desktop/native-engine/target/dependency/
+            desktop/native-engine/target/native/
+            desktop/native-engine/target/runtime/
+          if-no-files-found: error
+          retention-days: 7
       - name: Generate runner, validate, and compile desktop preview
         shell: pwsh
-        run: ./setupdesktop.ps1 -Build
+        run: ./setupdesktop.ps1 -Build -PreparedEngine
       - uses: actions/upload-artifact@v4
         with:
           name: ismegg-windows-preview

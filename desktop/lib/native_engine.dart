@@ -25,10 +25,16 @@ class DesktopNativeEngine {
     if(fromDesktop.existsSync())return fromDesktop;
     return Directory('desktop${sep}native-engine${sep}target');
   }
+  static File nativeLibrary(Directory dir){
+    final sep=Platform.pathSeparator;
+    final relative=Platform.isWindows?'x86_64/libtorrent4j.dll':
+      Platform.isMacOS?'arm64/libtorrent4j.dylib':'x86_64/libtorrent4j.so';
+    return File('${dir.absolute.path}${sep}native${sep}lib${sep}${relative.replaceAll('/',sep)}');
+  }
   static bool get available {
     final dir=engineDirectory(),sep=Platform.pathSeparator;
-    return Directory('${dir.path}${sep}classes').existsSync()&&
-      Directory('${dir.path}${sep}dependency').existsSync();
+    return File('${dir.path}${sep}classes${sep}gg${sep}isme${sep}desktop${sep}DesktopServer.class').existsSync()&&
+      Directory('${dir.path}${sep}dependency').existsSync()&&nativeLibrary(dir).existsSync();
   }
   Future<void> connect()async{
     if(_closed)throw StateError('Engine closed');
@@ -45,12 +51,14 @@ class DesktopNativeEngine {
     final java=runtime.existsSync()?runtime.path:installed!=null&&installed.existsSync()?installed.path:'java';
     try{
       final process=await Process.start(java,[
+        '-Dlibtorrent4j.jni.path=${nativeLibrary(dir).path}',
         '-cp','${dir.path}${sep}classes${Platform.isWindows?';':':'}${dir.path}${sep}dependency${sep}*',
         'gg.isme.desktop.DesktopServer',
       ],environment:{'ISME_DESKTOP_TOKEN':_token,'ISME_DESKTOP_CACHE':cache.path});
       _process=process;
       if(_closed){process.kill();await process.exitCode;try{await cache.delete(recursive:true);}catch(_){}throw StateError('Engine closed');}
       unawaited(process.stderr.drain<void>());
+      unawaited(process.exitCode.then<void>((_) { if(identical(_process,process)) _origin=null; }));
       final handshake=Completer<Map<String,dynamic>>();
       final output=process.stdout.transform(utf8.decoder).transform(const LineSplitter());
       output.listen((line){
@@ -69,7 +77,9 @@ class DesktopNativeEngine {
   }
   Future<Map<String,dynamic>> request(String path,{Map<String,dynamic>? body})async{
     if(!connected)throw StateError('Engine disconnected');
-    final uri=_origin!.resolve(path);
+    final origin=_origin!;
+    final uri=origin.resolve(path);
+    if(uri.origin!=origin.origin||!uri.path.startsWith('/api/'))throw StateError('Invalid engine endpoint');
     final response=await (body==null?_client.get(uri,headers:headers):
       _client.post(uri,headers:{...headers,'content-type':'application/json'},body:jsonEncode(body)))
       .timeout(const Duration(seconds:12));
@@ -88,7 +98,11 @@ class DesktopNativeEngine {
     if(process!=null){
       try{await process.stdin.close().timeout(const Duration(seconds:2));}catch(_){}
       try{await process.exitCode.timeout(const Duration(seconds:5));}
-      on TimeoutException{process.kill();await process.exitCode.timeout(const Duration(seconds:5));}
+      on TimeoutException{
+        process.kill();
+        try{await process.exitCode.timeout(const Duration(seconds:5));}
+        on TimeoutException{return;} // Never remove a live child's cache.
+      }
     }
     final cache=_cache;
     if(cache!=null){try{await cache.delete(recursive:true);}catch(_){}}

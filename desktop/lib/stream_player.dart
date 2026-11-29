@@ -35,7 +35,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     super.initState();
     player=Player();video=VideoController(player);
     errors=player.stream.error.listen((_){
-      if(mounted&&ready)setState((){ready=false;status='error';message='Playback failed. Try another source.';});
+      if(mounted&&ready&&!opening)unawaited(fail(generation,'Playback failed. Try another source.'));
     });
     progress=player.stream.position.listen((position){
       if(!ready||(position.inSeconds-lastSaved).abs()<10)return;
@@ -52,7 +52,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     final position=lastSaved;
     final length=player.state.duration.inSeconds;
     try{
-      final finished=length>0&&position>=length-30;
+      final finished=length>0&&position>=length-((length*.05).round().clamp(1,30));
       await prefs.setInt(key,finished?0:position);
       final rows=prefs.getStringList('desktop.watched.v1')??[];
       final encoded=jsonEncode(movie.toJson());
@@ -65,64 +65,124 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       if(episode.isNotEmpty&&!finished)await prefs.setString('desktop.lastEpisode.${movie.id}',episode);
     }catch(_){/* Playback must remain usable if local preferences fail. */}
   }
+  // A failed playback must release the torrent, not keep downloading behind the retry screen.
+  Future<void> fail(int gen,String reason)async{
+    if(!mounted||gen!=generation)return;
+    final failureGen=++generation;
+    poll?.cancel();
+    final wasReady=ready;
+    if(wasReady)lastSaved=player.state.position.inSeconds;
+    setState((){ready=false;opening=true;status='error';message=reason;});
+    if(wasReady)await saveResume();
+    if(!mounted||failureGen!=generation)return;
+    final current=engine;
+    try{
+      await player.stop().timeout(const Duration(seconds:5));
+      if(current!=null&&current.connected)await current.request('/api/stop',body:{});
+      else if(current!=null){engine=null;await current.close();}
+    }catch(_){
+      if(identical(engine,current))engine=null;
+      await current?.close();
+    }finally{
+      if(mounted&&failureGen==generation)setState(()=>opening=false);
+    }
+  }
   Future<void> begin(int index)async{
-    if(opening||polling)return;
+    if(opening)return;
     final gen=++generation;
     poll?.cancel();
-    setState((){source=index;ready=false;opening=true;status='resolving';message='Finding a compatible source';});
+    if(ready){
+      lastSaved=player.state.position.inSeconds;
+      unawaited(saveResume());
+    }
+    setState((){source=index;ready=false;opening=true;status='resolving';
+      message='Finding a compatible source';peers=0;percent=0;});
     try{
-      await player.stop();
-      if(engine==null){
-        engine=DesktopNativeEngine();
-        await engine!.connect();
+      await player.stop().timeout(const Duration(seconds:8));
+      if(!mounted||gen!=generation)return;
+      if(engine!=null&&!engine!.connected){
+        final old=engine;engine=null;await old?.close();
       }
       if(!mounted||gen!=generation)return;
-      await engine!.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,
+      if(engine==null){
+        final current=DesktopNativeEngine();engine=current;
+        await current.connect();
+      }
+      if(!mounted||gen!=generation)return;
+      final current=engine!;
+      await current.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,
         'source':index,'episode':widget.episode});
-      final started=DateTime.now();
-      poll=Timer.periodic(const Duration(milliseconds:500),(_)async{
-        if(polling||gen!=generation||!mounted)return;
-        polling=true;
-        try{
-          final state=await engine!.request('/api/state');
+      if(!mounted||gen!=generation)return;
+      final started=Stopwatch()..start();
+      // One request at a time; no overlapping Timer callbacks during source changes.
+      while(mounted&&gen==generation){
+        final state=await current.request('/api/state');
+        if(!mounted||gen!=generation)return;
+        final phase=state['status']?.toString()??'loading';
+        setState((){
+          status=phase;message=state['message']?.toString()??'Preparing playback';
+          if(state['sources'] is List&&(state['sources'] as List).isNotEmpty)sources=state['sources'] as List;
+          peers=(state['peers'] as num?)?.toInt()??0;
+          percent=((state['progress'] as num?)?.toInt()??0).clamp(0,100).toInt();
+        });
+        if(phase=='error'||phase=='idle'){
+          await fail(gen,state['error']?.toString()??'Source stopped. Try another source.');
+          return;
+        }
+        if(started.elapsed>const Duration(minutes:2)){
+          await fail(gen,'This source did not provide data in time. Retry or choose another.');
+          return;
+        }
+        if(phase=='ready'&&state['streamUrl'] is String){
+          final uri=current.streamUri(state['streamUrl'] as String);
+          await player.open(Media(uri.toString(),httpHeaders:current.headers),play:false)
+            .timeout(const Duration(seconds:45));
           if(!mounted||gen!=generation)return;
-          final current=state['status']?.toString()??'loading';
-          setState((){
-            status=current;message=state['message']?.toString()??'Preparing playback';
-            sources=state['sources'] is List?state['sources'] as List:[];
-            peers=(state['peers'] as num?)?.toInt()??0;
-            percent=((state['progress'] as num?)?.toInt()??0).clamp(0,100).toInt();
-          });
-          if(current=='error'||DateTime.now().difference(started)>const Duration(minutes:2)){
-            poll?.cancel();
-            if(mounted&&gen==generation)setState((){status='error';message='Could not prepare this source. Retry or choose another.';});
-          }else if(current=='ready'&&state['streamUrl'] is String){
-            poll?.cancel();
-            final uri=engine!.streamUri(state['streamUrl'] as String);
-            await player.open(Media(uri.toString(),httpHeaders:engine!.headers),play:false).timeout(const Duration(seconds:45));
-            if(!mounted||gen!=generation)return;
-            final resume=widget.prefs.getInt(resumeKey)??0;
-            if(resume>0)await player.seek(Duration(seconds:resume));
-            lastSaved=resume;
-            await player.play();
-            if(mounted&&gen==generation)setState(()=>ready=true);
-          }
-        }catch(_){
-          poll?.cancel();
-          if(mounted&&gen==generation)setState((){status='error';message='The local engine could not prepare playback.';});
-        }finally{polling=false;}
-      });
+          final resume=widget.prefs.getInt(resumeKey)??0;
+          if(resume>0)await player.seek(Duration(seconds:resume)).timeout(const Duration(seconds:15));
+          if(!mounted||gen!=generation)return;
+          lastSaved=resume;
+          await player.play().timeout(const Duration(seconds:10));
+          if(!mounted||gen!=generation)return;
+          setState(()=>ready=true);
+          monitor(gen,current);
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds:500));
+      }
     }catch(_){
-      final old=engine;engine=null;await old?.close();
-      if(mounted&&gen==generation)setState((){status='error';message='Native engine unavailable. Prepare the desktop engine first.';});
-    }finally{if(mounted&&gen==generation)setState(()=>opening=false);}
+      if(mounted&&gen==generation)await fail(gen,
+        'Could not start playback. Check the native engine or try another source.');
+    }finally{
+      if(mounted&&gen==generation)setState(()=>opening=false);
+    }
+  }
+  void monitor(int gen,DesktopNativeEngine current){
+    poll=Timer.periodic(const Duration(seconds:2),(_)async{
+      if(polling||!mounted||gen!=generation||!ready)return;
+      polling=true;
+      try{
+        final state=await current.request('/api/state');
+        if(!mounted||gen!=generation)return;
+        if(state['status']!='ready'){
+          await fail(gen,state['error']?.toString()??'The torrent session stopped.');
+        }
+      }catch(_){
+        if(mounted&&gen==generation)await fail(gen,'Connection to the native engine was lost.');
+      }finally{polling=false;}
+    });
   }
   @override void dispose(){
     generation++;poll?.cancel();
     if(ready){lastSaved=player.state.position.inSeconds;unawaited(saveResume());}
     unawaited(progress?.cancel());unawaited(errors?.cancel());
-    final current=engine;
-    unawaited(player.dispose().whenComplete(()async{await current?.close();}));
+    final current=engine;engine=null;
+    // Stop the sidecar even if media_kit takes too long to dispose.
+    unawaited(()async{
+      try{await player.dispose().timeout(const Duration(seconds:8));}
+      catch(_){}
+      finally{await current?.close();}
+    }());
     super.dispose();
   }
   IsmePlaybackPose get pose=>switch(status){
@@ -135,7 +195,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   @override Widget build(BuildContext context)=>Scaffold(
     backgroundColor:CinemaColors.black,
     appBar:AppBar(backgroundColor:CinemaColors.black,title:Text(widget.movie.title),
-      actions:[if(sources.length>1)PopupMenuButton<int>(tooltip:'Choose source',onSelected:(i)=>unawaited(begin(i)),
+      actions:[if(sources.length>1)PopupMenuButton<int>(tooltip:'Choose source',enabled:!opening,onSelected:(i)=>unawaited(begin(i)),
         itemBuilder:(_)=>List.generate(sources.length,(i){
           final row=sources[i];
           final name=row is Map?row['name']?.toString()??'Source ${i+1}':'Source ${i+1}';

@@ -1,10 +1,16 @@
 param(
     [switch]$Test,
     [switch]$Build,
-    [switch]$Engine
+    [switch]$Engine,
+    [switch]$EngineOnly,
+    [switch]$PreparedEngine
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+if ($EngineOnly) {
+    & (Join-Path $root 'desktop\prepare-engine.ps1') -BundleRuntime
+    return
+}
 $pin = Get-Content (Join-Path $root 'toolchain.json') -Raw | ConvertFrom-Json
 if ($env:ISME_FLUTTER_DIR -and (Test-Path (Join-Path $env:ISME_FLUTTER_DIR 'bin\flutter.bat'))) {
     $flutter = Join-Path $env:ISME_FLUTTER_DIR 'bin\flutter.bat'
@@ -25,13 +31,11 @@ Push-Location $root
 try {
     & $dart tools/prepare_fonts.dart
     if ($LASTEXITCODE -ne 0) { throw 'Font preparation failed.' }
-    if ($Build -or $Engine) {
-        $maven = (Get-Command mvn -ErrorAction Stop).Source
-        & $maven -B -f (Join-Path $root 'desktop\native-engine\pom.xml') clean package
-        if ($LASTEXITCODE -ne 0) { throw 'Native desktop engine build failed.' }
+    if (($Build -or $Engine) -and -not $PreparedEngine) {
+        & (Join-Path $root 'desktop\prepare-engine.ps1') -BundleRuntime
     }
     $engineTarget = Join-Path $root 'desktop\native-engine\target'
-    if (Test-Path (Join-Path $engineTarget 'classes')) {
+    if ((Test-Path (Join-Path $engineTarget 'classes\gg\isme\desktop\DesktopServer.class')) -and (Test-Path (Join-Path $engineTarget 'native\lib\x86_64\libtorrent4j.dll'))) {
         $env:ISME_DESKTOP_ENGINE = $engineTarget
     }
     Push-Location (Join-Path $root 'desktop')
@@ -51,12 +55,9 @@ try {
             New-Item -ItemType Directory -Force $engineDir | Out-Null
             Copy-Item 'native-engine\target\classes' $engineDir -Recurse -Force
             Copy-Item 'native-engine\target\dependency' $engineDir -Recurse -Force
-            $jlink = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\jlink.exe' } else { (Get-Command jlink -ErrorAction Stop).Source }
-            $runtime = Join-Path $engineDir 'runtime'
-            if (!(Test-Path (Join-Path $runtime 'bin\java.exe'))) {
-                & $jlink --add-modules java.se,jdk.httpserver,jdk.unsupported,jdk.crypto.ec,jdk.zipfs --output $runtime --strip-debug --no-header-files --no-man-pages
-                if ($LASTEXITCODE -ne 0) { throw 'Java runtime packaging failed.' }
-            }
+            Copy-Item 'native-engine\target\native' $engineDir -Recurse -Force
+            if (!(Test-Path 'native-engine\target\runtime\bin\java.exe')) { throw 'Prepared engine runtime missing.' }
+            Copy-Item 'native-engine\target\runtime' $engineDir -Recurse -Force
         } elseif (-not $Test) {
             Invoke-Flutter run -d windows --no-pub
         }

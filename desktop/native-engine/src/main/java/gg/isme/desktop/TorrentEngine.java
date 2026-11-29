@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
  */
 final class TorrentEngine {
     private final File root;
+    private final org.libtorrent4j.SessionParams sessionParams;
     private File activePath;
     private SessionManager session;
     private TorrentHandle handle;
@@ -111,8 +112,12 @@ final class TorrentEngine {
         message = error;
     }
     private final Object lock = new Object();
+    private final java.util.Set<Thread> cleanupWorkers = new java.util.HashSet<>();
 
-    TorrentEngine(File privateCache) {
+    TorrentEngine(File privateCache) { this(privateCache, null); }
+    // Package-private injection for isolated integration tests.
+    TorrentEngine(File privateCache, org.libtorrent4j.SessionParams params) {
+        sessionParams = params;
         root = new File(privateCache, "torrent-pieces");
         // Clear abandoned pieces from a process crash before beginning playback.
         removeRecursively(root);
@@ -141,16 +146,17 @@ final class TorrentEngine {
     }
     void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive) {
         final long token;
+        final String lookupKey = episodeKey.isEmpty() ? id : episodeKey;
         final List<MediaCatalog.Source> prior;
         final FutureTask<List<MediaCatalog.Source>> warmed;
         synchronized (lock) {
             // Reuse the exact candidate snapshot for retries of the same title.
-            prior = id.equals(choiceId) && (directMagnet == null || directMagnet.isEmpty())
+            prior = lookupKey.equals(choiceId) && (directMagnet == null || directMagnet.isEmpty())
                 ? new ArrayList<>(choiceSnapshot) : new ArrayList<>();
-            if (!id.equals(choiceId) || (directMagnet != null && !directMagnet.isEmpty())) {
+            if (!lookupKey.equals(choiceId) || (directMagnet != null && !directMagnet.isEmpty())) {
                 choiceId = ""; choiceSnapshot.clear();
             }
-            if((directMagnet==null||directMagnet.isEmpty())&&nextCandidates!=null&&preparedId.equals(id)&&
+            if((directMagnet==null||directMagnet.isEmpty())&&nextCandidates!=null&&preparedId.equals(lookupKey)&&
                 DesktopPlatform.elapsedRealtime()-preparedAt<PREPARATION_TTL_MS){
                 warmed=nextCandidates;
                 nextCandidates=null;preparedId="";preparedAt=0;
@@ -205,7 +211,7 @@ final class TorrentEngine {
                     resolvedAt = elapsed();
                     choices = found;
                     if (directMagnet == null || directMagnet.isEmpty()) {
-                        choiceId = id; choiceSnapshot = new ArrayList<>(found);
+                        choiceId = lookupKey; choiceSnapshot = new ArrayList<>(found);
                     }
                     imdbId = resolvedImdb;
                     selectedSource = selection;
@@ -219,7 +225,7 @@ final class TorrentEngine {
                         return;
                     }
                     session = new SessionManager(false);
-                    session.start();
+                    if (sessionParams == null) session.start(); else session.start(sessionParams);
                     session.download(chosen.magnet, activePath, new torrent_flags_t());
                     monitorStorage(token);
                 }
@@ -521,56 +527,23 @@ final class TorrentEngine {
             }
         }
     }
-    /** Called by localhost HTTP handlers; a stale request cannot read the next session. */
+    /** Use the same verified-piece reader for decoder HTTP seeks and sequential reads. */
     void writeRange(long start, long end, long expectedGeneration, OutputStream output) throws Exception {
-        TorrentHandle torrent;
-        File file;
-        long offset;
-        int length;
-        long generation;
-        synchronized (lock) {
-            if (expectedGeneration != sequence || !"ready".equals(status) || handle == null || movieFile == null)
-                throw new IOException("Movie not ready");
-            torrent = handle; file = movieFile; offset = fileOffset; length = pieceLength;
-            generation = sequence;
-            if (start < 0 || end < start || end >= movieLength) throw new IOException("Invalid byte range");
-            int first = (int) ((offset + start) / length);
-            torrent.setSequentialRange(first);
-        }
-        int initialPiece = (int) ((offset + start) / length);
-        waitForPiece(torrent, initialPiece, generation);
-        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
-            raf.seek(start);
+        try (DirectReader reader = openDirectReader(expectedGeneration)) {
+            if (start < 0 || end < start || end >= reader.size()) throw new IOException("Invalid byte range");
             byte[] buffer = new byte[32768];
             long position = start;
             while (position <= end) {
-                synchronized (lock) {
-                    if (sequence != generation || torrent != handle) throw new IOException("Playback changed");
-                }
-                int piece = (int) ((offset + position) / length);
-                waitForPiece(torrent, piece, generation);
-                int remainingInPiece = (int) (length - ((offset + position) % length));
-                int n = (int) Math.min(Math.min(remainingInPiece, buffer.length), end - position + 1);
-                int received = raf.read(buffer, 0, n);
-                if (received < 1) throw new IOException("Torrent data is missing on disk");
-                output.write(buffer, 0, received);
-                position += received;
+                updateDirectBuffer(expectedGeneration, true);
+                int requested = (int)Math.min(buffer.length, end - position + 1);
+                long started = DesktopPlatform.elapsedRealtime();
+                int count = reader.read(position, requested, buffer);
+                reader.recordWait(DesktopPlatform.elapsedRealtime() - started);
+                if (count != requested) throw new IOException("Incomplete verified range");
+                output.write(buffer, 0, count);
+                position += count;
             }
             output.flush();
-        }
-    }
-
-    private void waitForPiece(TorrentHandle torrent, int piece, long generation) throws Exception {
-        long deadline = DesktopPlatform.elapsedRealtime() + 35000;
-        while (true) {
-            synchronized (lock) {
-                if (generation != sequence || torrent != handle || !torrent.isValid())
-                    throw new IOException("Playback stopped");
-                if (torrent.havePiece(piece)) return;
-            }
-            if (DesktopPlatform.elapsedRealtime() > deadline)
-                throw new IOException("Media data deadline exceeded");
-            Thread.sleep(125);
         }
     }
 
@@ -582,6 +555,7 @@ final class TorrentEngine {
             String filename = movieFile == null ? "" : movieFile.getName().toLowerCase(Locale.ROOT);
             if (filename.endsWith(".webm")) return "video/webm";
             if (filename.endsWith(".mkv")) return "video/x-matroska";
+            if (filename.endsWith(".mov")) return "video/quicktime";
             return "video/mp4";
         }
     }
@@ -601,7 +575,8 @@ final class TorrentEngine {
         choices = new ArrayList<>(); status = "idle"; currentId = ""; title = "";
         message = "Choose a title to begin"; error = ""; imdbId = "";
         // Stop and delete asynchronously, outside the UI/main thread.
-        if (previous != null) new Thread(() -> {
+        if (previous != null) {
+            Thread worker = new Thread(() -> {
             try {
                 previous.stop();
                 if (oldPath != null) removeRecursively(oldPath);
@@ -609,8 +584,26 @@ final class TorrentEngine {
                 // Do not remove data while a native session may still own it.
                 DesktopPlatform.Log.w("IsmeTorrent", "Engine stop failed", e);
             }
-        }, "isme-torrent-cleanup").start();
-        else if (oldPath != null) removeRecursively(oldPath);
+            finally { synchronized (lock) { cleanupWorkers.remove(Thread.currentThread()); } }
+            }, "isme-torrent-cleanup");
+            cleanupWorkers.add(worker);
+            worker.start();
+        } else if (oldPath != null) removeRecursively(oldPath);
+    }
+
+    void awaitCleanup() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+        while (true) {
+            Thread worker;
+            synchronized (lock) {
+                if (cleanupWorkers.isEmpty()) return;
+                worker = cleanupWorkers.iterator().next();
+            }
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) return;
+            try { worker.join(Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining))); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }
+        }
     }
 
     private static void removeRecursively(File file) {
@@ -618,6 +611,6 @@ final class TorrentEngine {
             File[] children = file.listFiles();
             if (children != null) for (File child : children) removeRecursively(child);
         }
-        if (file.exists() && !file.delete()) DesktopPlatform.Log.w("IsmeTorrent", "Cache removal failed: " + file.getName());
+        if ((file.exists() || java.nio.file.Files.isSymbolicLink(file.toPath())) && !file.delete()) DesktopPlatform.Log.w("IsmeTorrent", "Cache removal failed: " + file.getName());
     }
 }

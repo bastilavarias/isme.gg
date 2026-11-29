@@ -51,7 +51,7 @@ elif [[ "$mode" == build ]]; then
         engine="${apps[0]}/Contents/MacOS/engine"
     fi
     mkdir -p "$engine"
-    cp -R native-engine/target/classes native-engine/target/dependency "$engine/"
+    cp -R native-engine/target/classes native-engine/target/dependency native-engine/target/native "$engine/"
     if [[ ! -x "$engine/runtime/bin/java" ]]; then
         jlink --add-modules java.se,jdk.httpserver,jdk.unsupported,jdk.crypto.ec,jdk.zipfs --output "$engine/runtime" --strip-debug --no-header-files --no-man-pages
     fi

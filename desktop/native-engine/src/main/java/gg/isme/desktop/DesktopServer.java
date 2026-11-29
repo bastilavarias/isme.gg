@@ -17,9 +17,14 @@ public final class DesktopServer {
     private final HttpServer server;
     private final String token;
     private final ExecutorService workers = Executors.newFixedThreadPool(8);
+    private final Semaphore streamSlots = new Semaphore(3);
+    private boolean closed;
     private DesktopServer(File cache, String token) throws IOException {
+        this(new TorrentEngine(cache), token);
+    }
+    DesktopServer(TorrentEngine engine, String token) throws IOException {
         this.token = token;
-        engine = new TorrentEngine(cache);
+        this.engine = engine;
         server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 16);
         server.setExecutor(workers);
         server.createContext("/", this::handle);
@@ -36,19 +41,26 @@ public final class DesktopServer {
         try (var entries = Files.list(path)) {
             if (entries.findAny().isPresent()) throw new IllegalArgumentException("Cache must be empty");
         }
+        // Fail the handshake if the packaged JNI library cannot actually load.
+        Class.forName("org.libtorrent4j.swig.libtorrent_jni");
         DesktopServer app = new DesktopServer(path.toFile(), token);
         Runtime.getRuntime().addShutdownHook(new Thread(app::close));
-        app.server.start();
-        System.out.println(new JSONObject().put("port", app.server.getAddress().getPort()).put("protocol", 1));
+        app.start();
+        System.out.println(new JSONObject().put("port", app.port()).put("protocol", 1));
         System.out.flush();
         // The parent owns stdin. EOF closes this server even after parent failure.
         try { while (System.in.read() != -1) {} } finally { app.close(); }
         System.exit(0);
     }
-    private synchronized void close() {
+    void start() { server.start(); }
+    int port() { return server.getAddress().getPort(); }
+    synchronized void close() {
+        if (closed) return;
+        closed = true;
         server.stop(0);
-        engine.stop();
         workers.shutdownNow();
+        engine.stop();
+        engine.awaitCleanup();
     }
     private boolean authorized(HttpExchange ex) {
         String header = ex.getRequestHeaders().getFirst("x-isme-token");
@@ -70,16 +82,24 @@ public final class DesktopServer {
                 int index = body.optInt("source", 0);
                 if (id.length() > 100 || title.length() > 512 || magnet.length() > 16000 || index < 0 || index > 15 ||
                     (magnet.isEmpty() && !id.matches("imdb:tt[0-9]{7,10}")) ||
+                    (!magnet.isEmpty() && !magnet.matches("(?i)^magnet:\\?xt=urn:btih:[a-f0-9]{40}(?:&[^\\r\\n]*)?$")) ||
                     (!episode.isEmpty() && !episode.matches("tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}"))) {
                     empty(ex, 400); return;
                 }
-                engine.start(id, title, index, magnet, episode, true, false);
+                if (!episode.isEmpty() && (!id.startsWith("imdb:") || !episode.startsWith(id.substring(5) + ":"))) {
+                    empty(ex, 400); return;
+                }
+                engine.start(id, title, index, magnet, episode, true, true);
                 json(ex, 200, new JSONObject().put("accepted", true));
             } else if ("POST".equals(method) && "/api/stop".equals(path)) {
                 engine.stop(); json(ex, 200, new JSONObject().put("stopped", true));
             } else if (("GET".equals(method) || "HEAD".equals(method)) && "/stream/video".equals(path)) {
-                stream(ex, "HEAD".equals(method));
+                if (!streamSlots.tryAcquire()) { empty(ex, 503); return; }
+                try { stream(ex, "HEAD".equals(method)); }
+                finally { streamSlots.release(); }
             } else empty(ex, 404);
+        } catch (org.json.JSONException badRequest) {
+            try { if (ex.getResponseCode() == -1) empty(ex, 400); } catch (IOException ignored) {}
         } catch (Exception failure) {
             // Do not append JSON once media headers have been sent.
             try { if (ex.getResponseCode() == -1) empty(ex, 500); } catch (IOException ignored) {}
