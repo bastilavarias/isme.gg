@@ -17,10 +17,22 @@ import java.util.regex.Pattern;
 final class SubtitleSupport {
     private String lastImdb = "";
     private JSONArray rows = new JSONArray();
+    private long revision;
+    private long lastGeneration = -1;
 
-    synchronized JSONObject tracks(String imdb) throws Exception {
+    JSONObject tracks(String imdb, long generation) throws Exception {
         if (!imdb.matches("tt[0-9]{7,10}(?::[0-9]{1,5}:[0-9]{1,5})?")) return new JSONObject().put("tracks", new JSONArray());
-        if (!imdb.equals(lastImdb)) {
+        final long requestRevision;
+        synchronized (this) {
+            if (generation < lastGeneration) throw new IOException("Stale subtitle request");
+            if (generation > lastGeneration) {
+                reset();
+                lastGeneration = generation;
+            }
+            if (imdb.equals(lastImdb)) return publicTracks(rows);
+            requestRevision = revision;
+        }
+        {
             JSONObject data = MediaCatalog.getJson(
                 "https://opensubtitles-v3.strem.io/subtitles/"+(imdb.contains(":")?"series":"movie")+"/" + imdb + ".json", 2 * 1024 * 1024);
             JSONArray incoming = data.optJSONArray("subtitles");
@@ -30,9 +42,19 @@ final class SubtitleSupport {
                 if (item != null && allowed(item.optString("url")) &&
                     item.optString("lang").matches("[a-z]{2,3}")) valid.put(item);
             }
-            rows = valid;
-            lastImdb = imdb;
+            synchronized (this) {
+                if (requestRevision != revision) throw new IOException("Stale subtitle request");
+                // Keep stable IDs if another request already populated this media.
+                if (!imdb.equals(lastImdb)) {
+                    rows = valid;
+                    lastImdb = imdb;
+                }
+                return publicTracks(rows);
+            }
         }
+    }
+
+    private static JSONObject publicTracks(JSONArray rows) throws Exception {
         JSONArray publicItems = new JSONArray();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject item = rows.getJSONObject(i);
@@ -47,10 +69,13 @@ final class SubtitleSupport {
         return new JSONObject().put("tracks", publicItems);
     }
 
-    synchronized byte[] subtitle(int id, double offsetSeconds) throws Exception {
-        if (id < 0 || id >= rows.length() || Math.abs(offsetSeconds) > 30)
-            throw new IOException("Invalid subtitle selection");
-        String address = rows.getJSONObject(id).optString("url");
+    byte[] subtitle(int id, double offsetSeconds, long generation) throws Exception {
+        final String address;
+        synchronized (this) {
+            if (generation != lastGeneration || id < 0 || id >= rows.length() || Double.isNaN(offsetSeconds) || Math.abs(offsetSeconds) > 30)
+                throw new IOException("Invalid subtitle selection");
+            address = rows.getJSONObject(id).optString("url");
+        }
         if (!allowed(address)) throw new IOException("Subtitle URL rejected");
         HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
         connection.setInstanceFollowRedirects(false);
@@ -87,7 +112,7 @@ final class SubtitleSupport {
         return shifted.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    synchronized void reset() { rows = new JSONArray(); lastImdb = ""; }
+    synchronized void reset() { revision++; rows = new JSONArray(); lastImdb = ""; }
 
     private static boolean allowed(String value) {
         try {

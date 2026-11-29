@@ -1,0 +1,68 @@
+import 'dart:async';
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/subtitle_session.dart';
+
+String vtt(String text) => 'WEBVTT\n\n00:00:01.000 --> 00:00:05.000\n$text\n\n';
+
+void main() {
+  const position = Duration(seconds: 3);
+
+  test('switch preserves active captions while fetching and caches successful tracks', () async {
+    final session = SubtitleSession();
+    await session.select(session.begin(), 1, (_) async => vtt('English'));
+    final delayed = Completer<String>();
+    final switching = session.select(session.begin(), 2, (_) => delayed.future);
+    expect(session.textAt(position), 'English');
+    delayed.complete(vtt('Filipino'));
+    expect(await switching, isTrue);
+    expect(session.textAt(position), 'Filipino');
+    expect(session.textAt(Duration.zero), isEmpty);
+    expect(session.textAt(const Duration(seconds: 5)), isEmpty);
+    expect(await session.select(session.begin(), 1, (_) async => throw StateError('Unexpected download')), isTrue);
+    expect(session.textAt(position), 'English');
+  });
+
+  test('late automatic request cannot overwrite a newer manual selection', () async {
+    final session = SubtitleSession();
+    final delayed = Completer<String>();
+    final automatic = session.select(session.begin(), 1, (_) => delayed.future);
+    await session.select(session.begin(), 2, (_) async => vtt('Manual'));
+    delayed.complete(vtt('Automatic'));
+    expect(await automatic, isFalse);
+    expect(session.selectedId, 2);
+    expect(session.textAt(position), 'Manual');
+  });
+
+  test('off and playback reset invalidate pending downloads and cache', () async {
+    final session = SubtitleSession();
+    await session.select(session.begin(), 1, (_) async => vtt('Old'));
+    final delayed = Completer<String>();
+    final pending = session.select(session.begin(), 2, (_) => delayed.future);
+    expect(session.clear(session.begin()), isTrue);
+    delayed.complete(vtt('Late'));
+    expect(await pending, isFalse);
+    expect(session.textAt(position), isEmpty);
+    session.reset();
+    await session.select(session.begin(), 1, (_) async => vtt('New media'));
+    expect(session.textAt(position), 'New media');
+  });
+
+  test('failed selection keeps previous captions', () async {
+    final session = SubtitleSession();
+    await session.select(session.begin(), 1, (_) async => vtt('Original'));
+    await expectLater(session.select(session.begin(), 2, (_) async => throw StateError('Offline')), throwsStateError);
+    expect(session.selectedId, 1);
+    expect(session.textAt(position), 'Original');
+  });
+
+  test('reset during download drops stale response', () async {
+    final session = SubtitleSession();
+    final delayed = Completer<String>();
+    final pending = session.select(session.begin(), 1, (_) => delayed.future);
+    session.reset();
+    delayed.complete(vtt('Previous movie'));
+    expect(await pending, isFalse);
+    expect(session.textAt(position), isEmpty);
+    expect(session.selectedId, isNull);
+  });
+}

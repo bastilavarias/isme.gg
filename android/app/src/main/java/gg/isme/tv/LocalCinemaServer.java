@@ -22,6 +22,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Ephemeral loopback HTTP origin: authenticated on-device torrent API
@@ -37,6 +42,9 @@ final class LocalCinemaServer {
     private final HomeCatalog home;
     private final SubtitleSupport subtitles = new SubtitleSupport();
     private final ExecutorService workers = Executors.newFixedThreadPool(8);
+    // Slow remote caption requests must not occupy streaming workers or queue indefinitely.
+    private final ExecutorService subtitleWorkers = new ThreadPoolExecutor(
+        0, 3, 30, TimeUnit.SECONDS, new SynchronousQueue<>());
     private final ServerSocket listener;
     private final String token = java.util.UUID.randomUUID().toString();
     String token() { return token; }
@@ -68,11 +76,14 @@ final class LocalCinemaServer {
             try {
                 Socket socket = listener.accept();
                 workers.execute(() -> {
-                    try (Socket close = socket) {
-                        close.setSoTimeout(30000);
-                        handle(close);
+                    AtomicBoolean handedOff = new AtomicBoolean();
+                    try {
+                        socket.setSoTimeout(30000);
+                        handle(socket, handedOff);
                     } catch (Exception error) {
                         android.util.Log.w("IsmeLocalServer", "HTTP client disconnected: " + error.getClass().getSimpleName());
+                    } finally {
+                        if (!handedOff.get()) try { socket.close(); } catch (IOException ignored) {}
                     }
                 });
             } catch (IOException e) {
@@ -92,7 +103,7 @@ final class LocalCinemaServer {
         return bytes.toString("UTF-8");
     }
 
-    private void handle(Socket client) throws Exception {
+    private void handle(Socket client, AtomicBoolean handedOff) throws Exception {
         BufferedInputStream in = new BufferedInputStream(client.getInputStream());
         OutputStream out = client.getOutputStream();
         String first = readLine(in);
@@ -233,16 +244,37 @@ final class LocalCinemaServer {
                 subtitles.reset();
                 sendJson(out, 200, new JSONObject().put("status", "idle")); return;
             }
-            if (path.equals("/api/subtitles") && method.equals("GET")) {
-                sendJson(out, 200, subtitles.tracks(torrents.currentImdbId())); return;
-            }
-            if (path.equals("/api/subtitle") && method.equals("GET")) {
-                int id = Integer.parseInt(query.getOrDefault("id", "-1"));
-                double seconds = Double.parseDouble(query.getOrDefault("offset", "0"));
-                byte[] captions = subtitles.subtitle(id, seconds);
-                rawHeaders(out, 200, "OK", "text/vtt; charset=utf-8", captions.length, "");
-                out.write(captions);
-                out.flush();
+            if (method.equals("GET") && (path.equals("/api/subtitles") || path.equals("/api/subtitle"))) {
+                final long generation = torrents.generation();
+                final String imdb = torrents.currentImdbId();
+                handedOff.set(true);
+                try {
+                    subtitleWorkers.execute(() -> {
+                        try (Socket close = client) {
+                            try {
+                                if (generation != torrents.generation()) throw new IOException("Stale subtitle request");
+                                if (path.equals("/api/subtitles")) {
+                                    JSONObject tracks = subtitles.tracks(imdb, generation);
+                                    if (generation != torrents.generation()) throw new IOException("Stale subtitle request");
+                                    sendJson(out, 200, tracks);
+                                } else {
+                                    int id = Integer.parseInt(query.getOrDefault("id", "-1"));
+                                    double seconds = Double.parseDouble(query.getOrDefault("offset", "0"));
+                                    byte[] captions = subtitles.subtitle(id, seconds, generation);
+                                    if (generation != torrents.generation()) throw new IOException("Stale subtitle request");
+                                    rawHeaders(out, 200, "OK", "text/vtt; charset=utf-8", captions.length, "");
+                                    out.write(captions);
+                                    out.flush();
+                                }
+                            } catch (Exception failure) {
+                                sendJson(out, 502, new JSONObject().put("error", "Subtitles unavailable"));
+                            }
+                        } catch (Exception ignored) { /* Client may have cancelled. */ }
+                    });
+                } catch (RejectedExecutionException busy) {
+                    handedOff.set(false);
+                    sendJson(out, 503, new JSONObject().put("error", "Subtitle service busy"));
+                }
                 return;
             }
             if (!method.equals("GET") && !method.equals("HEAD")) {
@@ -337,6 +369,7 @@ final class LocalCinemaServer {
         torrents.stop();
         try { listener.close(); } catch (IOException ignored) {}
         workers.shutdownNow();
+        subtitleWorkers.shutdownNow();
         metadata.close();
     }
 }

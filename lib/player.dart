@@ -5,6 +5,7 @@ import 'playback_screen_guard.dart';
 import 'playback_mascot.dart';
 import 'adaptive_buffering.dart';
 import 'player_preferences.dart';
+import 'subtitle_session.dart';
 import 'app_preferences.dart';
 import 'next_episode.dart';
 import 'back_navigation.dart';
@@ -182,7 +183,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     // the next episode. Native preparation is consumed by its exact ID.
     setState((){
       _movie=next;resume=widget.history.position(next);lastPosition=resume;
-      lastAdvance=DateTime.now();sources=[];captionId=null;lastControl=null;lastBottom=null;
+      lastAdvance=DateTime.now();sources=[];subtitleSession.reset();lastControl=null;lastBottom=null;
       _resetNext();_transitioning=false;wantsPlayback=true;
     });
     await start();
@@ -276,8 +277,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Timer? hide, saveTimer, watchdog;
   Future<void>? pending;
   Completer<void>? cancellation;
-  int? captionId;
-  int subtitleRevision=0;
+  final subtitleSession=SubtitleSession();
+  int? get captionId=>subtitleSession.selectedId;
   bool settingsOpen=false;
   String? audioChoice, recommendedAudioId;
   int audioRevision=0;
@@ -392,7 +393,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     if(closed||!mounted)return;
     final old=pending;
     final n=++generation;
-    cancelAttempt();subtitleRevision++;audioRevision++;recommendedAudioId=null;audioTracks=[];watchdog?.cancel();saveTimer?.cancel();hide?.cancel();
+    cancelAttempt();subtitleSession.reset();audioRevision++;recommendedAudioId=null;audioTracks=[];watchdog?.cancel();saveTimer?.cancel();hide?.cancel();
     if(resetBudget){recovery.reset();lastFault='none';lastFailureDetail=null;wantsPlayback=_foreground;}
     syncPlaybackScreen(wantsPlayback);
     nativeState={};_resetNext();
@@ -521,6 +522,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     if(!active(n)||!identical(player,c)||busy)return;
     final v=c.value;
     if(v.hasError){
+      debugPrint('IsmePlayback: recovery trigger=player-error generation=$n');
       recoverRuntime(v.errorDescription??'Playback error');return;
     }
     if(v.position!=lastPosition){
@@ -538,6 +540,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     if(v.isCompleted){wantsPlayback=false;syncPlaybackScreen(false);lastAdvance=DateTime.now();return;}
     if(!wantsPlayback){lastAdvance=DateTime.now();return;}
     if(DateTime.now().difference(lastAdvance)>const Duration(seconds:40)){
+      debugPrint('IsmePlayback: recovery trigger=stall generation=$n');
       recoverRuntime(const PlaybackFailure(PlaybackFault.transient,'Playback stalled'));
     }
   }
@@ -560,6 +563,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   void recoverRuntime(Object failure){
     if(closed||busy)return;
     watchdog?.cancel();logFault(failure);
+    debugPrint('IsmePlayback: runtime recovery generation=$generation category=$lastFault');
     final next=nextSource(classifyPlaybackError(failure));
     if(next!=null){unawaited(start(index:next,resetBudget:false));return;}
     final job=stopAfterFailure(message:storageFailureMessage(failure));
@@ -569,7 +573,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Future<void> stopAfterFailure({String? message}) async {
     if(closed||!mounted)return;
     syncPlaybackScreen(false);
-    final n=++generation;cancelAttempt();saveTimer?.cancel();hide?.cancel();
+    final n=++generation;subtitleSession.reset();cancelAttempt();saveTimer?.cancel();hide?.cancel();
     final c=player;
     setState((){player=null;busy=true;phase='Stopping';});
     if(c!=null){rememberPosition(c);await save(c);await disposePlayback(c);}
@@ -705,22 +709,19 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   }
   bool samePlayer(VideoPlayerController c,int n)=>active(n)&&identical(c,player);
   Future<void> autoSubtitles(VideoPlayerController c,int n) async{
-    final revision=++subtitleRevision;
-    captionId=null;
+    final revision=subtitleSession.begin();
     final language=subtitleLanguage;
     if(language=='off'||widget.magnet.isNotEmpty)return;
-    bool valid()=>samePlayer(c,n)&&revision==subtitleRevision;
+    bool valid()=>samePlayer(c,n)&&subtitleSession.isCurrent(revision);
     try{
       final tracks=await widget.engine.subtitles();
       if(!valid())return;
       for(final track in subtitleCandidates(tracks,language).take(3)){
         try{
           final id=track['id'] as int;
-          final raw=await widget.engine.caption(id);
           if(!valid())return;
-          final captions=WebVTTCaptionFile(raw);
-          await c.setClosedCaptionFile(Future.value(captions));
-          if(valid())setState(()=>captionId=id);
+          final applied=await subtitleSession.select(revision,id,widget.engine.caption);
+          if(applied&&valid())setState((){});
           return;
         }catch(_){if(!valid())return;}
       }
@@ -764,21 +765,14 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       if(choice==null||!samePlayer(c,n))return;
       final id=choice['id'] as int;
       if(id==-2){await chooseSubtitleSize();return;}
-      final revision=++subtitleRevision;
-      if(id<0){
-        await c.setClosedCaptionFile(null);
-        if(samePlayer(c,n)&&revision==subtitleRevision){
-          setState(()=>captionId=null);
-          await widget.history.prefs.setString(AppPreferences.subtitleLanguageKey,'off');
-        }
-      }else{
-        final raw=await widget.engine.caption(id);
-        if(!samePlayer(c,n)||revision!=subtitleRevision)return;
-        await c.setClosedCaptionFile(Future.value(WebVTTCaptionFile(raw)));
-        if(samePlayer(c,n)&&revision==subtitleRevision){
-          setState(()=>captionId=id);
-          await widget.history.prefs.setString(AppPreferences.subtitleLanguageKey,AppPreferences.language(choice['lang']?.toString()));
-        }
+      final revision=subtitleSession.begin();
+      final applied=id<0?subtitleSession.clear(revision):
+        await subtitleSession.select(revision,id,widget.engine.caption);
+      if(applied&&samePlayer(c,n)&&subtitleSession.isCurrent(revision)){
+        setState((){});
+        debugPrint('IsmePlayback: subtitle selection applied generation=$n');
+        await widget.history.prefs.setString(AppPreferences.subtitleLanguageKey,
+          id<0?'off':AppPreferences.language(choice['lang']?.toString()));
       }
     }catch(_){if(samePlayer(c,n))notice('Subtitles unavailable.');}
     finally{if(samePlayer(c,n))showControls();}
@@ -860,7 +854,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     if(mounted&&!closed)setState((){});
   }
   Future<void> shutdown() async {
-    if(closed)return;_screenGuard.dispose();closed=true;generation++;subtitleRevision++;cancelAttempt();hide?.cancel();saveTimer?.cancel();watchdog?.cancel();_stopCountdown();_cancelPreparation();
+    if(closed)return;_screenGuard.dispose();closed=true;generation++;subtitleSession.reset();cancelAttempt();hide?.cancel();saveTimer?.cancel();watchdog?.cancel();_stopCountdown();_cancelPreparation();
     final c=player;player=null;
     if(c!=null){await save(c);try{await disposePlayback(c);}catch(_){}}
     // Cancel engine while a pending initialization/poll is in flight.
@@ -1071,17 +1065,19 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:()=>start(index:source),child:const Text('Retry')),
           if(sources.length>1)TextButton(focusNode:otherSourceFocus,onPressed:chooseSource,child:const Text('Other source'))
         ]))),
-        if(c!=null&&!leaving)ValueListenableBuilder<VideoPlayerValue>(valueListenable:c,builder:(_,v,__)=>Stack(children:[
+        if(c!=null&&!leaving)ValueListenableBuilder<VideoPlayerValue>(valueListenable:c,builder:(_,v,__){
+          final caption=subtitleSession.textAt(v.position);
+          return Stack(children:[
           if(v.hasError)loadingView(caption:'Checking playback…',pose:IsmePlaybackPose.retrying),
           if(v.isBuffering&&!v.hasError)loadingView(caption:'Buffering playback…',pose:IsmePlaybackPose.buffering),
-          if(v.caption.text.isNotEmpty)AnimatedAlign(duration:motion,curve:Curves.easeOutCubic,
+          if(caption.isNotEmpty)AnimatedAlign(duration:motion,curve:Curves.easeOutCubic,
             alignment:controls?const Alignment(0,.34):const Alignment(0,.84),
             child:ConstrainedBox(constraints:BoxConstraints(maxWidth:MediaQuery.sizeOf(context).width*.88),
               child:Container(color:const Color(0xCC000000),padding:const EdgeInsets.symmetric(horizontal:10,vertical:5),
-                child:Text(v.caption.text,textAlign:TextAlign.center,style:TextStyle(fontSize:captionFontSize,height:1.25))))),
+                child:Text(caption,textAlign:TextAlign.center,style:TextStyle(fontSize:captionFontSize,height:1.25))))),
           if(!widget.engine.tv&&!_touchLocked&&!_showNext)Center(child:_touchCenter(v)),
           if(widget.engine.tv||!_touchLocked)Positioned(left:0,right:0,bottom:0,child:playbackControls(c,v)),
-        ])),
+        ]);}),
         if(!leaving&&(widget.engine.tv||!_touchLocked))Positioned(left:0,top:0,right:0,child:controlOverlay(Container(
           decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
             colors:[Color(0xDD000000),Colors.transparent])),
