@@ -78,9 +78,12 @@ void main(){
       await player.setAudioTrack(audios.last);
       await waitFor(()=>player.state.track.audio.id==audios.last.id,'alternate audio');
       await waitFor(()=>player.state.track.subtitle.id==subs.first.id,'automatic subtitle selection');
+      await automatic.selectExternal(SubtitleTrack.data(
+        'WEBVTT\n\n00:00:00.000 --> 00:00:03.900\nOriginal external test caption.\n',title:'English',language:'eng'));
       await player.seek(const Duration(seconds:2));
       await waitFor(()=>player.state.position.inMilliseconds>=1500,'seek');
       await player.play();
+      await waitFor(()=>player.state.subtitle.any((line)=>line.contains('Original external test caption.')),'external subtitle text rendered');
       await waitFor(()=>player.state.position.inMilliseconds>=2500,'playback progression');
       await tester.pump();
       await automatic.select('no');

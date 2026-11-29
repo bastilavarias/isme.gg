@@ -108,6 +108,20 @@ class AutomaticSubtitles {
       if(target!=null)await _selectTrack(target);
     });
   }
+  /// Attach validated external text through the same serialized selection path.
+  /// Prevent subsequent embedded-track discovery from overriding this choice.
+  Future<void> selectExternal(SubtitleTrack track)async{
+    if(!_active||_disposed)throw StateError('Playback is not active');
+    _debounce?.cancel();
+    final generation=++_generation;
+    final wasAutomatic=_automatic;
+    _automatic=false;_appliedId=null;
+    try{await _enqueue(generation,()=>_selectTrack(track));}
+    catch(_){
+      if(generation==_generation&&wasAutomatic){_automatic=true;_schedule();}
+      rethrow;
+    }
+  }
   /// Disarm synchronously and drain in-flight commands before reopening media.
   Future<void> stop(){
     _generation++;
