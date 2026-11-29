@@ -51,6 +51,18 @@ class LocalTorrentIntegrationTest {
         return HttpClient.newHttpClient().send(builder.method(method,body==null?HttpRequest.BodyPublishers.noBody():
             HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofByteArray());
     }
+    JSONObject awaitReady(int port) throws Exception {
+        JSONObject state=new JSONObject();
+        long until=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(55);
+        while(System.nanoTime()<until) {
+            state=new JSONObject(new String(request(port,"GET","/api/state",null,null,true).body(),StandardCharsets.UTF_8));
+            if("ready".equals(state.optString("status"))||"error".equals(state.optString("status")))break;
+            Thread.sleep(200);
+        }
+        assertEquals("ready",state.optString("status"),state.toString());
+        return state;
+    }
+
     @Test void downloadsVerifiedBytesAndSeeksOverAuthenticatedHttp() throws Exception {
         byte[] data=new byte[PIECE*24+731];
         new Random(9123).nextBytes(data);
@@ -60,7 +72,13 @@ class LocalTorrentIntegrationTest {
         TorrentInfo info=torrent(data);
         assertTrue(info.isValid());
         SessionManager seeder=new SessionManager(false);
-        TorrentEngine engine=new TorrentEngine(cache.toFile(),isolated());
+        var lookupCount=new java.util.concurrent.ConcurrentHashMap<String,Integer>();
+        var fixtures=new java.util.concurrent.ConcurrentHashMap<String,MediaCatalog.Source>();
+        TorrentEngine engine=new TorrentEngine(cache.toFile(),isolated(),(id,title)->{
+            lookupCount.merge(id,1,Integer::sum);
+            MediaCatalog.Source fixture=fixtures.get(id);
+            return fixture==null?java.util.List.of():java.util.List.of(fixture);
+        });
         DesktopServer server=new DesktopServer(engine,TOKEN);
         try {
             int seedPort;
@@ -82,16 +100,19 @@ class LocalTorrentIntegrationTest {
             assertEquals(403,request(server.port(),"GET","/api/state",null,null,false).statusCode());
             assertEquals(400,request(server.port(),"POST","/api/start","{",null,true).statusCode());
             String magnet="magnet:?xt=urn:btih:"+info.infoHash().toHex()+"&x.pe="+endpoint;
-            var start=new JSONObject().put("id","local-fixture").put("title","Fixture").put("magnet",magnet);
+            String first="tt1234567:1:1",second="tt1234567:1:2";
+            fixtures.put(first,new MediaCatalog.Source("Episode one",magnet,info.infoHash().toHex(),"Unknown",1,data.length,0,0));
+            byte[] nextData=data.clone();
+            nextData[0]^=123;
+            Path seed2=Files.createDirectory(root.resolve("seed2"));
+            Files.write(seed2.resolve("fixture.mp4"),nextData);
+            TorrentInfo info2=torrent(nextData);
+            seeder.download(info2,seed2.toFile());
+            String magnet2="magnet:?xt=urn:btih:"+info2.infoHash().toHex()+"&x.pe="+endpoint;
+            fixtures.put(second,new MediaCatalog.Source("Episode two",magnet2,info2.infoHash().toHex(),"Unknown",1,nextData.length,0,0));
+            var start=new JSONObject().put("id","imdb:tt1234567").put("title","Fixture").put("episode",first);
             assertEquals(200,request(server.port(),"POST","/api/start",start.toString(),null,true).statusCode());
-            JSONObject state=new JSONObject();
-            until=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(55);
-            while(System.nanoTime()<until) {
-                state=new JSONObject(new String(request(server.port(),"GET","/api/state",null,null,true).body(),StandardCharsets.UTF_8));
-                if("ready".equals(state.optString("status"))||"error".equals(state.optString("status")))break;
-                Thread.sleep(200);
-            }
-            assertEquals("ready",state.optString("status"),state.toString());
+            JSONObject state=awaitReady(server.port());
             String path=state.getString("streamUrl");
             var head=request(server.port(),"HEAD",path,null,null,true);
             assertEquals(200,head.statusCode());
@@ -102,8 +123,25 @@ class LocalTorrentIntegrationTest {
             assertArrayEquals(Arrays.copyOfRange(data,a,b+1),range.body());
             assertArrayEquals(data,request(server.port(),"GET",path,null,null,true).body());
             assertEquals(416,request(server.port(),"GET",path,null,"bytes="+data.length+"-",true).statusCode());
-            assertEquals(200,request(server.port(),"POST","/api/stop","{}",null,true).statusCode());
+            var prepare=new JSONObject().put("id","imdb:tt1234567").put("title","Fixture")
+                .put("episode",first).put("next",second);
+            var prepared=request(server.port(),"POST","/api/prepare-next",prepare.toString(),null,true);
+            assertEquals(200,prepared.statusCode());
+            assertTrue(new JSONObject(new String(prepared.body(),StandardCharsets.UTF_8)).getBoolean("accepted"));
+            until=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while(System.nanoTime()<until&&lookupCount.getOrDefault(second,0)==0)Thread.sleep(50);
+            assertEquals(1,lookupCount.getOrDefault(second,0));
+            start.put("episode",second);
+            assertEquals(200,request(server.port(),"POST","/api/start",start.toString(),null,true).statusCode());
+            JSONObject nextState=awaitReady(server.port());
+            String nextPath=nextState.getString("streamUrl");
+            assertNotEquals(path,nextPath);
             assertEquals(410,request(server.port(),"GET",path,null,null,true).statusCode());
+            assertArrayEquals(nextData,request(server.port(),"GET",nextPath,null,null,true).body());
+            assertEquals(1,lookupCount.getOrDefault(first,0));
+            assertEquals(1,lookupCount.getOrDefault(second,0),"Warm source lookup must be consumed exactly once");
+            assertEquals(200,request(server.port(),"POST","/api/stop","{}",null,true).statusCode());
+            assertEquals(410,request(server.port(),"GET",nextPath,null,null,true).statusCode());
         } finally {
             server.close();
             seeder.stop();

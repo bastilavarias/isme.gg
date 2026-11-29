@@ -42,6 +42,12 @@ jobs:
       - name: Generate runner, validate, and compile desktop preview
         shell: pwsh
         run: ./setupdesktop.ps1 -Build -PreparedEngine
+      - name: Decode a generated torrent video on Windows
+        shell: pwsh
+        working-directory: desktop
+        env:
+          ISME_SMOKE_ENGINE_DIR: ${{ github.workspace }}\desktop\native-engine\target
+        run: flutter test integration_test/torrent_decoder_test.dart -d windows --no-pub
       - uses: actions/upload-artifact@v4
         with:
           name: ismegg-windows-preview

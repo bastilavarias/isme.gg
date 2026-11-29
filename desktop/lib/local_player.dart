@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'playback_tracks.dart';
 
 /// Plays only the local file explicitly selected by the user.
 class DesktopLocalPlayer extends StatefulWidget {
@@ -42,7 +43,9 @@ class _DesktopLocalPlayerState extends State<DesktopLocalPlayer>{
     super.dispose();
   }
   @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const Text('Local playback')),
+    appBar:AppBar(title:const Text('Local playback'),actions:[if(!opening&&error==null)...[
+      PlaybackTrackMenu(player:player,subtitles:false),PlaybackTrackMenu(player:player,subtitles:true),
+    ]]),
     body:Stack(fit:StackFit.expand,children:[
       Video(controller:controller),
       if(opening&&error==null)const Center(child:CircularProgressIndicator()),

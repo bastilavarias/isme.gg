@@ -91,6 +91,15 @@ public final class DesktopServer {
                 }
                 engine.start(id, title, index, magnet, episode, true, true);
                 json(ex, 200, new JSONObject().put("accepted", true));
+            } else if ("POST".equals(method) && "/api/prepare-next".equals(path)) {
+                byte[] bytes = ex.getRequestBody().readNBytes(4097);
+                if (bytes.length > 4096) { empty(ex, 413); return; }
+                JSONObject body = new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+                String id = body.optString("id"), episode = body.optString("episode"),
+                    next = body.optString("next"), title = body.optString("title");
+                if (!validNext(id, episode, next) || title.length() > 512) { empty(ex, 400); return; }
+                boolean accepted = engine.prepareNext(id, episode, next, title);
+                json(ex, 200, new JSONObject().put("accepted", accepted));
             } else if ("POST".equals(method) && "/api/stop".equals(path)) {
                 engine.stop(); json(ex, 200, new JSONObject().put("stopped", true));
             } else if (("GET".equals(method) || "HEAD".equals(method)) && "/stream/video".equals(path)) {
@@ -104,6 +113,17 @@ public final class DesktopServer {
             // Do not append JSON once media headers have been sent.
             try { if (ex.getResponseCode() == -1) empty(ex, 500); } catch (IOException ignored) {}
         } finally { ex.close(); }
+    }
+    static boolean validNext(String id, String episode, String next) {
+        if (!id.matches("imdb:tt[0-9]{7,10}")) return false;
+        String prefix = id.substring(5) + ":";
+        if (!episode.startsWith(prefix) || !next.startsWith(prefix)) return false;
+        String pattern = "tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}";
+        if (!episode.matches(pattern) || !next.matches(pattern)) return false;
+        String[] a = episode.split(":"), b = next.split(":");
+        int as = Integer.parseInt(a[1]), ae = Integer.parseInt(a[2]);
+        int bs = Integer.parseInt(b[1]), be = Integer.parseInt(b[2]);
+        return as > 0 && ae > 0 && be > 0 && (bs == as && be > ae || bs > as);
     }
     static long[] range(String header, long size) {
         if (size <= 0) throw new IllegalArgumentException("Invalid size");

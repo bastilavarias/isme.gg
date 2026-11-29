@@ -177,8 +177,10 @@ class _DesktopHomeState extends State<DesktopHome>{
     if(!DesktopNativeEngine.available){
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Prepare the native desktop engine to watch online.')));return;
     }
+    final catalog=widget.catalog;
     await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>
-      DesktopStreamPlayer(movie:movie,prefs:widget.prefs,episode:episode)));
+      DesktopStreamPlayer(movie:movie,prefs:widget.prefs,episode:episode,
+        loadEpisodes:movie.episodic&&catalog is CinemetaDesktopCatalog?()=>catalog.episodes(movie):null)));
     if(mounted)setState(readWatched);
   }
   void details(Movie m){
@@ -352,6 +354,12 @@ class _DesktopHomeState extends State<DesktopHome>{
                 borderRadius:BorderRadius.circular(4)))]),
           ])),
       ]else if(settingsSection=='Playback')...[
+        SwitchListTile(contentPadding:EdgeInsets.zero,
+          title:const Text('Autoplay next episode'),
+          subtitle:const Text('Prepare the next episode and continue when playback finishes.'),
+          value:widget.prefs.getBool('desktop.autoplayNext')??true,
+          onChanged:(value){unawaited(widget.prefs.setBool('desktop.autoplayNext',value));setState((){});}),
+        const Divider(),
         ListTile(contentPadding:EdgeInsets.zero,title:Text(DesktopNativeEngine.available?'Native engine detected':'Native engine not prepared'),
           subtitle:const Text('The native engine runs on this computer. Media is not hosted by isme.gg.'),
           leading:const Icon(Icons.memory)),

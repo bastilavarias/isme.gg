@@ -30,6 +30,8 @@ import java.util.concurrent.TimeUnit;
 final class TorrentEngine {
     private final File root;
     private final org.libtorrent4j.SessionParams sessionParams;
+    @FunctionalInterface interface SourceLookup { List<MediaCatalog.Source> resolve(String id,String title) throws Exception; }
+    private final SourceLookup sourceLookup;
     private File activePath;
     private SessionManager session;
     private TorrentHandle handle;
@@ -116,16 +118,21 @@ final class TorrentEngine {
 
     TorrentEngine(File privateCache) { this(privateCache, null); }
     // Package-private injection for isolated integration tests.
-    TorrentEngine(File privateCache, org.libtorrent4j.SessionParams params) {
+    TorrentEngine(File privateCache, org.libtorrent4j.SessionParams params) { this(privateCache, params, MediaCatalog::resolve); }
+    TorrentEngine(File privateCache, org.libtorrent4j.SessionParams params, SourceLookup lookup) {
         sessionParams = params;
+        sourceLookup = lookup;
         root = new File(privateCache, "torrent-pieces");
         // Clear abandoned pieces from a process crash before beginning playback.
         removeRecursively(root);
     }
 
-    boolean prepareNext(String current,String next,Callable<List<MediaCatalog.Source>> lookup){
+    boolean prepareNext(String current,String episode,String next,String name){
+        return prepareNext(current,episode,next,()->sourceLookup.resolve(next,name));
+    }
+    boolean prepareNext(String current,String episode,String next,Callable<List<MediaCatalog.Source>> lookup){
         synchronized(lock){
-            if(!currentId.equals(current)||!"ready".equals(status)||current.equals(next))return false;
+            if(!currentId.equals(current)||!imdbId.equals(episode)||!"ready".equals(status)||episode.equals(next))return false;
             if(nextCandidates!=null&&preparedId.equals(next)&&
                 DesktopPlatform.elapsedRealtime()-preparedAt<PREPARATION_TTL_MS)return true;
             discardPreparationLocked();
@@ -200,7 +207,7 @@ final class TorrentEngine {
                         catch(Exception ignored){warmed.cancel(true);}
                     }
                     synchronized(lock){if(token!=sequence)return;}
-                    if(found.isEmpty())found=MediaCatalog.resolve(imdb,name);
+                    if(found.isEmpty())found=sourceLookup.resolve(imdb,name);
                 }
                 if (found.isEmpty()) throw new IOException("No matching torrent sources found");
                 if (sourceIndex < 0 || sourceIndex >= found.size()) throw new IOException("Source index unavailable");
@@ -281,6 +288,8 @@ final class TorrentEngine {
             JSONArray list = new JSONArray();
             for (MediaCatalog.Source source : choices) list.put(source.publicJson());
             data.put("sources", list);
+            data.put("preparedEpisode", preparedId);
+            data.put("preparationReady", nextCandidates != null && nextCandidates.isDone() && !nextCandidates.isCancelled());
             if (handle != null && handle.isValid()) {
                 try {
                     TorrentStatus st = handle.status();
