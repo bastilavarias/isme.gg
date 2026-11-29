@@ -1,8 +1,8 @@
 # isme.gg
 
-isme.gg is a native media app for Android phones and Android TV. Browse movies, TV series, anime and Filipino cinema, then play media you have permission to access.
+isme.gg is a native media app for Android phones, Android TV and Windows x64. Browse movies, TV series, anime and Filipino cinema, then play media you have permission to access.
 
-[Download APK](https://github.com/bastilavarias/isme.gg/releases/latest/download/isme.apk) · [Official website](https://bastilavarias.github.io/isme.gg/) · [Latest release and changelog](https://github.com/bastilavarias/isme.gg/releases/latest) · [Report a problem](https://github.com/bastilavarias/isme.gg/issues/new)
+[Download APK](https://github.com/bastilavarias/isme.gg/releases/latest/download/isme.apk) · [Windows installer](https://bastilavarias.github.io/isme.gg/#download) · [Official website](https://bastilavarias.github.io/isme.gg/) · [Latest release and changelog](https://github.com/bastilavarias/isme.gg/releases/latest) · [Report a problem](https://github.com/bastilavarias/isme.gg/issues/new)
 
 ![isme.gg on Android TV, showing poster focus, changing artwork and category navigation](web/assets/screenshots/tv-hero.gif)
 
@@ -29,6 +29,10 @@ Browse in portrait or landscape. Search across categories and resume supported t
 4. Open isme.gg from the Android or Android TV launcher. To check for a newer stable build, open the app menu and choose **Check updates**.
 
 The same APK supports phones, tablets and Android TV running **Android 9 or later** on **ARM64** or **ARMv7**. Published releases include a SHA-256 checksum and an update manifest.
+
+## Windows x64
+
+Download the published Windows installer from the [official download page](https://bastilavarias.github.io/isme.gg/#download). The per-user installer bundles the local playback engine and Java runtime; separate Java, Flutter or Maven installation is not required. Windows may display a confirmation for the unsigned installer. Installed public builds check for compatible updates automatically; choose Update now to download and verify the installer. See [desktop development and validation](desktop/README.md).
 
 ## Architecture and privacy
 

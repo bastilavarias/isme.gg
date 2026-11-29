@@ -4,6 +4,7 @@ import 'dart:io' show File,exit;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ismegg/engine.dart';
+import 'package:ismegg/whats_new/releases/v0_3_0.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'catalog.dart';
@@ -94,7 +95,13 @@ class _DesktopHomeState extends State<DesktopHome>{
         throw StateError('Could not save update acknowledgment');
     }
     try{
-      if(DesktopUpdates.isUpgrade(previous,DesktopUpdates.version)){
+      // First public Windows release uses the same owner-approved modal.
+      // Later upgrades retain the installed-version success dialog.
+      if(DesktopUpdates.version=='0.3.0'&&previous==null){
+        if(!canOfferUpdate)return;
+        await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>
+          buildV030(widget.prefs,DesktopUpdates.version,false,acknowledge));
+      }else if(DesktopUpdates.isUpgrade(previous,DesktopUpdates.version)){
         if(!canOfferUpdate)return;
         await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>
           DesktopUpdateSuccessDialog(version:DesktopUpdates.version,acknowledge:acknowledge));
