@@ -1,0 +1,380 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:ismegg/design.dart';
+import 'package:ismegg/engine.dart';
+import 'package:ismegg/playback_mascot.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'native_engine.dart';
+import 'episode_model.dart';
+import 'playback_tracks.dart';
+import 'library_store.dart';
+import 'playback_preferences.dart';
+import 'automatic_subtitles.dart';
+
+class DesktopStreamPlayer extends StatefulWidget {
+  final Movie movie;
+  final SharedPreferences prefs;
+  final DesktopLibrary? library;
+  final String episode;
+  final Future<List<DesktopEpisode>> Function()? loadEpisodes;
+  const DesktopStreamPlayer({super.key,required this.movie,required this.prefs,this.library,this.episode='',this.loadEpisodes});
+  @override State<DesktopStreamPlayer> createState()=>_DesktopStreamPlayerState();
+}
+class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
+  late final DesktopLibrary library=widget.library??DesktopLibrary.legacy(widget.prefs);
+  late final Player player;
+  late final AutomaticSubtitles subtitles;
+  late final VideoController video;
+  DesktopNativeEngine? engine;
+  Timer? poll,countdown;
+  int countdownSeconds=0;
+  Map<String,dynamic> latestMetrics={};
+  StreamSubscription<Duration>? progress;
+  StreamSubscription<String>? errors;
+  StreamSubscription<bool>? completion;
+  late String activeEpisode=widget.episode;
+  List<DesktopEpisode> episodes=[];
+  Future<void>? episodeLookup;
+  String preparedEpisode='';
+  bool preparingNext=false;
+  Future<void> historyWrites=Future.value();
+  DesktopEpisode? get nextEpisode=>nextDesktopEpisode(episodes,activeEpisode);
+  bool get autoplay=>widget.prefs.getBool('desktop.autoplayNext')??true;
+  bool ready=false,polling=false,opening=false;
+  int source=0,generation=0;
+  String status='resolving';
+  String message='Finding a compatible source';
+  List<dynamic> sources=[];
+  int peers=0,percent=0;
+  int lastSaved=0;
+  String get resumeKey=>'desktop.resume.${widget.movie.id}:$activeEpisode';
+  String get displayTitle{
+    final parts=activeEpisode.split(':');
+    return parts.length==3?'${widget.movie.title} · S${parts[1]} E${parts[2]}':widget.movie.title;
+  }
+  @override void initState(){
+    super.initState();
+    player=Player();video=VideoController(player);
+    subtitles=AutomaticSubtitles.forPlayer(player);
+    errors=player.stream.error.listen((_){
+      if(mounted&&ready&&!opening)unawaited(fail(generation,'Playback failed. Try another source.'));
+    });
+    progress=player.stream.position.listen((position){
+      if(!ready||(position.inSeconds-lastSaved).abs()<10)return;
+      lastSaved=position.inSeconds;
+      unawaited(saveResume());
+    });
+    completion=player.stream.completed.listen((done){
+      if(done&&mounted&&ready&&!opening)unawaited(completePlayback(generation));
+    });
+    episodeLookup=lookupEpisodes();
+    unawaited(begin(0));
+  }
+  Future<void> lookupEpisodes()async{
+    final load=widget.loadEpisodes;
+    if(load==null||activeEpisode.isEmpty)return;
+    try{
+      final list=await load().timeout(const Duration(seconds:18));
+      if(!mounted)return;
+      setState(()=>episodes=list);
+      final current=engine;
+      if(ready&&current!=null)unawaited(prepareNext(generation,current));
+    }catch(_){/* Episode metadata failure must not interrupt the current video. */}
+  }
+  Future<void> prepareNext(int gen,DesktopNativeEngine current)async{
+    final next=nextEpisode;
+    if(!mounted||gen!=generation||!ready||next==null||
+       preparingNext||preparedEpisode==next.id)return;
+    preparingNext=true;
+    try{
+      final result=await current.request('/api/prepare-next',body:{
+        'id':widget.movie.id,'title':widget.movie.title,
+        'episode':activeEpisode,'next':next.id,
+      });
+      if(mounted&&gen==generation&&result['accepted']==true)preparedEpisode=next.id;
+    }catch(_){/* Preparation is optional; normal start remains available. */}
+    finally{preparingNext=false;}
+  }
+  Future<void> saveResume({bool completed=false,DesktopEpisode? continueWith})async{
+    final movie=widget.movie;
+    final key=resumeKey;
+    final episode=activeEpisode;
+    final position=lastSaved;
+    // Store the decoder's real duration for watch-history UI; no change to playback.
+    final duration=player.state.duration.inSeconds;
+    final finished=completed;
+    historyWrites=historyWrites.then((_)async{
+    try{
+      final rows=library.getStringList('desktop.watched.v1')??[];
+      final encoded=jsonEncode(movie.toJson());
+      final remaining=rows.where((row){
+        try{return (jsonDecode(row) as Map)['id']!=movie.id;}catch(_){return false;}
+      });
+      await library.apply({
+        key:finished?0:position,
+        if(duration>0)'desktop.duration.${movie.id}:$episode':duration,
+        'desktop.watched.v1':[
+          if((!finished&&position>0)||(finished&&continueWith!=null))encoded,...remaining
+        ].take(30).toList(),
+        if(episode.isNotEmpty)'desktop.lastEpisode.${movie.id}':
+          finished?continueWith?.id:episode,
+      });
+    }catch(_){/* Playback must remain usable if local preferences fail. */}
+    });
+    await historyWrites;
+  }
+  Future<void> completePlayback(int gen)async{
+    if(!mounted||gen!=generation||!ready||opening)return;
+    final completionGen=++generation;
+    poll?.cancel();
+    unawaited(subtitles.stop());
+    lastSaved=player.state.duration.inSeconds;
+    setState((){ready=false;opening=true;status='completed';message='Playback finished';});
+    await episodeLookup;
+    if(!mounted||completionGen!=generation)return;
+    final next=nextEpisode;
+    await saveResume(completed:true,continueWith:next);
+    if(!mounted||completionGen!=generation)return;
+    if(autoplay&&next!=null){
+      setState((){opening=false;countdownSeconds=8;});
+      countdown=Timer.periodic(const Duration(seconds:1),(timer){
+        if(!mounted||completionGen!=generation){timer.cancel();return;}
+        if(countdownSeconds<=1){
+          timer.cancel();setState(()=>countdownSeconds=0);
+          unawaited(begin(0,episode:next.id));
+        }else{setState(()=>countdownSeconds--);}
+      });
+      return;
+    }
+    await stopCompleted(completionGen);
+  }
+  Future<void> stopCompleted(int completionGen)async{
+    countdown?.cancel();
+    if(!mounted||completionGen!=generation)return;
+    setState((){countdownSeconds=0;opening=true;});
+    try{
+      await subtitles.stop().timeout(const Duration(seconds:3));
+      await player.stop().timeout(const Duration(seconds:5));
+      final current=engine;
+      if(current!=null&&current.connected)await current.request('/api/stop',body:{});
+    }catch(_){
+      final current=engine;engine=null;await current?.close();
+    }finally{
+      if(mounted&&completionGen==generation)setState(()=>opening=false);
+    }
+  }
+  // A failed playback must release the torrent, not keep downloading behind the retry screen.
+  Future<void> fail(int gen,String reason)async{
+    if(!mounted||gen!=generation)return;
+    final failureGen=++generation;
+    poll?.cancel();
+    final subtitleStop=subtitles.stop();
+    final wasReady=ready;
+    if(wasReady)lastSaved=player.state.position.inSeconds;
+    setState((){ready=false;opening=true;status='error';message=reason;});
+    if(wasReady)await saveResume();
+    if(!mounted||failureGen!=generation)return;
+    final current=engine;
+    try{
+      await subtitleStop.timeout(const Duration(seconds:3));
+      await player.stop().timeout(const Duration(seconds:5));
+      if(current!=null&&current.connected)await current.request('/api/stop',body:{});
+      else if(current!=null){engine=null;await current.close();}
+    }catch(_){
+      if(identical(engine,current))engine=null;
+      await current?.close();
+    }finally{
+      if(mounted&&failureGen==generation)setState(()=>opening=false);
+    }
+  }
+  Future<void> begin(int index,{String? episode})async{
+    if(opening)return;
+    final gen=++generation;
+    poll?.cancel();countdown?.cancel();
+    final subtitleStop=subtitles.stop();
+    final wasReady=ready;
+    if(wasReady)lastSaved=player.state.position.inSeconds;
+    final saved=wasReady?saveResume():historyWrites;
+    setState((){source=index;ready=false;opening=true;status='resolving';
+      preparedEpisode='';
+      if(episode!=null&&episode!=activeEpisode){activeEpisode=episode;sources=[];lastSaved=0;}
+      message='Finding a compatible source';peers=0;percent=0;countdownSeconds=0;latestMetrics={};});
+    try{
+      await saved;
+      await subtitleStop.timeout(const Duration(seconds:3));
+      if(!mounted||gen!=generation)return;
+      await player.stop().timeout(const Duration(seconds:8));
+      if(!mounted||gen!=generation)return;
+      if(engine!=null&&!engine!.connected){
+        final old=engine;engine=null;await old?.close();
+      }
+      if(!mounted||gen!=generation)return;
+      if(engine==null){
+        final current=DesktopNativeEngine();engine=current;
+        await current.connect();
+      }
+      if(!mounted||gen!=generation)return;
+      final current=engine!;
+      await current.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,
+        'source':index,'episode':activeEpisode});
+      if(!mounted||gen!=generation)return;
+      final started=Stopwatch()..start();
+      // One request at a time; no overlapping Timer callbacks during source changes.
+      while(mounted&&gen==generation){
+        final state=await current.request('/api/state');
+        if(!mounted||gen!=generation)return;
+        final phase=state['status']?.toString()??'loading';
+        setState((){
+          latestMetrics=state;
+          status=phase;message=state['message']?.toString()??'Preparing playback';
+          if(state['sources'] is List&&(state['sources'] as List).isNotEmpty)sources=state['sources'] as List;
+          peers=(state['peers'] as num?)?.toInt()??0;
+          percent=((state['progress'] as num?)?.toInt()??0).clamp(0,100).toInt();
+        });
+        if(phase=='error'||phase=='idle'){
+          await fail(gen,state['error']?.toString()??'Source stopped. Try another source.');
+          return;
+        }
+        if(started.elapsed>const Duration(minutes:2)){
+          await fail(gen,'This source did not provide data in time. Retry or choose another.');
+          return;
+        }
+        if(phase=='ready'&&state['streamUrl'] is String){
+          final uri=current.streamUri(state['streamUrl'] as String);
+          await player.open(Media(uri.toString(),httpHeaders:current.headers),play:false)
+            .timeout(const Duration(seconds:45));
+          if(!mounted||gen!=generation)return;
+          subtitles.start(language:DesktopPlaybackPreferences.language(widget.prefs));
+          final resume=library.getInt(resumeKey)??0;
+          if(resume>0)await player.seek(Duration(seconds:resume)).timeout(const Duration(seconds:15));
+          if(!mounted||gen!=generation)return;
+          lastSaved=resume;
+          await player.play().timeout(const Duration(seconds:10));
+          if(!mounted||gen!=generation)return;
+          setState((){ready=true;opening=false;});
+          monitor(gen,current);
+          unawaited(prepareNext(gen,current));
+          if(player.state.completed)unawaited(completePlayback(gen));
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds:500));
+      }
+    }catch(_){
+      if(mounted&&gen==generation)await fail(gen,
+        'Could not start playback. Check the native engine or try another source.');
+    }finally{
+      if(mounted&&gen==generation)setState(()=>opening=false);
+    }
+  }
+  void monitor(int gen,DesktopNativeEngine current){
+    poll=Timer.periodic(const Duration(seconds:2),(_)async{
+      if(polling||!mounted||gen!=generation||!ready)return;
+      polling=true;
+      try{
+        final state=await current.request('/api/state');
+        if(!mounted||gen!=generation)return;
+        if(state['status']!='ready'){
+          await fail(gen,state['error']?.toString()??'The torrent session stopped.');
+        }else if(ready){
+          latestMetrics=state;
+          unawaited(prepareNext(gen,current));
+        }
+      }catch(_){
+        if(mounted&&gen==generation)await fail(gen,'Connection to the native engine was lost.');
+      }finally{polling=false;}
+    });
+  }
+  @override void dispose(){
+    generation++;poll?.cancel();countdown?.cancel();
+    if(ready){lastSaved=player.state.position.inSeconds;unawaited(saveResume());}
+    unawaited(progress?.cancel());unawaited(errors?.cancel());unawaited(completion?.cancel());
+    final current=engine;engine=null;
+    // Stop the sidecar even if media_kit takes too long to dispose.
+    unawaited(()async{
+      try{await subtitles.dispose().timeout(const Duration(seconds:3));}catch(_){}
+      try{await player.dispose().timeout(const Duration(seconds:8));}
+      catch(_){}
+      finally{await current?.close();}
+    }());
+    super.dispose();
+  }
+  Future<void> showDiagnostics()async{
+    final data=latestMetrics;
+    final metrics=data['timings'];
+    final details=<String,String>{
+      'Playback status':status,
+      'Decoder':'media_kit / libmpv',
+      'Transport':'Authenticated local HTTP',
+      'Peers':(data['peers']??peers).toString(),
+      'Position':'${player.state.position.inSeconds}s',
+      'Duration':'${player.state.duration.inSeconds}s',
+      if(data['downloadSpeed'] is num)'Download speed':'${((data['downloadSpeed'] as num)/1024).toStringAsFixed(1)} KiB/s',
+      if(metrics is Map)for(final key in ['resolveMs','metadataMs','readyMs'])
+        if(metrics[key] is num&&metrics[key]>=0)key:'${metrics[key]} ms',
+    };
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Playback diagnostics'),
+      content:SizedBox(width:420,child:SingleChildScrollView(child:Column(
+        mainAxisSize:MainAxisSize.min,children:[for(final item in details.entries)
+          ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text(item.key),trailing:Text(item.value))]))),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));
+  }
+  IsmePlaybackPose get pose=>switch(status){
+    'resolving'=>IsmePlaybackPose.finding,
+    'loading'=>IsmePlaybackPose.connecting,
+    'buffering'=>IsmePlaybackPose.buffering,
+    'error'=>IsmePlaybackPose.failed,
+    _=>IsmePlaybackPose.starting,
+  };
+  @override Widget build(BuildContext context)=>Scaffold(
+    backgroundColor:CinemaColors.black,
+    appBar:AppBar(backgroundColor:CinemaColors.black,title:Text(displayTitle),
+      actions:[IconButton(tooltip:'Playback diagnostics',onPressed:()=>unawaited(showDiagnostics()),icon:const Icon(Icons.info_outline)),if(ready)...[
+        PlaybackTrackMenu(player:player,subtitles:false),PlaybackTrackMenu(player:player,subtitles:true,automatic:subtitles),
+        if(nextEpisode!=null)IconButton(tooltip:'Next episode',icon:const Icon(Icons.skip_next),
+          onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id))),
+      ],if(sources.length>1)PopupMenuButton<int>(tooltip:'Choose source',enabled:!opening,onSelected:(i)=>unawaited(begin(i)),
+        itemBuilder:(_)=>List.generate(sources.length,(i){
+          final row=sources[i];
+          final name=row is Map?row['name']?.toString()??'Source ${i+1}':'Source ${i+1}';
+          return PopupMenuItem(value:i,child:SizedBox(width:300,child:Text(name,maxLines:2,overflow:TextOverflow.ellipsis)));
+        }))]),
+    body:ready?Video(controller:video,wakelock:DesktopPlaybackPreferences.awake(widget.prefs),
+      subtitleViewConfiguration:DesktopPlaybackPreferences.subtitles(widget.prefs)):Center(child:SingleChildScrollView(child:Padding(
+      padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
+        PlaybackMascot(pose:pose,size:160),
+        const SizedBox(height:20),
+        Text(message,textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge),
+        if(status!='error'&&status!='completed')...[
+          const SizedBox(height:18),SizedBox(width:240,child:LinearProgressIndicator(
+            value:percent>0?percent/100:null)),
+          const SizedBox(height:12),Text('$peers peers',style:const TextStyle(color:CinemaColors.muted)),
+        ],
+        if(status=='completed')...[
+          const SizedBox(height:16),
+          if(nextEpisode!=null)...[
+            SizedBox(width:360,child:ClipRRect(borderRadius:BorderRadius.circular(12),
+              child:AspectRatio(aspectRatio:16/9,child:CinemaArt(nextEpisode!.thumbnail.isNotEmpty?
+                nextEpisode!.thumbnail:widget.movie.art,cacheWidth:640)))),
+            const SizedBox(height:12),
+            Text('Up next · S${nextEpisode!.season} E${nextEpisode!.number}',style:const TextStyle(color:CinemaColors.muted)),
+            Text(nextEpisode!.title,textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height:12),
+            FilledButton(onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id)),
+              child:Text(countdownSeconds>0?'Play next episode · ${countdownSeconds}s':'Play next episode')),
+            if(countdownSeconds>0)TextButton(onPressed:()=>unawaited(stopCompleted(generation)),
+              child:const Text('Cancel autoplay')),
+          ],
+          TextButton(onPressed:opening?null:()=>unawaited(begin(source)),child:const Text('Replay')),
+        ],
+        if(status=='error')...[
+          const SizedBox(height:16),
+          FilledButton(onPressed:opening?null:()=>unawaited(begin(source)),child:const Text('Retry')),
+          if(source+1<sources.length)TextButton(onPressed:opening?null:()=>unawaited(begin(source+1)),child:const Text('Try next source')),
+        ],
+        TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Back to library')),
+      ])))));
+}

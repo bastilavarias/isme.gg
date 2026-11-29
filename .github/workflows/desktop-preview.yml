@@ -1,0 +1,77 @@
+name: Desktop preview checks
+on:
+  workflow_dispatch:
+  push:
+    branches: ['desktop/build-*']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read Flutter pin
+        id: sdk
+        shell: pwsh
+        run: |
+          $pin = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          "flutter=$($pin.flutter)" >> $env:GITHUB_OUTPUT
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.sdk.outputs.flutter }}
+          channel: stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: desktop/native-engine/pom.xml
+      - name: Compile and test native engine, validate bundled JVM
+        shell: pwsh
+        run: ./setupdesktop.ps1 -EngineOnly
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ismegg-windows-engine
+          path: |
+            desktop/native-engine/target/classes/
+            desktop/native-engine/target/dependency/
+            desktop/native-engine/target/native/
+            desktop/native-engine/target/runtime/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Generate runner, validate, and compile desktop preview
+        shell: pwsh
+        run: ./setupdesktop.ps1 -Build -PreparedEngine
+      - name: Decode a generated torrent video on Windows
+        shell: pwsh
+        working-directory: desktop
+        env:
+          ISME_SMOKE_ENGINE_DIR: ${{ github.workspace }}\desktop\native-engine\target
+        run: flutter test integration_test/torrent_decoder_test.dart -d windows --no-pub
+      - name: Package preview installer
+        shell: pwsh
+        run: |
+          $compiler = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          if (!$compiler -and !(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          ./desktop/package-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ismegg-windows-installer
+          path: |
+            desktop/packaging/output/ismegg-desktop-setup.exe
+            desktop/packaging/output/desktop-SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ismegg-windows-preview
+          path: desktop/build/windows/x64/runner/Release/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify actual Windows installer upgrade and relaunch
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./desktop/test-windows-upgrade.ps1

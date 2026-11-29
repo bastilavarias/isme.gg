@@ -1,0 +1,32 @@
+name: ismegg_desktop
+description: isme.gg experimental desktop client
+publish_to: none
+version: 0.1.0+1
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+  flutter: '>=3.50.1'
+dependencies:
+  flutter:
+    sdk: flutter
+  ismegg:
+    path: ..
+  http: ^1.3.0
+  crypto: ^3.0.6
+  shared_preferences: ^2.5.3
+  media_kit: ^1.2.6
+  media_kit_video: ^2.0.1
+  media_kit_libs_video: ^1.0.7
+  sqflite_common_ffi: ^2.4.0
+  path_provider: ^2.1.5
+  url_launcher: ^6.3.2
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/catalogs/pinoy.json
+    - assets/catalogs/korean.json

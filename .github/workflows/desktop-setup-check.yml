@@ -1,0 +1,31 @@
+name: Windows desktop setup check
+on:
+  workflow_dispatch:
+  push:
+    branches: ['desktop/verify-setup-*']
+permissions:
+  contents: read
+jobs:
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bootstrap engine with Windows PowerShell and no installed Java or Maven
+        shell: pwsh
+        run: |
+          $env:JAVA_HOME = $null
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setupdesktop.ps1 -EngineOnly
+          if ($LASTEXITCODE -ne 0) { throw 'First setup failed' }
+          $stamp = '.\desktop\native-engine\target\.engine-fingerprint'
+          $before = (Get-Item -LiteralPath $stamp).LastWriteTimeUtc
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setupdesktop.ps1 -EngineOnly
+          if ($LASTEXITCODE -ne 0) { throw 'Cached setup failed' }
+          if ((Get-Item -LiteralPath $stamp).LastWriteTimeUtc -ne $before) { throw 'Unchanged engine was rebuilt' }
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setupdesktop.ps1 -EngineOnly -PreparedEngine
+          if ($LASTEXITCODE -ne 0) { throw 'Prepared engine validation failed' }
+          Set-Content -LiteralPath $stamp -Value 'stale'
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setupdesktop.ps1 -EngineOnly -PreparedEngine
+          if ($LASTEXITCODE -eq 0) { throw 'Stale engine was accepted' }
+          $global:LASTEXITCODE = 0
