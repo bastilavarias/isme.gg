@@ -56,6 +56,7 @@ void main(){
     final right=tester.getRect(find.byType(Switch).first).right;
     expect(right,greaterThan(360));
     for(final value in ['English','Medium','Philippines']){
+      await tester.scrollUntilVisible(find.text(value),100,scrollable:find.byType(Scrollable).first);
       await tester.ensureVisible(find.text(value));
       await tester.pumpAndSettle();
       expect(tester.getRect(find.text(value)).right,closeTo(right,1));

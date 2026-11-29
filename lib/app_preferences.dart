@@ -6,7 +6,9 @@ class AppPreferences {
     subtitleLanguageKey='isme-subtitle-language', subtitleSizeKey='isme-subtitle-size',
     regionKey='isme-provider-country', soundKey='isme-navigation-sounds',
     nativeDirectKey='isme-experimental-native-direct', fastStartupKey='isme-experimental-fast-startup',
-    adaptiveBufferingKey='isme-experimental-adaptive-buffering';
+    adaptiveBufferingKey='isme-experimental-adaptive-buffering', decoderKey='isme-playback-decoder';
+  static const decoders={'compatibility':'Compatibility (ExoPlayer)','cinema':'Native Cinema (experimental)'};
+  static String decoder(SharedPreferences p)=>p.getString(decoderKey)=='cinema'?'cinema':'compatibility';
   static const languages={'eng':'English','fil':'Filipino','off':'Off'};
   static const languageAliases={'en':'eng','eng':'eng','fil':'fil','tgl':'fil','tl':'fil','off':'off'};
   static String language(String? code)=>languageAliases[code?.toLowerCase()]??'eng';

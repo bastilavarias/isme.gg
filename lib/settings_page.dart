@@ -93,10 +93,17 @@ class _SettingsPageState extends State<SettingsPage>{
           toggle(Icons.monitor_outlined,'Keep screen awake','Prevent sleep during playback',AppPreferences.awake(p),(v)=>saveBool(AppPreferences.awakeKey,v)),
           ...[
             section('Experimental playback'),
+            row(Icons.movie_outlined,'Playback engine',()async{
+              final value=await choose('Playback engine',AppPreferences.decoders,AppPreferences.decoder(p));
+              if(value!=null&&mounted)await run(()async{
+                if(!await p.setString(AppPreferences.decoderKey,value))throw StateError('Preference write failed');
+              });
+            },subtitle:'Native Cinema uses decoder-managed buffering. Falls back to Compatibility if playback fails.',
+              trailing:Text(AppPreferences.decoders[AppPreferences.decoder(p)]!)),
             row(Icons.science_outlined,'Playback transport',()async{
               final value=await choose('Playback transport',{false:'Legacy HTTP',true:'Native Direct'},AppPreferences.nativeDirect(p));
               if(value!=null&&mounted)await saveBool(AppPreferences.nativeDirectKey,value);
-            },subtitle:'Native Direct is the default; switch to Legacy HTTP anytime',
+            },subtitle:'Compatibility mode only. Native Cinema uses local HTTP.',
               trailing:Text(AppPreferences.nativeDirect(p)?'Native Direct':'Legacy HTTP')),
             if(AppPreferences.nativeDirect(p))...[
               toggle(Icons.speed,'Fast startup','Prioritize initial media data; optional experimental acceleration',AppPreferences.fastStartup(p),(v)=>saveBool(AppPreferences.fastStartupKey,v)),
