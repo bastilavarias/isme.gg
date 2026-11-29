@@ -15,15 +15,36 @@ class DesktopNativeEngine {
   Map<String,String> get headers=>{'x-isme-token':_token};
   bool get connected=>_origin!=null&&!_closed;
 
-  static Directory engineDirectory(){
-    final override=Platform.environment['ISME_DESKTOP_ENGINE'];
-    if(override!=null&&override.isNotEmpty)return Directory(override);
+  static Directory engineDirectory()=>resolveEngineDirectory(
+    configuredPath:Platform.environment['ISME_DESKTOP_ENGINE'],
+    executableDirectory:File(Platform.resolvedExecutable).parent,
+    workingDirectory:Directory.current,
+  );
+
+  /// Flutter's Windows runner may have a different current directory than
+  /// the launcher. Walk up from both locations and only prefer valid engines.
+  static Directory resolveEngineDirectory({String? configuredPath,
+    required Directory executableDirectory,required Directory workingDirectory}){
     final sep=Platform.pathSeparator;
-    final bundled=Directory('${File(Platform.resolvedExecutable).parent.path}${sep}engine');
-    if(bundled.existsSync())return bundled;
-    final fromDesktop=Directory('native-engine${sep}target');
-    if(fromDesktop.existsSync())return fromDesktop;
-    return Directory('desktop${sep}native-engine${sep}target');
+    final bundled=Directory('${executableDirectory.path}${sep}engine');
+    final candidates=<Directory>[
+      if(configuredPath!=null&&configuredPath.isNotEmpty)Directory(configuredPath),
+      bundled,
+    ];
+    for(final start in [executableDirectory,workingDirectory]){
+      var dir=start.absolute;
+      for(var depth=0;depth<12;depth++){
+        candidates.add(Directory('${dir.path}${sep}native-engine${sep}target'));
+        candidates.add(Directory('${dir.path}${sep}desktop${sep}native-engine${sep}target'));
+        final parent=dir.parent;
+        if(parent.path==dir.path)break;
+        dir=parent;
+      }
+    }
+    for(final candidate in candidates){
+      if(isPrepared(candidate))return candidate.absolute;
+    }
+    return candidates.first.absolute;
   }
   static File nativeLibrary(Directory dir){
     final sep=Platform.pathSeparator;
@@ -31,11 +52,12 @@ class DesktopNativeEngine {
       Platform.isMacOS?'arm64/libtorrent4j.dylib':'x86_64/libtorrent4j.so';
     return File('${dir.absolute.path}${sep}native${sep}lib${sep}${relative.replaceAll('/',sep)}');
   }
-  static bool get available {
-    final dir=engineDirectory(),sep=Platform.pathSeparator;
+  static bool isPrepared(Directory dir){
+    final sep=Platform.pathSeparator;
     return File('${dir.path}${sep}classes${sep}gg${sep}isme${sep}desktop${sep}DesktopServer.class').existsSync()&&
       Directory('${dir.path}${sep}dependency').existsSync()&&nativeLibrary(dir).existsSync();
   }
+  static bool get available=>isPrepared(engineDirectory());
   Future<void> connect()async{
     if(_closed)throw StateError('Engine closed');
     final dir=engineDirectory().absolute,sep=Platform.pathSeparator;

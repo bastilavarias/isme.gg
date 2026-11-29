@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 if ($EngineOnly) {
-    & (Join-Path $root 'desktop\prepare-engine.ps1') -BundleRuntime
+    & (Join-Path $root 'desktop\prepare-engine.ps1') -BundleRuntime -Force:$Engine -ValidateOnly:$PreparedEngine
     return
 }
 $pin = Get-Content (Join-Path $root 'toolchain.json') -Raw | ConvertFrom-Json
@@ -31,13 +31,10 @@ Push-Location $root
 try {
     & $dart tools/prepare_fonts.dart
     if ($LASTEXITCODE -ne 0) { throw 'Font preparation failed.' }
-    if (($Build -or $Engine) -and -not $PreparedEngine) {
-        & (Join-Path $root 'desktop\prepare-engine.ps1') -BundleRuntime
-    }
+    # Every launch includes a validated torrent engine; never silently open browse-only mode.
+    & (Join-Path $root 'desktop\prepare-engine.ps1') -BundleRuntime -Force:$Engine -ValidateOnly:$PreparedEngine
     $engineTarget = Join-Path $root 'desktop\native-engine\target'
-    if ((Test-Path (Join-Path $engineTarget 'classes\gg\isme\desktop\DesktopServer.class')) -and (Test-Path (Join-Path $engineTarget 'native\lib\x86_64\libtorrent4j.dll'))) {
-        $env:ISME_DESKTOP_ENGINE = $engineTarget
-    }
+    $env:ISME_DESKTOP_ENGINE = $engineTarget
     Push-Location (Join-Path $root 'desktop')
     try {
         if (-not (Test-Path 'windows/CMakeLists.txt')) {

@@ -16,8 +16,9 @@ The sidecar is stopped when the player closes; the parent removes only its own s
 
 From the repository root, with pinned Flutter/Dart, Visual Studio C++ toolchain, JDK 21 and Maven:
 
-- `.\setupdesktop.ps1` launches the shell using a prepared engine if available.
-- `.\setupdesktop.ps1 -Engine` prepares the Java sidecar, then launches.
+- `.\setupdesktop.ps1` automatically prepares or validates the native torrent engine, then launches the complete desktop app. No manual engine ZIP, Java installation, Maven installation, or engine environment variable is required. The first run needs network access for any missing portable build tools and Maven dependencies; existing Flutter and Visual Studio prerequisites still apply.
+- `.\setupdesktop.ps1 -Engine` forces a native-engine rebuild, then launches. Normally the launcher rebuilds only if engine source or preparation scripts changed, required files are missing, or the runtime handshake fails.
+- `.\setupdesktop.ps1 -EngineOnly` prepares or validates the engine without launching Flutter (optional diagnostic/CI mode).
 - `.\setupdesktop.ps1 -Test` runs Flutter analysis and widget tests; no public distribution.
 - `.\setupdesktop.ps1 -Build` compiles/tests native and Flutter code, then copies native dependencies and a jlink runtime into the release bundle.
 
