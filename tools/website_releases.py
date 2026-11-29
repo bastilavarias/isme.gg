@@ -64,6 +64,17 @@ def build_feed(releases, latest=None, manifest=None):
     current.update(versionCode=manifest["versionCode"], bytes=manifest["bytes"],
                    sha256=manifest["sha256"], minimumAndroidSdk=28, abis=manifest["abis"],
                    downloadUrl=files["isme.apk"]["browser_download_url"])
+    # Windows is optional for historical Android releases. Enable its link
+    # only for an exact uploaded, digest-bearing installer on the current tag.
+    installers = [a for a in latest.get("assets", []) if a.get("name") == "ismegg-desktop-setup.exe"]
+    if len(installers) == 1:
+        installer = installers[0]
+        size = installer.get("size")
+        digest = installer.get("digest") or ""
+        expected = f"{BASE}/releases/download/{tag}/ismegg-desktop-setup.exe"
+        if (installer.get("state") == "uploaded" and installer.get("browser_download_url") == expected
+                and type(size) is int and 0 < size <= 1024**3 and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
+            current["windows"] = dict(downloadUrl=expected, bytes=size, sha256=digest[7:])
     history = [entry(r) for r in public if r["tag_name"] != tag][:20]
     return {"schema": 1, "latest": current, "history": history}
 

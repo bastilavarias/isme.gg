@@ -73,6 +73,9 @@ jobs:
         run: |
           flutter analyze --no-pub --no-fatal-infos
           flutter test --no-pub
+          javac -d "$RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/StorageBudget.java tools/StorageBudgetTest.java android/app/src/main/java/gg/isme/tv/StartupPieceWindow.java tools/StartupPieceWindowTest.java
+          java -cp "$RUNNER_TEMP" gg.isme.tv.StorageBudgetTest
+          java -cp "$RUNNER_TEMP" gg.isme.tv.StartupPieceWindowTest
           python3 -B -m unittest discover -s tools -p 'test_*.py'
           python3 tools/check_toolchain.py --clean
       - name: Build signed ARM APK and verify
@@ -102,6 +105,7 @@ jobs:
           flutter build apk --release --no-pub --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$CODE"
           python3 tools/check_toolchain.py --clean
           apk=build/app/outputs/flutter-apk/app-release.apk
+          python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert all("lib/"+abi+"/libmpv.so" in z.namelist() for abi in ("arm64-v8a","armeabi-v7a")), "Missing native decoder ABI"' "$apk"
           callback='SwigDirector_alert_notify_callback_on_alert(Lorg/libtorrent4j/swig/alert_notify_callback;)V'
           # The native library loads even when R8 has removed this Java upcall.
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" dex code \
@@ -114,8 +118,28 @@ jobs:
           path: ${{ runner.temp }}/release/
           if-no-files-found: error
           retention-days: 7
+  windows:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/desktop-preview.yml
+    with:
+      public_build: true
+      version: ${{ inputs.version }}
+  website:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify website and release feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B -m unittest discover -s tools -p 'test_*website*.py'
+          cp -R web "$RUNNER_TEMP/site"
+          python3 tools/website_releases.py --output "$RUNNER_TEMP/site/assets/releases.json"
+          python3 tools/check_website.py "$RUNNER_TEMP/site"
+          node --check web/assets/releases.js
   publish:
-    needs: build
+    needs: [build, windows, website]
     if: inputs.publish && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: android-public-release
@@ -129,7 +153,11 @@ jobs:
         with:
           name: isme-android-release
           path: release
-      - name: Verify and publish stable release
+      - uses: actions/download-artifact@v4
+        with:
+          name: ismegg-windows-installer
+          path: release
+      - name: Verify and publish stable multiplatform release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -138,12 +166,14 @@ jobs:
           COMMIT: ${{ github.sha }}
         run: |
           set -euo pipefail
-          (cd release && sha256sum -c SHA256SUMS.txt)
+          (cd release && sha256sum -c SHA256SUMS.txt && sha256sum -c desktop-SHA256SUMS.txt)
+          test -s release/ismegg-desktop-setup.exe
           python3 -c 'import json,os; d=json.load(open("release/update.json")); assert d["version"]==os.environ["VERSION"] and d["versionCode"]==int(os.environ["CODE"])'
           # Check every public stable release, including releases not marked latest.
           tags="$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq '.[] | select(.draft==false and .prerelease==false) | .tag_name')"
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
+            case "$tag" in desktop-v*) continue ;; esac
             gh release download "$tag" --pattern update.json --output "$RUNNER_TEMP/previous-update.json" --clobber
             PRIOR_TAG="$tag" python3 -c '
           import json, os, re
@@ -171,4 +201,22 @@ jobs:
           if [ -f "releases/v$VERSION.md" ]; then
             notes=(--notes-file "releases/v$VERSION.md")
           fi
-          gh release create "v$VERSION" release/isme.apk release/update.json release/SHA256SUMS.txt --target "$COMMIT" --title "isme.gg v$VERSION" "${notes[@]}" --latest
+          # Stage all assets on a draft before it becomes visible to either updater.
+          gh release create "v$VERSION" release/isme.apk release/update.json release/SHA256SUMS.txt release/ismegg-desktop-setup.exe release/desktop-SHA256SUMS.txt --target "$COMMIT" --title "isme.gg v$VERSION" "${notes[@]}" --draft
+          draft_id="$(gh api "repos/$GH_REPO/releases?per_page=100" --paginate --jq ".[] | select(.draft==true and .tag_name==\"v$VERSION\") | .id")"
+          [[ "$draft_id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/releases/$draft_id" > "$RUNNER_TEMP/staged-release.json"
+          python3 -c '
+          import hashlib,json,os
+          from pathlib import Path
+          r=json.loads((Path(os.environ["RUNNER_TEMP"])/"staged-release.json").read_text())
+          assert r["draft"] and r["tag_name"]=="v"+os.environ["VERSION"]
+          expected={"isme.apk","update.json","SHA256SUMS.txt","ismegg-desktop-setup.exe","desktop-SHA256SUMS.txt"}
+          assets=r["assets"]
+          assert len(assets)==len(expected) and {a["name"] for a in assets}==expected
+          for a in assets:
+              data=(Path("release")/a["name"]).read_bytes()
+              assert a["state"]=="uploaded" and a["size"]==len(data)
+              assert a["digest"]=="sha256:"+hashlib.sha256(data).hexdigest(), a["name"]
+          '
+          gh release edit "v$VERSION" --draft=false --latest

@@ -6,7 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class DesktopRelease {
-  const DesktopRelease(this.version,this.url,{this.bytes,this.sha256Hex});
+  const DesktopRelease(this.version,this.url,{this.bytes,this.sha256Hex,this.tag});
+  final String? tag;
   final String version;
   final Uri url;
   final int? bytes;
@@ -14,7 +15,7 @@ class DesktopRelease {
   bool get verifiedDownload=>bytes!=null&&bytes!>0&&bytes!<=DesktopUpdates.maxInstallerBytes&&
     sha256Hex!=null&&RegExp(r'^[a-f0-9]{64}$').hasMatch(sha256Hex!);
   Uri get installerUrl=>Uri.https('github.com',
-    '/bastilavarias/isme.gg/releases/download/desktop-v$version/ismegg-desktop-setup.exe');
+    '/bastilavarias/isme.gg/releases/download/${tag??'desktop-v$version'}/ismegg-desktop-setup.exe');
 }
 abstract final class DesktopUpdates {
   static const version=String.fromEnvironment('ISME_DESKTOP_VERSION',defaultValue:'0.1.0');
@@ -43,11 +44,16 @@ abstract final class DesktopUpdates {
     for(final row in rows){
       if(row is! Map||row['draft']!=false||row['prerelease']!=false)continue;
       final tag=row['tag_name']?.toString()??'';
-      if(!tag.startsWith('desktop-v'))continue;
-      final value=tag.substring(9),parsed=parseVersion(value);
+      final combined=tag.startsWith('v');
+      if(!combined&&!tag.startsWith('desktop-v'))continue;
+      final value=tag.substring(combined?1:9),parsed=parseVersion(value);
       if(parsed==null||compare(parsed,installed)<=0)continue;
       final assets=row['assets'];
       if(assets is! List)continue;
+      // Combined tags must have the Android assets as well. Legacy
+      // desktop-only tags remain supported; APK-only releases are ignored.
+      if(combined&&!['isme.apk','update.json'].every((name)=>
+        assets.any((a)=>a is Map&&a['name']==name)))continue;
       final installers=assets.where((a)=>a is Map&&a['name']=='ismegg-desktop-setup.exe').toList();
       if(installers.length!=1)continue;
       final asset=installers.single as Map;
@@ -57,7 +63,7 @@ abstract final class DesktopUpdates {
       final size=asset['size'];
       if(best!=null&&compare(parsed,parseVersion(best.version)!)<=0)continue;
       best=DesktopRelease(value,Uri.https('github.com','/bastilavarias/isme.gg/releases/tag/$tag'),
-        bytes:size is int?size:null,sha256Hex:hash);
+        bytes:size is int?size:null,sha256Hex:hash,tag:tag);
     }
     return best;
   }

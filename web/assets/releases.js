@@ -44,6 +44,16 @@
         a.href = r.downloadUrl;
         a.removeAttribute('aria-disabled');
       });
+      const windows = r.windows;
+      if (windows && windows.downloadUrl === base + '/releases/download/' + r.tag + '/ismegg-desktop-setup.exe'
+          && Number.isSafeInteger(windows.bytes) && windows.bytes > 0 && windows.bytes <= 1024*1024*1024
+          && typeof windows.sha256 === 'string' && /^[0-9a-f]{64}$/.test(windows.sha256)) {
+        document.querySelectorAll('[data-windows-download]').forEach(a => {
+          a.href = windows.downloadUrl;
+          a.removeAttribute('aria-disabled');
+        });
+        text('windows-download-status', 'Windows x64 · ' + (windows.bytes/1048576).toFixed(1) + ' MiB');
+      }
       text('latest-release-title', 'What’s new in ' + r.tag);
       text('latest-release-notes', typeof r.notes === 'string' && r.notes.trim() ? r.notes : 'See the full release notes on GitHub.');
       document.getElementById('latest-release-link').href = r.releaseUrl;

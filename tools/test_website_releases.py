@@ -27,6 +27,18 @@ class ReleaseFeedTest(unittest.TestCase):
         self.assertEqual(feed["latest"]["versionCode"], 4)
         self.assertEqual(feed["history"], [])
 
+    def test_combined_release_windows_link(self):
+        current = release()
+        asset = dict(name="ismegg-desktop-setup.exe", state="uploaded", size=1234,
+                     digest="sha256:" + "b"*64,
+                     browser_download_url=BASE+"/releases/download/v0.0.0/ismegg-desktop-setup.exe")
+        current["assets"].append(asset)
+        feed = build_feed([current], current, metadata())
+        self.assertEqual(feed["latest"]["windows"]["bytes"], 1234)
+        self.assertEqual(feed["latest"]["windows"]["downloadUrl"], asset["browser_download_url"])
+        asset["digest"] = None
+        self.assertNotIn("windows", build_feed([current], current, metadata())["latest"])
+
     def test_bad_manifest_or_url(self):
         current = release()
         with self.assertRaises(ValueError):

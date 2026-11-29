@@ -1,6 +1,14 @@
 name: Desktop preview checks
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      public_build:
+        type: boolean
+        default: false
+      version:
+        type: string
+        default: ''
   push:
     branches: ['desktop/build-*']
 permissions:
@@ -41,7 +49,20 @@ jobs:
           retention-days: 7
       - name: Generate runner, validate, and compile desktop preview
         shell: pwsh
-        run: ./setupdesktop.ps1 -Build -PreparedEngine
+        env:
+          PUBLIC_BUILD: ${{ inputs.public_build || false }}
+          EXPECTED_VERSION: ${{ inputs.version || '' }}
+        run: |
+          if ($env:PUBLIC_BUILD -eq 'true') {
+            if ($env:GITHUB_REF -ne 'refs/heads/main') { throw 'Public builds require main.' }
+            $line = Get-Content desktop/pubspec.yaml | Where-Object { $_ -match '^version:' }
+            if ($line -notmatch '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+\s*$' -or $Matches[1] -ne $env:EXPECTED_VERSION) {
+              throw 'Desktop version must match approved release.'
+            }
+            ./setupdesktop.ps1 -Build -PreparedEngine -PublicBuild
+          } else {
+            ./setupdesktop.ps1 -Build -PreparedEngine
+          }
       - name: Decode a generated torrent video on Windows
         shell: pwsh
         working-directory: desktop

@@ -29,6 +29,18 @@ void main(){
     expect(DesktopUpdates.trustedDownload(Uri.parse('https://release-assets.githubusercontent.com/a')),isTrue);
   });
 
+  test('combined release selects Windows asset but ignores APK-only releases',(){
+    final result=DesktopUpdates.select([
+      {'tag_name':'v0.4.0','draft':false,'prerelease':false,'assets':[{'name':'isme.apk'},{'name':'update.json'}]},
+      {'tag_name':'v0.3.0','draft':false,'prerelease':false,'assets':[
+        {'name':'isme.apk'},{'name':'update.json'},
+        {'name':'ismegg-desktop-setup.exe','size':bytes.length,'digest':'sha256:$digest'},
+      ]},
+    ],'0.1.0')!;
+    expect(result.version,'0.3.0');
+    expect(result.verifiedDownload,isTrue);
+    expect(result.installerUrl.path,endsWith('/v0.3.0/ismegg-desktop-setup.exe'));
+  });
   test('success only after an actual version increase',(){
     expect(DesktopUpdates.isUpgrade(null,'0.1.1'),isFalse);
     expect(DesktopUpdates.isUpgrade('0.1.1','0.1.1'),isFalse);
