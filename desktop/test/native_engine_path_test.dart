@@ -26,9 +26,9 @@ void main(){
     final override=folder('override');
     prepare(bundled);
     prepare(override);
-    expect(DesktopNativeEngine.resolveEngineDirectory(configuredPath:override.path,
-      executableDirectory:executable,workingDirectory:root).path,override.absolute.path);
-    expect(DesktopNativeEngine.resolveEngineDirectory(configuredPath:folder('invalid').path,
-      executableDirectory:executable,workingDirectory:root).path,bundled.absolute.path);
+    expect(FileSystemEntity.identicalSync(DesktopNativeEngine.resolveEngineDirectory(configuredPath:override.path,
+      executableDirectory:executable,workingDirectory:root).path,override.path),isTrue);
+    expect(FileSystemEntity.identicalSync(DesktopNativeEngine.resolveEngineDirectory(configuredPath:folder('invalid').path,
+      executableDirectory:executable,workingDirectory:root).path,bundled.path),isTrue);
   });
 }
