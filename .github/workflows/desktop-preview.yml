@@ -71,3 +71,7 @@ jobs:
           path: desktop/build/windows/x64/runner/Release/
           if-no-files-found: error
           retention-days: 7
+      - name: Verify actual Windows installer upgrade and relaunch
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./desktop/test-windows-upgrade.ps1
