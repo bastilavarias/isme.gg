@@ -92,7 +92,7 @@ class _DesktopSetupState extends State<DesktopSetup>{
                   subtitle:const Text('Use fewer transitions and disable hover expansion animations.'),
                   value:widget.reduceMotion,onChanged:widget.onMotion),
                 const ListTile(contentPadding:EdgeInsets.zero,leading:Icon(Icons.keyboard_outlined),
-                  title:Text('Keyboard shortcuts'),subtitle:Text('Ctrl+K Search, Ctrl+O Open file, Ctrl+R Refresh, Escape Back')),
+                  title:Text('Keyboard shortcuts'),subtitle:Text('Ctrl+K Search, Ctrl+R Refresh, Escape Back')),
               ]else...[
                 const Text('Ready to explore',style:TextStyle(fontSize:24,fontWeight:FontWeight.w700)),
                 const SizedBox(height:14),

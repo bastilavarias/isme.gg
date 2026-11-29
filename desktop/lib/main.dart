@@ -1,14 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show File,exit;
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ismegg/engine.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'catalog.dart';
-import 'local_player.dart';
 import 'cinema_scene.dart';
 import 'title_page.dart';
 import 'native_engine.dart';
@@ -70,7 +68,7 @@ class _DesktopHomeState extends State<DesktopHome>{
   List<Movie> items=[],pinoy=[],korean=[],homeMovies=[],homeSeries=[];
   bool loading=true,moviesLoading=true,seriesLoading=true;
   String? error,moviesError,seriesError;
-  bool picking=false,saving=false,settings=false;
+  bool saving=false,settings=false;
   String settingsSection='Interface';
   late final DesktopLibrary library=widget.library??DesktopLibrary.legacy(widget.prefs);
   late DesktopMetadata metadata=DesktopMetadata(widget.prefs,store:library);
@@ -82,7 +80,7 @@ class _DesktopHomeState extends State<DesktopHome>{
   int platformGeneration=0,metadataGeneration=0;
   String pageGenre='All';
   bool checkingUpdates=false,installingUpdate=false;
-  bool get canOfferUpdate=>mounted&&!picking&&!saving&&(ModalRoute.of(context)?.isCurrent??false);
+  bool get canOfferUpdate=>mounted&&!saving&&(ModalRoute.of(context)?.isCurrent??false);
   Future<void> updateOnStartup()async{
     if(!mounted||!DesktopUpdates.publicBuild)return;
     final pending=widget.prefs.getString(DesktopUpdates.pendingInstallerKey);
@@ -174,7 +172,7 @@ class _DesktopHomeState extends State<DesktopHome>{
       section(service.discover('movie',{'primary_release_date.gte':date(now.subtract(const Duration(days:90))),
         'primary_release_date.lte':date(now),'sort_by':'primary_release_date.desc'}),(r)=>recent=r),
       section(Future.wait([service.discover('tv',{'with_genres':'16','with_original_language':'ja'}),
-        service.discover('movie',{'with_genres':'16','with_original_language':'ja'})]).then((rows)=>unique(rows.expand((x)=>x))),(r)=>anime=r),
+        service.discover('movie',{'with_genres':'16','with_original_language':'ja'})]).then((rows)=>unique(rows.expand((x)=>x))),(r)=>anime=unique([...r,...anime])),
     ]);
     if(mounted&&token==metadataGeneration)setState(()=>editorialLoading=false);
   }
@@ -254,9 +252,12 @@ class _DesktopHomeState extends State<DesktopHome>{
   int featuredIndex=0,generation=0,homeGeneration=0;
   double previousScroll=0;
   Timer? debounce;
-  static const labels=['Home','Movies','Series','Search','My List'];
-  static const icons=[Icons.home_outlined,Icons.movie_outlined,Icons.tv_outlined,
-    Icons.search,Icons.bookmark_outline];
+  static const navIcons={
+    DesktopPage.home:Icons.home_outlined,DesktopPage.search:Icons.search,
+    DesktopPage.movies:Icons.movie_outlined,DesktopPage.series:Icons.tv_outlined,
+    DesktopPage.anime:Icons.animation,DesktopPage.korean:Icons.favorite_border,
+    DesktopPage.pinoy:Icons.public,DesktopPage.saved:Icons.bookmark_outline,
+  };
 
   @override void initState(){
     super.initState();
@@ -265,6 +266,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         if(m.id.isNotEmpty&&m.title.isNotEmpty)saved[m.id]=m;}catch(_){}
     }
     readWatched();unawaited(loadRegional());unawaited(loadHome());
+    unawaited(loadAnimeFallback());
     if(metadata.configured)unawaited(refreshMetadata());
     if(DesktopUpdates.publicBuild)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(updateOnStartup());});
   }
@@ -277,6 +279,14 @@ class _DesktopHomeState extends State<DesktopHome>{
     }
     final lists=await Future.wait([read('pinoy'),read('korean')]);
     if(mounted)setState((){pinoy=lists[0];korean=lists[1];});
+  }
+  Future<void>? animeRequest;
+  Future<void> loadAnimeFallback()=>animeRequest??=_loadAnimeFallback().whenComplete(()=>animeRequest=null);
+  Future<void> _loadAnimeFallback()async{
+    try{
+      final result=await widget.catalog.browse(DesktopPage.anime);
+      if(mounted)setState(()=>anime=unique([...anime,...result]));
+    }catch(_){}
   }
   void readWatched(){
     watched.clear();
@@ -316,6 +326,15 @@ class _DesktopHomeState extends State<DesktopHome>{
     final q=current==DesktopPage.search?search.text.trim():'';
     if(current==DesktopPage.search&&activePlatform.key!='all'){
       setState((){loading=false;error=null;});return;
+    }
+    if(current.collection){
+      setState((){loading=false;error=null;});
+      if(current==DesktopPage.anime&&anime.isEmpty){
+        setState(()=>loading=true);
+        await loadAnimeFallback();
+        if(mounted&&request==generation&&page==current)setState(()=>loading=false);
+      }
+      return;
     }
     setState((){loading=true;error=null;});
     try{
@@ -363,18 +382,6 @@ class _DesktopHomeState extends State<DesktopHome>{
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save your list.')));
       return wasSaved;
     }finally{saving=false;}
-  }
-  Future<void> openVideo()async{
-    if(picking||installingUpdate)return;
-    picking=true;DesktopPoster.dismissPreview();
-    try{
-      final file=await openFile(acceptedTypeGroups:const [
-        XTypeGroup(label:'Video files',extensions:['mp4','mkv','webm','mov','avi','m4v','ts']),
-      ]);
-      if(file==null||!mounted)return;
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>DesktopLocalPlayer(path:file.path,prefs:widget.prefs)));
-    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open a video file.')));}
-    finally{picking=false;}
   }
   Future<void> play(Movie movie,{String episode=''})async{
     if(installingUpdate)return;
@@ -493,11 +500,11 @@ class _DesktopHomeState extends State<DesktopHome>{
         if(recent.isNotEmpty)SliverToBoxAdapter(child:CinemaShelf(title:'Recently released',movies:recent,poster:poster)),
         if(editorialLoading&&recent.isEmpty)SliverToBoxAdapter(child:shelfSkeleton('Recently released')),
         SliverToBoxAdapter(child:CinemaShelf(title:'Tatak Pinoy',movies:pinoy,poster:poster,
-          onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(collection:'Filipino')))),
+          onMore:()=>navigate(DesktopPage.pinoy))),
         SliverToBoxAdapter(child:CinemaShelf(title:'K-Drama Fever',movies:korean,poster:poster,
-          onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(collection:'Korean')))),
+          onMore:()=>navigate(DesktopPage.korean))),
         SliverToBoxAdapter(child:CinemaShelf(title:'Anime Spotlight',movies:anime,poster:poster,
-          onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(collection:'Anime')))),
+          onMore:()=>navigate(DesktopPage.anime))),
         ],
         SliverToBoxAdapter(child:CinemaShelf(title:'My List',movies:saved.values.toList(),poster:poster,
           onMore:()=>navigate(DesktopPage.saved))),
@@ -513,7 +520,9 @@ class _DesktopHomeState extends State<DesktopHome>{
       if(filters.collection=='All')...items,
       ...regional.where((m)=>q.isEmpty||m.title.toLowerCase().contains(q)),
       if(filters.collection!='All')...items,
-    ]):items;
+    ]):switch(page){
+      DesktopPage.anime=>anime,DesktopPage.korean=>korean,DesktopPage.pinoy=>pinoy,_=>items,
+    };
     final shown=page==DesktopPage.search?filters.apply(base,
       filipino:pinoy.map((m)=>m.id).toSet(),korean:korean.map((m)=>m.id).toSet(),anime:anime.map((m)=>m.id).toSet()):
       pageGenre=='All'||page==DesktopPage.saved?base:base.where((m)=>m.genre.split(',').any((g)=>g.trim()==pageGenre)).toList();
@@ -521,8 +530,14 @@ class _DesktopHomeState extends State<DesktopHome>{
       SliverToBoxAdapter(child:page==DesktopPage.search?DesktopSearchFilters(
         controller:search,focus:searchFocus,onQuery:searchChanged,filters:filters,
         available:base,onChange:(v){DesktopPoster.dismissPreview();setState(()=>filters=v);}):
-        Padding(padding:const EdgeInsets.fromLTRB(24,20,24,18),child:Text(labels[page.index],
+        Padding(padding:const EdgeInsets.fromLTRB(24,20,24,18),child:Text(page.label,
           style:const TextStyle(fontSize:30,fontWeight:FontWeight.w700)))),
+      if(page.collection)SliverToBoxAdapter(child:Padding(
+        padding:const EdgeInsets.fromLTRB(24,0,24,12),child:Wrap(spacing:8,runSpacing:8,children:[
+          for(final genre in ['All',...(base.expand((m)=>m.genre.split(','))
+            .map((g)=>g.trim()).where((g)=>g.isNotEmpty).toSet().toList()..sort())])
+            ChoiceChip(label:Text(genre),selected:pageGenre==genre,onSelected:(_)=>setState(()=>pageGenre=genre)),
+        ]))),
       if(page==DesktopPage.movies||page==DesktopPage.series)SliverToBoxAdapter(child:Padding(
         padding:const EdgeInsets.fromLTRB(24,0,24,12),child:Wrap(spacing:8,runSpacing:8,children:[
           for(final genre in ['All',...(page==DesktopPage.movies?
@@ -598,14 +613,15 @@ class _DesktopHomeState extends State<DesktopHome>{
       Expanded(child:ListView(padding:const EdgeInsets.only(top:6),children:[
         if(!compact)const Padding(padding:EdgeInsets.fromLTRB(28,8,12,8),
           child:Text('DISCOVER',style:TextStyle(fontSize:11,letterSpacing:1.5,fontWeight:FontWeight.w600,color:DesktopStyle.muted))),
-        for(final i in [0,3,1,2])railButton(labels[i],icons[i],!settings&&page.index==i,
-          ()=>navigate(DesktopPage.values[i],focusSearch:i==3),compact),
+        for(final destination in [DesktopPage.home,DesktopPage.search,DesktopPage.movies,
+          DesktopPage.series,DesktopPage.anime,DesktopPage.korean,DesktopPage.pinoy])
+          railButton(destination.label,navIcons[destination]!,!settings&&page==destination,
+            ()=>navigate(destination,focusSearch:destination==DesktopPage.search),compact),
         const SizedBox(height:20),
         if(!compact)const Padding(padding:EdgeInsets.fromLTRB(28,8,12,8),
           child:Text('LIBRARY',style:TextStyle(fontSize:11,letterSpacing:1.5,fontWeight:FontWeight.w600,color:DesktopStyle.muted))),
-        railButton(labels[4],icons[4],!settings&&page.index==4,()=>navigate(DesktopPage.saved),compact),
+        railButton(DesktopPage.saved.label,navIcons[DesktopPage.saved]!,!settings&&page==DesktopPage.saved,()=>navigate(DesktopPage.saved),compact),
       ])),
-      railButton('Open file',Icons.folder_open_outlined,false,()=>unawaited(openVideo()),compact),
       railButton('Settings',Icons.settings_outlined,settings,openSettings,compact),
       if(!compact)const Padding(padding:EdgeInsets.fromLTRB(28,12,14,20),
         child:Align(alignment:Alignment.centerLeft,child:Text('DESKTOP',style:TextStyle(fontSize:10,letterSpacing:2,color:DesktopStyle.muted)))),
@@ -651,9 +667,6 @@ class _DesktopHomeState extends State<DesktopHome>{
         ListTile(contentPadding:EdgeInsets.zero,title:Text(DesktopNativeEngine.available?'Native engine detected':'Native engine not prepared'),
           subtitle:const Text('The native engine runs on this computer. Media is not hosted by isme.gg.'),
           leading:const Icon(Icons.memory)),
-        const Divider(),
-        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Open local video'),subtitle:const Text('Choose a file to play'),
-          trailing:const Icon(Icons.folder_open),onTap:()=>unawaited(openVideo())),
       ]else if(settingsSection=='Subtitles')...[
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Preferred subtitle language'),
           subtitle:const Text('Applied to the available embedded subtitle tracks.'),
@@ -722,7 +735,7 @@ class _DesktopHomeState extends State<DesktopHome>{
           onTap:()=>setState(()=>setupDone=false)),
         const Divider(),
         const ListTile(contentPadding:EdgeInsets.zero,title:Text('Keyboard shortcuts'),
-          subtitle:Text('Ctrl+K Search / Ctrl+O Open file / Ctrl+R Refresh / Escape Back')),
+          subtitle:Text('Ctrl+K Search / Ctrl+R Refresh / Escape Back')),
       ],
     ]);
     Widget category(String section)=>TextButton(
@@ -767,7 +780,6 @@ class _DesktopHomeState extends State<DesktopHome>{
     data:MediaQuery.of(context).copyWith(disableAnimations:reduceMotion||MediaQuery.disableAnimationsOf(context)),
     child:Scaffold(body:SafeArea(child:setupDone?CallbackShortcuts(bindings:{
       const SingleActivator(LogicalKeyboardKey.keyK,control:true):()=>navigate(DesktopPage.search,focusSearch:true),
-      const SingleActivator(LogicalKeyboardKey.keyO,control:true):()=>unawaited(openVideo()),
       const SingleActivator(LogicalKeyboardKey.keyR,control:true):()=>unawaited(load()),
       const SingleActivator(LogicalKeyboardKey.escape):back,
     },child:Focus(autofocus:true,child:LayoutBuilder(builder:(context,box){

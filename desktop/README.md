@@ -4,11 +4,11 @@ Development branch: desktop/foundation. Separate Flutter package; released Andro
 
 ## Design
 
-The desktop home prioritizes real, large-format artwork: a manually browsable featured title with restrained crossfades, readable synopsis, responsive poster shelves, Continue Watching, Filipino and Korean cinema snapshots, and My List. Movie/series/search pages retain a responsive grid. Poster controls use the shared dark/warm orange palette, reveal on hover or keyboard focus, and respect reduced motion. Selecting a title opens a full-page cinematic detail view, with season/episode navigation for series.
+The desktop home prioritizes real, large-format artwork: a manually browsable featured title with restrained crossfades, readable synopsis, responsive poster shelves, Continue Watching, Filipino and Korean cinema snapshots, and My List. Movies, TV Series, Anime, K-Drama and Pinoy each have a responsive catalog grid and genre filters. Search and My List remain separate. Regional pages reuse bundled snapshots; Anime uses verified metadata for a curated fallback when TMDB is not configured. Poster controls use the shared dark/warm orange palette, reveal on hover or keyboard focus, and respect reduced motion. Selecting a title opens a full-page cinematic detail view, with season/episode navigation for series.
 
 ## Playback
 
-The Java sidecar ports the existing libtorrent4j 2.1.0-39 engine, storage budget and verified-piece reader. It runs as a child process on the local computer, binds only to 127.0.0.1 on an ephemeral port, and requires a fresh 256-bit token for control and byte ranges. The Flutter player uses media_kit with the private authenticated URL. The source picker, retry, mascot, per-episode resume and recent watch shelf are wired. Local video selection remains available. No hosted media relay or uploaded cache. Use media you are authorized to access; source availability is not guaranteed. The source resolver is shared in behavior with Android but copied for this milestone; future changes must reconcile the two implementations.
+The Java sidecar ports the existing libtorrent4j 2.1.0-39 engine, storage budget and verified-piece reader. It runs as a child process on the local computer, binds only to 127.0.0.1 on an ephemeral port, and requires a fresh 256-bit token for control and byte ranges. The Flutter player uses media_kit with the private authenticated URL. The source picker, retry, mascot, per-episode resume and recent watch shelf are wired. Local video selection is no longer exposed in the desktop app. No hosted media relay or uploaded cache. Use media you are authorized to access; source availability is not guaranteed. The source resolver is shared in behavior with Android but copied for this milestone; future changes must reconcile the two implementations.
 
 The sidecar is stopped when the player closes; the parent removes only its own session directory after process exit. Abrupt termination can leave an abandoned temporary directory. No automatic deletion of other sessions is attempted. The 7 GiB selected-file limit and native storage checks remain in place. No production rolling-cache claim.
 
@@ -33,7 +33,7 @@ The desktop CI workflow runs only for an explicit desktop/build-* branch push or
 ## Validation before public release
 
 - Compile the native engine, run range unit tests, run Flutter analyzer and widget tests, and verify runner and dependency lock reproducibility.
-- On Windows, test resize, keyboard focus, hover/reduced motion, real artwork, navigation, saved titles, series/episode selection, local video, and fullscreen.
+- On Windows, test resize, keyboard focus, hover/reduced motion, real artwork, navigation, saved titles, series/episode selection, collection navigation, and fullscreen.
 - On authorized seeded test media, measure startup, verified range reads, seek, buffer, source switching, timeouts, progress persistence, cancellation, stale sessions, process exit and cache cleanup. Test authentication failures and native binaries.
 - Verify portable bundle on a clean Windows machine without Java/Flutter/Visual Studio; test installer, licensing notices and required VC runtime.
 - Validate Linux and macOS separately; macOS signing and entitlements need real-machine checks.

@@ -4,7 +4,16 @@ import 'package:ismegg/engine.dart';
 import 'episode_model.dart';
 import 'library_store.dart';
 
-enum DesktopPage { home, movies, series, search, saved }
+enum DesktopPage { home, movies, series, anime, korean, pinoy, search, saved }
+
+extension DesktopPageLabel on DesktopPage {
+  String get label=>switch(this){
+    DesktopPage.home=>'Home',DesktopPage.movies=>'Movies',DesktopPage.series=>'TV Series',
+    DesktopPage.anime=>'Anime',DesktopPage.korean=>'K-Drama',DesktopPage.pinoy=>'Pinoy',
+    DesktopPage.search=>'Search',DesktopPage.saved=>'My List',
+  };
+  bool get collection=>this==DesktopPage.anime||this==DesktopPage.korean||this==DesktopPage.pinoy;
+}
 
 /// Desktop metadata adapter. Deliberately separate from Android MethodChannels.
 /// It never resolves media sources or claims a title is available to play.
@@ -26,13 +35,51 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
       ?url.toString():'';
   }
   @override Future<List<Movie>> browse(DesktopPage page,{String query=''}) async {
-    if(page==DesktopPage.saved)return [];
+    if(page==DesktopPage.anime)return _animeFallback();
+    if(page==DesktopPage.saved||page==DesktopPage.korean||page==DesktopPage.pinoy)return [];
     final q=query.trim();
     // Empty Search shows the actual top catalog, so filters remain useful.
     final types=page==DesktopPage.series?['series']:(page==DesktopPage.search||page==DesktopPage.home)?['movie','series']:['movie'];
     final batches=await Future.wait(types.map((type)=>_fetch(type,q)));
     final seen=<String>{};
     return batches.expand((x)=>x).where((m)=>seen.add(m.id)).toList();
+  }
+  // Known Japanese anime titles (films and series), fetched from Cinemeta
+  // without a TMDB credential. Do not label all Western animation as anime.
+  static const animeSeeds=<String,List<String>>{
+    'series':['tt2560140','tt0877057','tt0988824','tt0409591','tt9335498','tt0388629'],
+    'movie':['tt0245429','tt5311514','tt0119698','tt0096283','tt0347149','tt0097814'],
+  };
+  Future<List<Movie>> _animeFallback()async{
+    final results=await Future.wait([
+      for(final entry in animeSeeds.entries)for(final id in entry.value)
+        _animeMeta(entry.key,id),
+    ]);
+    return results.whereType<Movie>().toList();
+  }
+  Future<Movie?> _animeMeta(String kind,String id)async{
+    final key='desktop.metadata.v1.anime:$id';
+    try{
+      Map? row;
+      final cached=jsonDecode(library?.getString(key)??'null');
+      if(cached is Map&&cached['row'] is Map&&cached['at'] is int&&
+        DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(cached['at'] as int))<const Duration(days:2)){
+        row=cached['row'] as Map;
+      }
+      if(row==null){
+        final response=await _client.get(Uri.https(host,'/meta/$kind/$id.json')).timeout(const Duration(seconds:12));
+        if(response.statusCode!=200||response.bodyBytes.length>1024*1024)return null;
+        final data=jsonDecode(response.body);
+        if(data is! Map||data['meta'] is! Map)return null;
+        row=data['meta'] as Map;
+        if(row['id']!=id||row['type']!=kind)return null;
+        await library?.apply({key:jsonEncode({'at':DateTime.now().millisecondsSinceEpoch,'row':row})});
+      }
+      if(row['id']!=id||row['type']!=kind)return null;
+      final movie=_parseRows([row],kind).firstOrNull;
+      return movie==null?null:Movie.fromJson({...movie.toJson(),
+        'type':kind=='series'?'Anime':'Movie','animeFilm':kind=='movie'});
+    }catch(_){return null;}
   }
   Future<List<Movie>> _fetch(String type,String query)async{
     final key='desktop.metadata.v1.cinemeta:$type:${Uri.encodeComponent(query)}';
