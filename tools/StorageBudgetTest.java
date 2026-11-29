@@ -17,6 +17,12 @@ public final class StorageBudgetTest {
         check(StorageBudget.fits(7*1024*m,8790835200L,10411143160L),"7 GiB fits on test emulator");
         check(!StorageBudget.fits(7*1024*m,7*1024*m,small),"7 GiB needs reserve and write headroom");
         check(!StorageBudget.fits(0,1500*m,small),"invalid size");
+        check(!StorageBudget.fits(1600*m,1500*m,small),"old guard double-counts allocated file");
+        check(StorageBudget.fitsRemaining(1600*m,650*m,1500*m,small),"credit physical allocated bytes");
+        check(!StorageBudget.fitsRemaining(1600*m,0,1500*m,small),"sparse file gets no credit");
+        check(!StorageBudget.fitsRemaining(1600*m,1600*m,300*m,small),"preserve reserve even when file allocated");
+        check(!StorageBudget.fitsRemaining(1600*m,-1,1500*m,small),"invalid allocation");
+        check(!StorageBudget.fitsRemaining(0,100*m,1500*m,small),"invalid file size");
         check(StorageBudget.shouldStop(300*m,small),"reserve protection");
         check(!StorageBudget.shouldStop(1500*m,small),"healthy storage");
         System.out.println("StorageBudgetTest passed");

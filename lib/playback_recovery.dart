@@ -72,6 +72,18 @@ class RecoveryBudget {
     total++;
     _attempts[index] = (_attempts[index] ?? 0) + 1;
   }
+  /// Storage metadata rejection is source-specific. Native storage checks
+  /// remain authoritative; provider size hints only rank alternate candidates.
+  int? nextForStorage({required int current, required int availableBytes,
+      required Iterable<Map<String,dynamic>> candidates, required bool manualSource}) {
+    if (manualSource || total >= maxAttempts || availableBytes <= 0) return null;
+    for (final candidate in candidates) {
+      final index=candidate['index'], bytes=candidate['bytes'];
+      if (index is int && index >= 0 && index != current && !_attempts.containsKey(index) &&
+          bytes is num && bytes > 0 && bytes <= availableBytes) return index;
+    }
+    return null;
+  }
   int? next({required int current, required PlaybackFault fault,
       required Iterable<int> candidates, required bool manualSource}) {
     if (total >= maxAttempts || fault == PlaybackFault.internal) return null;

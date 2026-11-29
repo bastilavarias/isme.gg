@@ -26,6 +26,14 @@ final class StorageBudget {
         return fileBytes > 0 && fileBytes <= available(usableBytes, totalBytes);
     }
 
+    // Bytes already physically allocated to the selected file do not need
+    // reserving a second time. Logical file length alone is not evidence:
+    // sparse torrent files can report the entire movie length immediately.
+    static boolean fitsRemaining(long fileBytes, long allocatedBytes, long usableBytes, long totalBytes) {
+        if (fileBytes <= 0 || allocatedBytes < 0 || !canStart(usableBytes, totalBytes)) return false;
+        return fileBytes - Math.min(fileBytes, allocatedBytes) <= available(usableBytes, totalBytes);
+    }
+
     static boolean shouldStop(long usableBytes, long totalBytes) {
         return available(usableBytes, totalBytes) == 0;
     }

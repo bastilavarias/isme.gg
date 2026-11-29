@@ -31,6 +31,9 @@ final class TorrentEngine {
     private final File root;
     private File activePath;
     private SessionManager session;
+    // At most one retired native session owns cache files. The next start
+    // waits outside the engine lock before checking free disk space.
+    private FutureTask<Boolean> cleanup;
     private TorrentHandle handle;
     private File movieFile;
     private FileStorage storage;
@@ -62,7 +65,8 @@ final class TorrentEngine {
     private static final long BUFFER_URGENCY_LEASE_MS = 6500;
     private StartupPieceWindow startupWindow;
     private long startedAt, resolvedAt = -1, metadataAt = -1, readyAt = -1;
-    private long usableBytes = -1, totalBytes = -1, inspectedVideoBytes = -1;
+    private long usableBytes = -1, totalBytes = -1, inspectedVideoBytes = -1, allocatedVideoBytes = 0;
+    private boolean sourceTooLargeForStorage;
     private String failureStage = "", failureType = "";
     private static final String LOW_STORAGE = "Not enough free device storage for playback";
     private static final long STORAGE_CHECK_MS = 1000L;
@@ -104,7 +108,9 @@ final class TorrentEngine {
     private void failStorageLocked() {
         failureStage = status;
         failureType = "StorageBudget";
+        final List<MediaCatalog.Source> rejectedChoices = choices;
         stopLocked();
+        choices = rejectedChoices;
         sequence++;
         status = "error";
         error = LOW_STORAGE;
@@ -143,6 +149,7 @@ final class TorrentEngine {
         final long token;
         final List<MediaCatalog.Source> prior;
         final FutureTask<List<MediaCatalog.Source>> warmed;
+        final FutureTask<Boolean> previousCleanup;
         synchronized (lock) {
             // Reuse the exact candidate snapshot for retries of the same title.
             prior = id.equals(choiceId) && (directMagnet == null || directMagnet.isEmpty())
@@ -157,12 +164,14 @@ final class TorrentEngine {
             }else{discardPreparationLocked();warmed=null;}
             stopLocked();
             token = ++sequence;
+            previousCleanup = cleanup;
             fastStartup = fastStart;
             adaptiveBuffering = adaptive;
             directReadMaxWaitMs = 0;
             startedAt = android.os.SystemClock.elapsedRealtime();
             resolvedAt = metadataAt = readyAt = -1;
             usableBytes = totalBytes = inspectedVideoBytes = -1;
+            allocatedVideoBytes = 0; sourceTooLargeForStorage = false;
             failureStage = failureType = "";
             currentId = id;
             title = name;
@@ -200,6 +209,10 @@ final class TorrentEngine {
                 if (sourceIndex < 0 || sourceIndex >= found.size()) throw new IOException("Source index unavailable");
                 int selection = sourceIndex;
                 MediaCatalog.Source chosen = found.get(selection);
+                // A prior decoder may have released its UI while libtorrent
+                // still owns gigabytes of disk. Do not race that cleanup.
+                if (previousCleanup != null && !previousCleanup.get(25, TimeUnit.SECONDS))
+                    throw new IOException("Previous playback cache cleanup failed");
                 synchronized (lock) {
                     if (token != sequence) return;
                     resolvedAt = elapsed();
@@ -271,7 +284,10 @@ final class TorrentEngine {
                     .put("metadataMs", metadataAt).put("readyMs", readyAt))
                 .put("storage", new JSONObject().put("usableBytes", usableBytes)
                     .put("reserveBytes", totalBytes > 0 ? StorageBudget.reserve(totalBytes) : -1)
-                    .put("selectedBytes", inspectedVideoBytes));
+                    .put("selectedBytes", inspectedVideoBytes)
+                    .put("allocatedBytes", allocatedVideoBytes)
+                    .put("availableBytes", StorageBudget.available(usableBytes,totalBytes))
+                    .put("sourceTooLarge", sourceTooLargeForStorage));
             JSONArray list = new JSONArray();
             for (MediaCatalog.Source source : choices) list.put(source.publicJson());
             data.put("sources", list);
@@ -320,16 +336,27 @@ final class TorrentEngine {
         if (longest > MediaCatalog.MAX_BYTES || longest <= 0)
             throw new IOException("Video exceeds 7 GiB device cache limit");
 
-        sampleStorage(activePath);
-        if (!StorageBudget.fits(longest, usableBytes, totalBytes))
-            throw new IOException(LOW_STORAGE);
-
-        for (int i = 0; i < files.numFiles(); i++)
-            handle.filePriority(i, i == picked ? Priority.DEFAULT : Priority.IGNORE);
-
         File target = new File(activePath, files.filePath(picked)).getCanonicalFile();
         String parent = activePath.getCanonicalPath() + File.separator;
         if (!target.getPath().startsWith(parent)) throw new IOException("Unsafe torrent file path");
+
+        // Metadata polling can lag behind native disk writes. Count only
+        // allocated filesystem blocks, never sparse/logical file length.
+        allocatedVideoBytes = 0;
+        if (target.isFile()) {
+            try {
+                long blocks = android.system.Os.stat(target.getPath()).st_blocks;
+                if (blocks > 0) allocatedVideoBytes = Math.min(longest, Math.multiplyExact(blocks, 512L));
+            } catch (Exception ignored) { /* conservative: no allocation credit */ }
+        }
+        sampleStorage(activePath);
+        if (!StorageBudget.fitsRemaining(longest, allocatedVideoBytes, usableBytes, totalBytes)) {
+            sourceTooLargeForStorage = StorageBudget.canStart(usableBytes, totalBytes);
+            throw new IOException(LOW_STORAGE);
+        }
+
+        for (int i = 0; i < files.numFiles(); i++)
+            handle.filePriority(i, i == picked ? Priority.DEFAULT : Priority.IGNORE);
 
         movieFile = target;
         storage = files;
@@ -601,16 +628,22 @@ final class TorrentEngine {
         choices = new ArrayList<>(); status = "idle"; currentId = ""; title = "";
         message = "Choose a title to begin"; error = ""; imdbId = "";
         // Stop and delete asynchronously, outside the UI/main thread.
-        if (previous != null) new Thread(() -> {
-            try {
-                previous.stop();
-                if (oldPath != null) removeRecursively(oldPath);
-            } catch (Throwable e) {
-                // Do not remove data while a native session may still own it.
-                android.util.Log.w("IsmeTorrent", "Engine stop failed", e);
-            }
-        }, "isme-torrent-cleanup").start();
-        else if (oldPath != null) removeRecursively(oldPath);
+        if (previous != null) {
+            cleanup = new FutureTask<>(() -> {
+                try {
+                    previous.stop();
+                    if (oldPath != null) removeRecursively(oldPath);
+                    return oldPath == null || !oldPath.exists();
+                } catch (Throwable e) {
+                    // Never delete files that may still be owned by libtorrent.
+                    android.util.Log.w("IsmeTorrent", "Engine stop failed", e);
+                    return false;
+                }
+            });
+            Thread worker = new Thread(cleanup, "isme-torrent-cleanup");
+            worker.setDaemon(true);
+            worker.start();
+        } else if (oldPath != null) removeRecursively(oldPath);
     }
 
     private static void removeRecursively(File file) {

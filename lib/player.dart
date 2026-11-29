@@ -272,8 +272,14 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   }
   String? storageFailureMessage(Object failure){
     final detail=failure.toString().toLowerCase();
-    return detail.contains('not enough free device storage')||detail.contains('no space left')
-      ?'Not enough free device storage. Free some space and retry playback.':null;
+    if(!detail.contains('not enough free device storage')&&!detail.contains('no space left'))return null;
+    final disk=nativeState['storage'];
+    if(disk is Map&&disk['selectedBytes'] is num&&disk['availableBytes'] is num&&disk['selectedBytes']>0){
+      final remaining=(disk['selectedBytes']-(disk['allocatedBytes'] as num? ?? 0)).clamp(0,double.infinity);
+      String size(num bytes)=>'${(bytes/1073741824).toStringAsFixed(2)} GiB';
+      return 'Not enough playback storage. Need ${size(remaining)} more; ${size(disk['availableBytes'])} available after safety reserve. Try a smaller source.';
+    }
+    return 'Not enough free device storage. Try a smaller source or free some space.';
   }
   Duration resume=Duration.zero, lastPosition=Duration.zero;
   DateTime lastAdvance=DateTime.now();
@@ -445,7 +451,13 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           setState(()=>phase='Recovering playback');
           continue;
         }
-        final next=DateTime.now().isBefore(overall)?nextSource(fault):null;
+        final storage=nativeState['storage'];
+        final sourceRejected=storageFailureMessage(e)!=null&&storage is Map&&storage['sourceTooLarge']==true;
+        final next=DateTime.now().isBefore(overall)
+          ?(sourceRejected?recovery.nextForStorage(current:source,
+              availableBytes:(storage['availableBytes'] as num?)?.toInt()??0,
+              candidates:sources,manualSource:widget.magnet.isNotEmpty):nextSource(fault))
+          :null;
         if(next==null){
           try{await widget.engine.stop();}catch(_){}
           if(active(n)){
@@ -914,6 +926,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       'Play / first advance': '${ms(playRequestedMs)} / ${ms(firstAdvanceMs)}',
       if(decoderPolicy.native)'First rendered frame':ms(firstFrameMs),
       'Free / reserved': '${mib(storage is Map?storage['usableBytes']:null)} / ${mib(storage is Map?storage['reserveBytes']:null)}',
+      'Selected / allocated': '${mib(storage is Map?storage['selectedBytes']:null)} / ${mib(storage is Map?storage['allocatedBytes']:null)}',
       'Decoder':decoderPolicy.native?'Native Cinema / libmpv':'Compatibility / ExoPlayer',
       'Transport':transport,
       if(adaptiveBuffering)'Adaptive buffer':'${startupBufferTargetMs} ms target / ${startupBufferHoldMs} ms hold',
