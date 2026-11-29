@@ -3,7 +3,6 @@ package gg.isme.desktop;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.libtorrent4j.*;
-import org.libtorrent4j.swig.settings_pack;
 import org.json.JSONObject;
 import java.io.*;
 import java.net.URI;
@@ -20,23 +19,14 @@ class LocalTorrentIntegrationTest {
     @TempDir Path root;
     static final String TOKEN = "ab".repeat(32);
     static final int PIECE = 16384;
-    static SessionParams isolated() { return isolated(0); }
-    static SessionParams isolated(int port) {
-        SettingsPack settings = new SettingsPack().listenInterfaces("127.0.0.1:" + port)
-            .setBoolean(settings_pack.bool_types.enable_dht.swigValue(), false)
-            .setBoolean(settings_pack.bool_types.enable_lsd.swigValue(), false)
-            .setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), false)
-            .setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), false)
-            .setBoolean(settings_pack.bool_types.allow_multiple_connections_per_ip.swigValue(), true);
-        return new SessionParams(settings);
-    }
     static void ascii(ByteArrayOutputStream out, String value) throws IOException {
         out.write(value.getBytes(StandardCharsets.US_ASCII));
     }
-    static TorrentInfo torrent(byte[] data) throws Exception {
+    static TorrentInfo torrent(byte[] data) throws Exception { return torrent(data,"fixture.mp4"); }
+    static TorrentInfo torrent(byte[] data,String filename) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         int count = (data.length + PIECE - 1) / PIECE;
-        ascii(out, "d4:infod6:lengthi" + data.length + "e4:name11:fixture.mp412:piece lengthi" + PIECE + "e6:pieces" + count*20 + ":");
+        ascii(out, "d4:infod6:lengthi" + data.length + "e4:name" + filename.length() + ":" + filename + "12:piece lengthi" + PIECE + "e6:pieces" + count*20 + ":");
         MessageDigest sha = MessageDigest.getInstance("SHA-1");
         for (int i=0;i<data.length;i+=PIECE)
             out.write(sha.digest(Arrays.copyOfRange(data,i,Math.min(data.length,i+PIECE))));
@@ -63,6 +53,37 @@ class LocalTorrentIntegrationTest {
         return state;
     }
 
+    @Test void generatedDecoderFixtureTransfersThroughDirectMagnet() throws Exception {
+        byte[] data;
+        try(InputStream in=DecoderFixtureServer.class.getResourceAsStream("/playback-fixture.b64")){
+            assertNotNull(in);
+            data=java.util.Base64.getMimeDecoder().decode(in.readAllBytes());
+        }
+        Path seed=Files.createDirectory(root.resolve("video-seed"));
+        Path cache=Files.createDirectory(root.resolve("video-cache"));
+        Files.write(seed.resolve("fixture.mkv"),data);
+        TorrentInfo info=torrent(data,"fixture.mkv");
+        SessionManager seeder=new SessionManager(false);
+        TorrentEngine engine=new TorrentEngine(cache.toFile(),LoopbackSeeder.isolated(),(id,title)->java.util.List.of());
+        DesktopServer server=new DesktopServer(engine,TOKEN);
+        try {
+            seeder.start(LoopbackSeeder.isolated());
+            seeder.download(info,seed.toFile());
+            String endpoint=LoopbackSeeder.awaitReady(seeder,info);
+            server.start();
+            String magnet="magnet:?xt=urn:btih:"+info.infoHash().toHex()+"&x.pe="+endpoint;
+            var start=new JSONObject().put("id","decoder-fixture").put("title","Generated test").put("magnet",magnet);
+            assertEquals(200,request(server.port(),"POST","/api/start",start.toString(),null,true).statusCode());
+            JSONObject state=awaitReady(server.port());
+            var result=request(server.port(),"GET",state.getString("streamUrl"),null,null,true);
+            assertEquals(200,result.statusCode());
+            assertArrayEquals(data,result.body(),"Generated decoder fixture must reach the reader byte-for-byte");
+        } finally {
+            server.close();
+            seeder.stop();
+        }
+    }
+
     @Test void downloadsVerifiedBytesAndSeeksOverAuthenticatedHttp() throws Exception {
         byte[] data=new byte[PIECE*24+731];
         new Random(9123).nextBytes(data);
@@ -74,28 +95,17 @@ class LocalTorrentIntegrationTest {
         SessionManager seeder=new SessionManager(false);
         var lookupCount=new java.util.concurrent.ConcurrentHashMap<String,Integer>();
         var fixtures=new java.util.concurrent.ConcurrentHashMap<String,MediaCatalog.Source>();
-        TorrentEngine engine=new TorrentEngine(cache.toFile(),isolated(),(id,title)->{
+        TorrentEngine engine=new TorrentEngine(cache.toFile(),LoopbackSeeder.isolated(),(id,title)->{
             lookupCount.merge(id,1,Integer::sum);
             MediaCatalog.Source fixture=fixtures.get(id);
             return fixture==null?java.util.List.of():java.util.List.of(fixture);
         });
         DesktopServer server=new DesktopServer(engine,TOKEN);
         try {
-            int seedPort;
-            try (var socket = new java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) { seedPort = socket.getLocalPort(); }
-            seeder.start(isolated(seedPort));
+            seeder.start(LoopbackSeeder.isolated());
             seeder.download(info,seed.toFile());
-            long until=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(25);
-            String endpoint=null;
-            while(System.nanoTime()<until) {
-                TorrentHandle h=seeder.find(info.infoHash());
-                if(h!=null&&h.isValid()&&h.havePiece(0)) {
-                    endpoint="127.0.0.1:"+seedPort;
-                    break;
-                }
-                Thread.sleep(100);
-            }
-            assertNotNull(endpoint,"Seeder never verified the generated file; endpoints="+seeder.listenEndpoints());
+            String endpoint=LoopbackSeeder.awaitReady(seeder,info);
+            long until;
             server.start();
             assertEquals(403,request(server.port(),"GET","/api/state",null,null,false).statusCode());
             assertEquals(400,request(server.port(),"POST","/api/start","{",null,true).statusCode());
@@ -108,6 +118,7 @@ class LocalTorrentIntegrationTest {
             Files.write(seed2.resolve("fixture.mp4"),nextData);
             TorrentInfo info2=torrent(nextData);
             seeder.download(info2,seed2.toFile());
+            LoopbackSeeder.awaitReady(seeder,info2);
             String magnet2="magnet:?xt=urn:btih:"+info2.infoHash().toHex()+"&x.pe="+endpoint;
             fixtures.put(second,new MediaCatalog.Source("Episode two",magnet2,info2.infoHash().toHex(),"Unknown",1,nextData.length,0,0));
             var start=new JSONObject().put("id","imdb:tt1234567").put("title","Fixture").put("episode",first);

@@ -31,7 +31,10 @@ void main(){
       '$target${sep}test-classes$cp$target${sep}classes$cp$target${sep}dependency${sep}*',
       'gg.isme.desktop.DecoderFixtureServer',
     ]);
-    unawaited(child.stderr.drain<void>());
+    final fixtureErrors=child.stderr.transform(utf8.decoder).transform(const LineSplitter()).listen((line){
+      // Test fixture only: redact capability tokens, even from unexpected native output.
+      debugPrint('Fixture: ${line.replaceAll(RegExp(r"[0-9a-fA-F]{64}"),"[redacted]")}');
+    });
     final client=http.Client();
     final player=Player();
     final controller=VideoController(player);
@@ -49,12 +52,17 @@ void main(){
       expect(response.statusCode,200);
       Map<String,dynamic> state={};
       final clock=Stopwatch()..start();
+      String readiness()=>['status','peers','progress','downloadSpeed','failureStage','failureType']
+        .map((key)=>'$key=${state[key]}').join(', ');
+      String? previous;
       while(state['status']!='ready'){
-        if(clock.elapsed>const Duration(seconds:55))throw StateError('Torrent did not become ready');
+        if(clock.elapsed>const Duration(seconds:55))throw StateError('Torrent did not become ready: ${readiness()}');
         final status=await client.get(origin.resolve('/api/state'),headers:headers)
           .timeout(const Duration(seconds:10));
         state=jsonDecode(status.body) as Map<String,dynamic>;
-        if(state['status']=='error')throw StateError('Fixture torrent failed');
+        final summary=readiness();
+        if(summary!=previous){debugPrint('Fixture readiness: $summary');previous=summary;}
+        if(state['status']=='error')throw StateError('Fixture torrent failed: $summary');
         await Future<void>.delayed(const Duration(milliseconds:150));
       }
       await tester.pumpWidget(MaterialApp(home:Scaffold(body:Video(controller:controller))));
@@ -86,6 +94,7 @@ void main(){
       client.close();
       try{await child.stdin.close().timeout(const Duration(seconds:3));}catch(_){}
       try{await child.exitCode.timeout(const Duration(seconds:10));}on TimeoutException{child.kill();}
+      await fixtureErrors.cancel();
     }
   },timeout:const Timeout(Duration(minutes:3)));
 }
