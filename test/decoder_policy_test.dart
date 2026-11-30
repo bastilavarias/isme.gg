@@ -5,14 +5,31 @@ import 'package:ismegg/app_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main(){
-  test('Native Cinema is opt-in and preserves stored compatibility preferences',()async{
+  test('Native Cinema and all acceleration settings default to enabled',()async{
     SharedPreferences.setMockInitialValues({});
     final prefs=await SharedPreferences.getInstance();
-    expect(AppPreferences.decoder(prefs),'compatibility');
-    await prefs.setString(AppPreferences.decoderKey,'cinema');
     expect(AppPreferences.decoder(prefs),'cinema');
     expect(AppPreferences.nativeDirect(prefs),isTrue);
+    expect(AppPreferences.fastStartup(prefs),isTrue);
     expect(AppPreferences.adaptiveBuffering(prefs),isTrue);
+    expect((DecoderPolicy()..reset(AppPreferences.decoder(prefs))).native,isTrue);
+    expect(prefs.containsKey(AppPreferences.decoderKey),isFalse);
+  });
+  test('explicit saved playback choices survive the new defaults',()async{
+    SharedPreferences.setMockInitialValues({
+      AppPreferences.decoderKey:'compatibility',
+      AppPreferences.nativeDirectKey:false,
+      AppPreferences.fastStartupKey:false,
+      AppPreferences.adaptiveBufferingKey:false,
+    });
+    final prefs=await SharedPreferences.getInstance();
+    expect(AppPreferences.decoder(prefs),'compatibility');
+    expect(AppPreferences.nativeDirect(prefs),isFalse);
+    expect(AppPreferences.fastStartup(prefs),isFalse);
+    expect(AppPreferences.adaptiveBuffering(prefs),isFalse);
+    expect((DecoderPolicy()..reset(AppPreferences.decoder(prefs))).native,isFalse);
+    await prefs.setString(AppPreferences.decoderKey,'cinema');
+    expect(AppPreferences.decoder(prefs),'cinema');
   });
   test('fallback occurs once on decoder failure, never on storage or resolver failure',(){
     final policy=DecoderPolicy()..reset('cinema');

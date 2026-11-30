@@ -1,6 +1,6 @@
 import 'playback_recovery.dart';
 
-/// Native Cinema is opt-in. One same-source compatibility retry per session,
+/// Native Cinema is the default. One same-source compatibility retry per session,
 /// without changing the persisted preference or exceeding the recovery budget.
 class DecoderPolicy {
   bool _native=false;
