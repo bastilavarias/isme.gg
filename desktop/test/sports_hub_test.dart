@@ -51,13 +51,35 @@ void main(){
     addTearDown(catalog.close);
     await tester.binding.setSurfaceSize(const Size(1200,900));
     addTearDown(()=>tester.binding.setSurfaceSize(null));
+    var searchOpened=false;
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
-      child:SportsBrowse(catalog:catalog,prefs:prefs)))));
+      child:SportsBrowse(catalog:catalog,prefs:prefs,onPlaySource:(_)=>fail('No source configured'),onSearch:()=>searchOpened=true)))));
     await tester.pumpAndSettle();
     expect(find.text('FEATURED LIVE EVENT'),findsOneWidget);
     expect(find.byKey(const ValueKey('sports-event-10')),findsOneWidget);
     expect(find.byKey(const ValueKey('sports-event-11')),findsOneWidget);
     expect(find.byKey(const ValueKey('sports-event-12')),findsOneWidget);
+    final completed=find.byKey(const ValueKey('sports-event-12'));
+    final details=find.descendant(of:completed,matching:find.text('Details'));
+    await tester.ensureVisible(details);
+    await tester.tap(details);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('This event has ended.'),findsOneWidget);
+    expect(find.text('Add source'),findsNothing);
+    expect(find.text('Browse live network'),findsNothing);
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+
+    final liveCard=find.byKey(const ValueKey('sports-event-10'));
+    final watch=find.descendant(of:liveCard,matching:find.text('Watch'));
+    await tester.ensureVisible(watch);
+    await tester.tap(watch);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('No playable event-specific broadcast'),findsOneWidget);
+    expect(find.text('Add source'),findsNothing);
+    await tester.tap(find.text('Browse live network'));
+    await tester.pumpAndSettle();
+    expect(searchOpened,isTrue);
     final liveFilter=find.text('Live now · 1');
     await tester.ensureVisible(liveFilter);
     await tester.tap(liveFilter);

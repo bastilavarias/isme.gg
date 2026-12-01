@@ -121,6 +121,9 @@ jobs:
   windows:
     if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/desktop-preview.yml
+    secrets:
+      TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
     with:
       public_build: true
       version: ${{ inputs.version }}

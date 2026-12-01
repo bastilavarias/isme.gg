@@ -200,7 +200,7 @@ class _DesktopHomeState extends State<DesktopHome>{
       if(!mounted||token!=platformGeneration)return;
       setState((){platformMovies=result[0];platformSeries=result[1];platformLoading=false;});
     }catch(_){
-      if(mounted&&token==platformGeneration)setState((){platformError='Could not load ${brand.name} availability. Check metadata settings.';platformLoading=false;});
+      if(mounted&&token==platformGeneration)setState((){platformError='Could not load ${brand.name} availability. Please retry later.';platformLoading=false;});
     }
   }
   Future<void> refreshMetadata()async{
@@ -209,22 +209,6 @@ class _DesktopHomeState extends State<DesktopHome>{
       platformError=null;platformLoading=false;weeklyMovies=[];weeklySeries=[];recent=[];anime=[];});
     await loadMetadata();
     if(mounted)unawaited(loadEditorial());
-  }
-  Future<void> configureCredential()async{
-    final input=TextEditingController();
-    final value=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(
-      title:const Text('TMDB metadata credential'),
-      content:SizedBox(width:480,child:TextField(controller:input,obscureText:true,
-        decoration:const InputDecoration(labelText:'Read access token or API key',
-          helperText:'Used for this session only. Never stored in plain text.'))),
-      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,input.text.trim()),child:const Text('Connect'))]));
-    input.dispose();
-    if(!mounted||value==null||value.isEmpty)return;
-    final old=metadata;
-    setState(()=>metadata=DesktopMetadata(widget.prefs,credential:value,store:library));
-    old.close();
-    await refreshMetadata();
   }
   Future<void> removeHistory(Movie m)async{
     final keys=library.getKeys().where((key)=>
@@ -253,7 +237,6 @@ class _DesktopHomeState extends State<DesktopHome>{
     setState(()=>sidebarCollapsed=!sidebarCollapsed);
     unawaited(widget.prefs.setBool('desktop.sidebarCollapsed',sidebarCollapsed));
   }
-  late bool setupDone=widget.prefs.getBool(desktopSetupKey)??false;
   late bool reduceMotion=widget.prefs.getBool(desktopMotionKey)??false;
   Movie? selected;
   BrowseFilters filters=const BrowseFilters();
@@ -434,10 +417,6 @@ class _DesktopHomeState extends State<DesktopHome>{
   void motion(bool value){
     setState(()=>reduceMotion=value);
     unawaited(widget.prefs.setBool(desktopMotionKey,value));
-  }
-  Future<void> finishSetup()async{
-    if(!await widget.prefs.setBool(desktopSetupKey,true))throw StateError('Save failed');
-    if(mounted)setState(()=>setupDone=true);
   }
   List<Movie> unique(Iterable<Movie> rows){
     final seen=<String>{};return rows.where((m)=>seen.add(m.id)).toList();
@@ -711,9 +690,6 @@ class _DesktopHomeState extends State<DesktopHome>{
               if(mounted)await refreshMetadata();
             })),
         const Divider(),
-        ListTile(contentPadding:EdgeInsets.zero,title:Text(metadata.configured?'TMDB credential configured':'Connect TMDB metadata'),
-          subtitle:const Text('Development reuses local credentials. Manual credentials last for this session.'),
-          trailing:const Icon(Icons.key),onTap:()=>unawaited(configureCredential())),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Refresh metadata'),trailing:const Icon(Icons.refresh),
           onTap:()=>unawaited(refreshMetadata())),
         const Text('Subscription availability: JustWatch via TMDB. Metadata is not a playback source.',
@@ -747,9 +723,6 @@ class _DesktopHomeState extends State<DesktopHome>{
               if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Issue link copied.')));
             }
           }),
-        const Divider(),
-        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Revisit first-run setup'),trailing:const Icon(Icons.chevron_right),
-          onTap:()=>setState(()=>setupDone=false)),
         const Divider(),
         const ListTile(contentPadding:EdgeInsets.zero,title:Text('Keyboard shortcuts'),
           subtitle:Text('Ctrl+K Search / Ctrl+R Refresh / Escape Back')),
@@ -796,7 +769,7 @@ class _DesktopHomeState extends State<DesktopHome>{
   }
   @override Widget build(BuildContext context)=>MediaQuery(
     data:MediaQuery.of(context).copyWith(disableAnimations:reduceMotion||MediaQuery.disableAnimationsOf(context)),
-    child:Scaffold(body:SafeArea(child:setupDone?CallbackShortcuts(bindings:{
+    child:Scaffold(body:SafeArea(child:CallbackShortcuts(bindings:{
       const SingleActivator(LogicalKeyboardKey.keyK,control:true):()=>navigate(DesktopPage.search,focusSearch:true),
       const SingleActivator(LogicalKeyboardKey.keyR,control:true):()=>unawaited(load()),
       const SingleActivator(LogicalKeyboardKey.escape):back,
@@ -809,6 +782,5 @@ class _DesktopHomeState extends State<DesktopHome>{
           onNotification:(notification){if(notification is ScrollStartNotification)DesktopPoster.dismissPreview();return false;},
           child:content())),
       ]);
-    }))):DesktopSetup(artwork:unique([...pinoy,...korean,...homeMovies,...homeSeries]),
-      reduceMotion:reduceMotion,onMotion:motion,onFinish:finishSetup))));
+    }))))));
 }

@@ -52,7 +52,7 @@ class _DesktopPlatformCarouselState extends State<DesktopPlatformCarousel>{
           final enabled=index==0||widget.configured;
           final bytes=bundledPlatformLogo(brand.key);
           final url=brand.logo(widget.providers);
-          return SizedBox(width:154,child:Tooltip(message:enabled?brand.name:'Configure metadata in Settings',
+          return SizedBox(width:154,child:Tooltip(message:enabled?brand.name:'Regional availability temporarily unavailable',
             child:Semantics(button:true,selected:selected,label:brand.name,child:Material(
               color:brand.color,borderRadius:BorderRadius.circular(12),clipBehavior:Clip.antiAlias,
               child:InkWell(onTap:enabled?()=>widget.onSelected(brand):null,
@@ -70,7 +70,7 @@ class _DesktopPlatformCarouselState extends State<DesktopPlatformCarousel>{
       ))),
       if(widget.loading)const Padding(padding:EdgeInsets.only(top:10,right:28),child:LinearProgressIndicator(minHeight:2)),
       if(!widget.configured)const Padding(padding:EdgeInsets.only(top:10,right:28),child:Text(
-        'Connect a TMDB metadata credential to browse regional subscription catalogs.',
+        'Regional subscription catalogs are currently unavailable. You can still browse movies and series.',
         style:TextStyle(color:DesktopStyle.muted,fontSize:12))),
     ]),
   );

@@ -23,7 +23,8 @@ void main() {
     await tester.tap(diagnostics);
     await tester.pumpAndSettle();
     expect(find.text('Direct HTTP fallback'), findsOneWidget);
-    expect(find.text('Manual WebRTC pairing'), findsOneWidget);
+    expect(find.text('Experimental transport'), findsOneWidget);
+    expect(find.text('Open authorized HLS / DASH stream'),findsNothing);
     for(final demo in DesktopLiveDemo.values){
       final button=find.byKey(ValueKey('live-${demo.name}'));
       await tester.ensureVisible(button);

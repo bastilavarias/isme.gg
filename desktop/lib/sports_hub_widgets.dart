@@ -120,7 +120,7 @@ class SportsHero extends StatelessWidget {
                 maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white70,fontSize:14)),
               const SizedBox(height:20),
               Wrap(spacing:10,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
-                if(e!=null)FilledButton.icon(onPressed:onOpen,icon:const Icon(Icons.play_arrow),label:const Text('Viewing options')),
+                if(e!=null)FilledButton.icon(onPressed:onOpen,icon:Icon(sportsIsLive(e)?Icons.play_arrow:Icons.info_outline),label:Text(sportsIsLive(e)?'Viewing options':'Event details')),
                 if(e!=null)OutlinedButton.icon(onPressed:onOfficial,icon:const Icon(Icons.open_in_new),label:const Text('Official provider')),
                 if(e!=null)IconButton.filledTonal(tooltip:favorite?'Remove favorite':'Add favorite',
                   onPressed:onFavorite,icon:Icon(favorite?Icons.bookmark:Icons.bookmark_border)),
@@ -164,8 +164,8 @@ class SportsEventCard extends StatelessWidget {
         ],
       ))),
       Padding(padding:const EdgeInsets.fromLTRB(8,0,8,7),child:Row(children:[
-        Expanded(child:TextButton.icon(onPressed:onOpen,icon:const Icon(Icons.play_arrow,size:18),
-          label:const Text('View',overflow:TextOverflow.ellipsis))),
+        Expanded(child:TextButton.icon(onPressed:onOpen,icon:Icon(sportsIsLive(event)?Icons.play_arrow:Icons.info_outline,size:18),
+          label:Text(sportsIsLive(event)?'Watch':'Details',overflow:TextOverflow.ellipsis))),
         IconButton(tooltip:favorite?'Remove favorite':'Add favorite',onPressed:onFavorite,
           icon:Icon(favorite?Icons.bookmark:Icons.bookmark_border,size:20)),
         if(onSources!=null)IconButton(tooltip:'Choose stream source',onPressed:onSources,icon:const Icon(Icons.list,size:20)),

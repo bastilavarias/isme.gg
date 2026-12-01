@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'ace_live.dart';
 import 'ace_runtime.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class AceSearchDialog extends StatefulWidget {
   const AceSearchDialog({super.key});
@@ -12,30 +11,24 @@ class _AceSearchDialogState extends State<AceSearchDialog>{
   final _client=AceLiveClient();
   final _query=TextEditingController();
   List<AceLiveResult> _results=[];
-  bool _busy=false,_searched=false,_missingEngine=false;
+  bool _busy=false,_searched=false;
   String? _error;
 
   Future<void> _search()async{
     if(_busy||_query.text.trim().isEmpty)return;
-    setState((){_busy=true;_error=null;_results=[];_searched=true;_missingEngine=false;});
+    setState((){_busy=true;_error=null;_results=[];_searched=true;});
     try{
       final status=await AceRuntime.ensureReady();
       if(!mounted)return;
       if(status!=AceRuntimeStatus.ready){
-        setState((){
-          _missingEngine=status==AceRuntimeStatus.missing;
-          _error=switch(status){
-            AceRuntimeStatus.missing=>'The local Ace Stream runtime is missing. Run setupdesktop.ps1 to prepare the portable engine, then retry.',
-            AceRuntimeStatus.failed=>'The Ace Stream runtime did not become healthy on port 6878. Check the local runtime, dependencies and port conflicts, then retry.',
-            _=>'The local Ace Stream engine is not reachable.',
-          };
-        });
+        debugPrint('Live runtime unavailable: $status');
+        setState(()=>_error='The live network is unavailable on this device. Restart isme.gg and try again.');
         return;
       }
       final results=await _client.search(_query.text);
       if(mounted)setState(()=>_results=results);
     }catch(_){
-      if(mounted)setState(()=>_error='The engine port responded, but the search API failed. Check engine version, network connectivity and search availability.');
+      if(mounted)setState(()=>_error='Live search is temporarily unavailable. Please try again.');
     }finally{if(mounted)setState(()=>_busy=false);}
   }
 
@@ -56,7 +49,7 @@ class _AceSearchDialogState extends State<AceSearchDialog>{
     title:const Text('Search live network'),
     content:SizedBox(width:600,height:420,child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
-        const Text('Search the local Ace Stream engine for broadcasts. No publisher URL is required.'),
+        const Text('Discover available broadcasts on the live network.'),
         const SizedBox(height:12),
         Row(children:[
           Expanded(child:TextField(controller:_query,maxLength:120,enabled:!_busy,
@@ -67,14 +60,6 @@ class _AceSearchDialogState extends State<AceSearchDialog>{
         const SizedBox(height:12),
         if(_busy)const LinearProgressIndicator(),
         if(_error!=null)Text(_error!),
-        if(_missingEngine)OutlinedButton.icon(
-          onPressed:()async{
-            try{
-              if(await launchUrl(Uri.parse('https://acestream.org/'),mode:LaunchMode.externalApplication))return;
-            }catch(_){}
-            if(mounted)setState(()=>_error='Open https://acestream.org/ in your browser to install the official engine.');
-          },
-          icon:const Icon(Icons.download),label:const Text('Get official Ace Stream Engine')),
 
         if(_searched&&!_busy&&_error==null&&_results.isEmpty)const Text('No matching broadcasts returned.'),
         Expanded(child:ListView.builder(itemCount:_results.length,itemBuilder:(context,index){

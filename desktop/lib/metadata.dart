@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/platform_rail.dart' show PlatformBrand;
@@ -10,8 +9,7 @@ import 'library_store.dart';
 /// Metadata only. Does not resolve media streams or participate in playback.
 class DesktopMetadata {
   DesktopMetadata(this.prefs,{http.Client? client,String? credential,DesktopLibrary? store}):
-    _store=store??DesktopLibrary.legacy(prefs),_client=client??http.Client(),_credential=(credential??
-      Platform.environment['TMDB_READ_TOKEN']??Platform.environment['TMDB_API_KEY']??'').trim();
+    _store=store??DesktopLibrary.legacy(prefs),_client=client??http.Client(),_credential=(credential??const String.fromEnvironment('ISME_TMDB_CLIENT_CREDENTIAL')).trim();
   final SharedPreferences prefs;
   final DesktopLibrary _store;
   final http.Client _client;
@@ -34,7 +32,7 @@ class DesktopMetadata {
   }
 
   Future<Map<String,dynamic>> get(String path,Map<String,String> query,{Duration ttl=const Duration(hours:12)}) {
-    if(_closed||!configured)return Future.error(StateError('Metadata credential unavailable'));
+    if(_closed||!configured)return Future.error(StateError('Regional metadata unavailable'));
     final sorted=query.keys.toList()..sort();
     final cacheKey=prefix+Uri(path:path,queryParameters:{for(final k in sorted)k:query[k]!}).toString();
     final pending=_pending[cacheKey];
@@ -78,7 +76,7 @@ class DesktopMetadata {
         return value;
       }catch(_){
         if(cached!=null)return cached;
-        throw StateError('Metadata unavailable. Check the credential or connection.');
+        throw StateError('Metadata temporarily unavailable. Please retry.');
       }
     });
     _lanes[lane]=request.then<void>((_){},onError:(Object _,StackTrace __){});

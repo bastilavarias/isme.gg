@@ -9,6 +9,11 @@ on:
       version:
         type: string
         default: ''
+    secrets:
+      TMDB_READ_TOKEN:
+        required: false
+      TMDB_API_KEY:
+        required: false
   push:
     branches: ['desktop/build-*']
 permissions:
@@ -52,6 +57,9 @@ jobs:
         env:
           PUBLIC_BUILD: ${{ inputs.public_build || false }}
           EXPECTED_VERSION: ${{ inputs.version || '' }}
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          ISME_LIVE_DIRECTORIES: ${{ vars.ISME_LIVE_DIRECTORIES }}
         run: |
           if ($env:PUBLIC_BUILD -eq 'true') {
             if ($env:GITHUB_REF -ne 'refs/heads/main') { throw 'Public builds require main.' }

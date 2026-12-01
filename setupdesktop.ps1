@@ -13,8 +13,10 @@ $versionLine = Get-Content (Join-Path $root 'desktop\pubspec.yaml') | Where-Obje
 if ($versionLine -notmatch '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+\s*$') { throw 'Invalid desktop package version.' }
 $desktopVersion = $Matches[1]
 if ($env:ISME_DESKTOP_SIGNER -and $env:ISME_DESKTOP_SIGNER -notmatch '^[0-9a-fA-F]{40}$') { throw 'Invalid desktop signer pin.' }
-# Reuse the owner's existing ignored Android metadata configuration for development.
-# Never echo credentials, embed them in binaries, or pass them on a command line.
+# Reuse the owner's existing ignored Android metadata configuration.
+# Only app-distributable, read-only TMDB client credentials are supported.
+# Do not use private/admin tokens: compiled client values are extractable.
+# Never echo values or place them in tracked files or command-line arguments.
 if (!$env:TMDB_READ_TOKEN -and !$env:TMDB_API_KEY) {
     $metadataFile = Join-Path $root 'android\metadata.properties'
     if (Test-Path -LiteralPath $metadataFile -PathType Leaf) {
@@ -45,8 +47,26 @@ $version = & $flutter --version --machine | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0 -or $version.frameworkVersion -ne $pin.flutter -or $version.dartSdkVersion -ne $pin.dart) {
     throw "Required Flutter $($pin.flutter) / Dart $($pin.dart)."
 }
+$defineFile = $null
+$clientDefines = @()
 Push-Location $root
 try {
+    # Only the normal run/build receives distributable client configuration.
+    # Test/analyze runs use explicit mocks, not the real provider credential.
+    if (!$Test -or $Build) {
+        $credential = if ($env:TMDB_READ_TOKEN) { $env:TMDB_READ_TOKEN.Trim() } elseif ($env:TMDB_API_KEY) { $env:TMDB_API_KEY.Trim() } else { '' }
+        if ($credential -and ($credential.Length -gt 2048 -or $credential -notmatch '^[A-Za-z0-9._~+/-]+=*$')) {
+            throw 'Invalid build-managed TMDB client credential.'
+        }
+        if ($PublicBuild -and !$credential) { throw 'Public Windows builds require the app-managed TMDB read credential.' }
+        $defineFile = Join-Path ([IO.Path]::GetTempPath()) ('isme-client-' + [Guid]::NewGuid().ToString('N') + '.json')
+        $config = @{
+            ISME_TMDB_CLIENT_CREDENTIAL = $credential
+            ISME_LIVE_DIRECTORIES = [string]$env:ISME_LIVE_DIRECTORIES
+        } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText($defineFile,$config,(New-Object System.Text.UTF8Encoding($false)))
+        $clientDefines = @("--dart-define-from-file=$defineFile")
+    }
     & $dart tools/prepare_fonts.dart
     if ($LASTEXITCODE -ne 0) { throw 'Font preparation failed.' }
     # Every launch includes a validated torrent engine; never silently open browse-only mode.
@@ -87,7 +107,7 @@ try {
             $publicFlag = if ($PublicBuild) { 'true' } else { 'false' }
             $defines = @("--dart-define=ISME_DESKTOP_VERSION=$desktopVersion", "--dart-define=ISME_DESKTOP_PUBLIC_BUILD=$publicFlag")
             if ($PublicBuild -and $env:ISME_DESKTOP_SIGNER) { $defines += "--dart-define=ISME_DESKTOP_SIGNER=$($env:ISME_DESKTOP_SIGNER)" }
-            Invoke-Flutter build windows --release --no-pub @defines
+            Invoke-Flutter build windows --release --no-pub @defines @clientDefines
             $release = Join-Path (Get-Location) 'build\windows\x64\runner\Release'
             $engineDir = Join-Path $release 'engine'
             New-Item -ItemType Directory -Force $engineDir | Out-Null
@@ -98,7 +118,10 @@ try {
             Copy-Item 'native-engine\target\runtime' $engineDir -Recurse -Force
             Copy-Item $env:ISME_LIVE_ENGINE (Join-Path $release 'isme-live-engine.exe') -Force
         } elseif (-not $Test) {
-            Invoke-Flutter run -d windows --no-pub
+            Invoke-Flutter run -d windows --no-pub @clientDefines
         }
     } finally { Pop-Location }
-} finally { Pop-Location }
+} finally {
+    if ($defineFile -and (Test-Path -LiteralPath $defineFile)) { Remove-Item -LiteralPath $defineFile -Force }
+    Pop-Location
+}

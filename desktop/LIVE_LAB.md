@@ -18,13 +18,13 @@ The Livestream page loads today's UTC fixtures and the next available event from
 
 Provider options link to the official NBA League Pass, Premier League broadcaster directory, UFC events, F1 broadcast information, One Sports PH YouTube Streams and Red Bull TV. These are external viewing destinations, not verified event-specific native feeds. Availability, rights, subscription and regional restrictions are enforced by the respective providers. Sports schedules do not guarantee coverage; unknown status is not labeled live.
 
-The authorized-manifest dialog permits direct HTTPS HLS (.m3u8) or DASH (.mpd) playback supplied by the user. It requires an explicit permission acknowledgment, rejects credentials in the URL authority and does not enable P2P for custom manifests. No feed extraction or DRM support is included. The three test engine options remain available below the sports catalog. In-app automatic sports stream resolution is blocked on a provider that permits native playback, with explicit redistribution permission needed separately for P2P.
+Direct HLS/DASH feeds are selected automatically from app-managed authorized providers. Manual manifest entry is removed from the desktop UI. The fixed public test channels remain under collapsed Advanced playback & diagnostics. Live fixtures require a confirmed available source; event schedules are not streams. No feed extraction or DRM support is included.
 
 Reference: https://www.thesportsdb.com/docs/api and https://api.thesportsdb.com/docs_terms_of_use.php.
 
 ## Event source aggregation
 
-Click any sports event to open its source picker. The `LiveFeedProvider` interface accepts event-specific source adapters; the current local provider stores explicitly supplied sources in memory while the Livestream page is open, including labels and engine compatibility. Add authorized direct HTTPS HLS or DASH manifests, then choose a source or use Auto select available source. The resolver probes configured manifests in insertion order, rejects redirects and non-manifest responses, and skips unavailable sources. This is pre-playback fallback, not seamless failover after video decoding begins. Signed URLs are not persisted. No site-specific extraction, broadcast rights, automatic sports feeds or peer redistribution for custom manifests are implemented.
+Live cards automatically probe event-specific feeds from app-managed directories, without asking users to add sources. If unavailable, the event detail dialog offers official viewing options and general live network discovery. Upcoming and finished fixtures show event details rather than attempting a live stream. The resolver retains ordered probing and pre-playback fallback. No manual source configuration is exposed.
 
 ## Optional Ace Stream network discovery
 
@@ -38,7 +38,7 @@ Mock tests cover grouped/flat search, deduplication, local session creation and 
 
 ## Independent publisher directories (v1)
 
-The directory is an opt-in HTTPS JSON document operated by a trusted content publisher. On Livestream, open the gear icon (Advanced livestream settings) to save up to eight trusted public HTTPS directory URLs. The app restores them automatically, refreshes them when entering Livestream and every minute while open, and attempts to select a compatible source when an event is clicked. The separate source-list button retains manual selection. Public directory URLs (no credentials or query strings) are stored in SharedPreferences; a deployment can set initial defaults with the Dart define `ISME_LIVE_DIRECTORIES` (comma-separated). No verified default sports provider is bundled, so an unconfigured app still lists schedules only. The event picker matches TheSportsDB event IDs to the publisher's entries. Open content ID also looks up an individual broadcast directly, including one that is absent from the current sports schedule. The IDs are publisher-scoped and are not Ace Stream identifiers.
+The directory is a trusted publisher-operated HTTPS JSON document. The maintainer can provide up to eight public authorized endpoints with the build-time ISME_LIVE_DIRECTORIES value (comma-separated). The desktop UI does not read old manually saved publisher URLs, ask for content IDs or expose source configuration. Directories refresh automatically when Livestream opens and each minute while it is active. No verified default sports publisher is bundled; the schedule and general Ace Search still operate independently.
 
 Example contract (illustrative identifiers and URLs, not a working broadcast):
 
@@ -67,16 +67,9 @@ Replace example values with a publisher-assigned content ID, the actual event ID
 
 This adds the directory/discovery layer, not the source-node ingest or a new P2P protocol. Publisher feeds play directly via HLS/DASH; the current peer experiment remains limited to its fixed public demo. No public publisher directory, new sports content, Ace Stream network compatibility, automatic peer discovery, or verified end-to-end Windows playback is supplied by this change.
 
-## Two-session test
+## Internal two-session test
 
-1. Launch two development instances (or two trusted computers on the same LAN). Open Livestream → Play Peer-assisted HLS in both.
-2. Session A: Pair peer → Create offer → Copy pairing code.
-3. Session B: paste offer → Create answer → Copy pairing code.
-4. Session A: paste answer → Accept answer. Check that peers becomes 1.
-5. Play the same channel. If one decoder has already fetched a requested segment, the other can receive it from that peer. Look for increasing P2P and upload bytes. A connected peer alone does not guarantee a cache hit.
-6. Disconnect a peer. Playback requests fall back to the origin. Direct HLS and DASH remain available.
-
-The codes contain session descriptions and potentially local IP addresses. Only exchange with trusted testers. No public tracker, STUN/TURN configuration, automatic discovery, public media relay, or multi-peer swarm. Host-only ICE primarily targets the same LAN. NAT/firewall and Windows cross-device behavior need validation. Use only media for which peer redistribution is authorized.
+Manual peer pairing is no longer exposed in desktop UI. The original Go engine pairing protocol remains available to internal regression tests; use the existing loopback Go tests for transfer, cache and origin fallback validation. The public test channel in diagnostics does not require pairing. No public tracker, automatic discovery or multi-peer swarm is supplied by the Go experiment.
 
 ## Architecture and measurements
 

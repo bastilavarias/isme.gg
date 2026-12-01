@@ -5,7 +5,6 @@ import 'package:url_launcher/url_launcher.dart';
 import 'desktop_style.dart';
 import 'sports_catalog.dart';
 import 'live_sources.dart';
-import 'event_sources.dart';
 import 'live_directory_registry.dart';
 import 'sports_hub_widgets.dart';
 
@@ -20,9 +19,10 @@ class SportsBrowse extends StatefulWidget {
 }
 class _SportsBrowseState extends State<SportsBrowse>{
   late final SportsCatalog _catalog=widget.catalog??SportsCatalog();
-  final _local=LocalLiveFeedProvider();
-  late final _registry=widget.registry??LiveDirectoryRegistry(prefs:widget.prefs);
-  late final _resolver=LiveSourceResolver([_registry,_local]);
+  // Only app-managed directories are used; legacy manual URL preferences
+  // are not read by the normal desktop experience.
+  late final _registry=widget.registry??LiveDirectoryRegistry();
+  late final _resolver=LiveSourceResolver([_registry]);
   bool _loadingDirectory=false,_resolving=false;
   Timer? _directoryTimer;
   SportLeague? _league;
@@ -61,9 +61,9 @@ class _SportsBrowseState extends State<SportsBrowse>{
     try{await _registry.refresh();}
     finally{if(mounted)setState(()=>_loadingDirectory=false);}
   }
-  Future<void> _openSources(SportsEvent event,{bool automatic=false})async{
+  Future<void> _openEvent(SportsEvent event)async{
     if(_resolving)return;
-    if(automatic){
+    if(widget.onPlaySource!=null&&sportsIsLive(event)){
       setState(()=>_resolving=true);
       LiveFeed? feed;
       try{
@@ -76,72 +76,38 @@ class _SportsBrowseState extends State<SportsBrowse>{
       if(!mounted)return;
       if(feed!=null){widget.onPlaySource?.call(feed);return;}
     }
-    final feed=await showDialog<LiveFeed>(
-      context:context,builder:(_)=>EventSourcesDialog(event:event,local:_local,resolver:_resolver));
-    if(mounted&&feed!=null)widget.onPlaySource?.call(feed);
-  }
-  Future<void> _configurePublisher()async{
-    var input=_registry.endpoints.join('\n');
-    String? error;
-    final endpoints=await showDialog<List<Uri>>(
-      context:context,
-      builder:(dialogContext)=>StatefulBuilder(builder:(context,update)=>AlertDialog(
-        title:const Text('Advanced livestream settings'),
+    final action=await showDialog<String>(
+      context:context,builder:(dialogContext)=>AlertDialog(
+        title:Text(event.title),
         content:SizedBox(width:520,child:SingleChildScrollView(child:Column(
           mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-            const Text('Trusted public publisher directories, one HTTPS URL per line. They load automatically and refresh every minute while Livestream is open.'),
+            Wrap(spacing:10,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+              SportsStatus(event),Text(event.league.label),
+            ]),
             const SizedBox(height:12),
-            TextFormField(initialValue:input,onChanged:(value)=>input=value,maxLines:5,
-              decoration:InputDecoration(labelText:'Publisher directory URLs',errorText:error)),
-            const SizedBox(height:8),
-            const Text('Leave empty to disable directories. Private signed URLs are not saved.'),
+            Text(sportsTime(dialogContext,event),style:const TextStyle(color:DesktopStyle.muted)),
+            const SizedBox(height:20),
+            Text(event.statusLabel=='Finished'?'This event has ended. Check the official provider for highlights or replays.':
+              sportsIsUpcoming(event)?'This event has not started yet. Check the official provider for coverage.':
+              event.statusLabel=='Postponed / cancelled'?'This event is postponed or cancelled. Check the official provider for updates.':
+              'No playable event-specific broadcast has been confirmed. Browse viewing options below.'),
+            const SizedBox(height:16),
+            FilledButton.icon(onPressed:()=>Navigator.pop(dialogContext,'official'),
+              icon:const Icon(Icons.open_in_new),label:Text(event.league.watchLabel)),
+            if(event.statusLabel!='Finished'&&event.statusLabel!='Postponed / cancelled'&&widget.onSearch!=null)...[
+              const SizedBox(height:8),
+              OutlinedButton.icon(onPressed:()=>Navigator.pop(dialogContext,'search'),
+                icon:const Icon(Icons.search),label:const Text('Browse live network')),
+              const SizedBox(height:8),
+              const Text('Network broadcasts are not verified matches for this fixture.',style:TextStyle(color:DesktopStyle.muted,fontSize:12)),
+            ],
           ],
         ))),
-        actions:[
-          TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Cancel')),
-          FilledButton(onPressed:(){
-            final lines=input.split('\n').map((s)=>s.trim()).where((s)=>s.isNotEmpty).toSet();
-            final valid=LiveDirectoryRegistry.normalize(lines);
-            if(lines.length>8||valid.length!=lines.length){
-              update(()=>error='Enter up to eight distinct public HTTPS URLs without query strings.');
-              return;
-            }
-            Navigator.pop(dialogContext,valid);
-          },child:const Text('Save')),
-        ],
-      )),
-    );
-    if(!mounted||endpoints==null)return;
-    try{
-      await _registry.configure(endpoints);
-      if(!mounted)return;
-      setState((){});
-      _scheduleDirectoryRefresh();
-      await _refreshDirectories();
-    }catch(_){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save livestream settings.')));
-    }
-  }
-  Future<void> _joinContent()async{
-    var input='';
-    final id=await showDialog<String>(context:context,builder:(dialogContext)=>AlertDialog(
-      title:const Text('Open live content ID'),
-      content:TextField(onChanged:(value)=>input=value,decoration:const InputDecoration(labelText:'Publisher content ID')),
-      actions:[
-        TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Cancel')),
-        FilledButton(onPressed:()=>Navigator.pop(dialogContext,input.trim()),child:const Text('Open')),
-      ],
-    ));
-    if(!mounted||id==null||id.isEmpty)return;
-    setState(()=>_resolving=true);
-    try{
-      await _registry.refresh();
-      final candidates=await _registry.content(id);
-      final feed=await _resolver.firstAvailable(candidates);
-      if(!mounted)return;
-      if(feed!=null){widget.onPlaySource?.call(feed);}
-      else{ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No unique active playable broadcast for that content ID.')));}
-    }finally{if(mounted)setState(()=>_resolving=false);}
+        actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Close'))],
+      ));
+    if(!mounted)return;
+    if(action=='official')await _watch(event.league.watchUrl);
+    if(action=='search')widget.onSearch?.call();
   }
   Future<List<SportsEvent>> _loadEvents({bool refresh=false})async{
     final generation=++_loadGeneration;
@@ -197,9 +163,9 @@ class _SportsBrowseState extends State<SportsBrowse>{
           return Wrap(spacing:gap,runSpacing:gap,children:[
             for(final event in events)SizedBox(width:width,height:276,child:SportsEventCard(
               key:ValueKey('sports-event-${event.id}'),event:event,favorite:_favorites.contains(event.id),
-              onOpen:_resolving?null:()=>widget.onPlaySource==null?_watch(event.league.watchUrl):_openSources(event,automatic:true),
+              onOpen:_resolving?null:()=>_openEvent(event),
               onFavorite:()=>unawaited(_toggleFavorite(event)),
-              onSources:widget.onPlaySource==null||_resolving?null:()=>_openSources(event),
+              onSources:null,
               onOfficial:()=>_watch(event.league.watchUrl))),
           ]);
         }),
@@ -224,7 +190,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
     final other=filtered.where((e)=>!sportsIsLive(e)&&!sportsIsUpcoming(e)&&e.statusLabel!='Finished').toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       SportsHero(event:featured,favorite:featured!=null&&_favorites.contains(featured.id),
-        onOpen:featured==null||_resolving?null:()=>widget.onPlaySource==null?_watch(featured.league.watchUrl):_openSources(featured,automatic:true),
+        onOpen:featured==null||_resolving?null:()=>_openEvent(featured),
         onOfficial:featured==null?null:()=>_watch(featured.league.watchUrl),
         onFavorite:featured==null?null:()=>unawaited(_toggleFavorite(featured)),
         onSearch:widget.onSearch),
@@ -256,11 +222,6 @@ class _SportsBrowseState extends State<SportsBrowse>{
   @override Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Row(children:[
       const Expanded(child:Text('Competitions',style:TextStyle(fontSize:15,fontWeight:FontWeight.w600,color:DesktopStyle.muted))),
-      if(widget.onPlaySource!=null)IconButton(
-        tooltip:'Advanced livestream settings',
-        onPressed:_loadingDirectory||_resolving?null:_configurePublisher,icon:const Icon(Icons.settings_outlined)),
-      if(widget.onPlaySource!=null&&_registry.endpoints.isNotEmpty)IconButton(
-        tooltip:'Open content ID',onPressed:_resolving?null:_joinContent,icon:const Icon(Icons.key)),
     ]),
     const SizedBox(height:8),
     Wrap(spacing:10,runSpacing:8,children:[
