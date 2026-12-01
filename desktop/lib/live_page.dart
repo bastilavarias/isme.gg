@@ -149,7 +149,9 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   String? _error, _transportNotice;
   String? _activeAceHash,_activeAceTitle;
   LiveFeed? _eventFeed;
-  bool _choosing=false,_waitingP2p=false;
+  bool _choosing=false,_waitingP2p=false,_hasDiscovery=false,_recovering=false;
+  Future<void>? _openTask,_stopTask;
+  String _playbackStage='Opening live player';
   int _eventAttempt=0;
   List<String> _broadcasterLabels=const [];
 
@@ -158,9 +160,12 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     super.initState();
     _player = Player();
     _controller = VideoController(_player);
-    _errors = _player.stream.error.listen((_) => _fail());
+    _errors = _player.stream.error.listen((_) {
+      if(!_opening&&!_started)return;
+      _fail(_started?'Playback was interrupted.':'The media player could not open the stream.');
+    });
     _playing = _player.stream.playing.listen((playing) {
-      if (!mounted || !playing || _error != null || _started) return;
+      if (!mounted || !playing || _error != null || _started || !_opening || _choosing || _recovering) return;
       _startupTimer?.cancel();
       setState(() { _started = true; _opening = false; });
     });
@@ -173,7 +178,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
       _broadcasterLabels=event.broadcasterLabels;
       unawaited(_resolveEvent());
       unawaited(_loadBroadcasters(event));
-    }else unawaited(_open());
+    }else unawaited(_beginOpen());
   }
 
   Future<void> _loadBroadcasters(SportsEvent event)async{
@@ -194,7 +199,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     }catch(_){}
     if(!mounted||attempt!=_eventAttempt||_error!=null)return;
     if(feed==null){
-      setState((){_opening=false;_choosing=true;});
+      setState((){_opening=false;_choosing=true;_hasDiscovery=true;});
       return;
     }
     _eventFeed=feed;
@@ -222,7 +227,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     }
     _startupTimer?.cancel();
     _startupTimer=Timer(const Duration(seconds:45),_fail);
-    await _open();
+    await _beginOpen();
   }
 
   void _selectEventBroadcast(AceLiveResult result){
@@ -235,7 +240,13 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     });
     _startupTimer?.cancel();
     _startupTimer=Timer(const Duration(seconds:45),_fail);
-    unawaited(_open());
+    unawaited(_beginOpen());
+  }
+
+  Future<void> _beginOpen(){
+    final task=_open();
+    _openTask=task;
+    return task;
   }
 
   Future<void> _open() async {
@@ -245,8 +256,15 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     if(_activeAceHash!=null){
       final client=AceLiveClient();
       try{
-        if(await AceRuntime.ensureReady()!=AceRuntimeStatus.ready){throw StateError('Ace Stream engine unavailable');}
+        _playbackStage='Checking Ace Stream engine';
+        final status=await AceRuntime.ensureReady();
+        if(status!=AceRuntimeStatus.ready){
+          client.close();
+          _fail('Ace Stream engine is not ready (${status.name}).');
+          return;
+        }
         if(!mounted||_error!=null){client.close();return;}
+        _playbackStage='Requesting live session';
         final session=await client.start(_activeAceHash!);
         if(!mounted||_error!=null){
           try{await client.stop(session.command);}finally{client.close();}
@@ -255,9 +273,12 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
         _aceClient=client;
         _aceSession=session;
         url=session.playback.toString();
-      }catch(_){
+      }catch(error){
         client.close();
-        _fail();
+        _fail(error is TimeoutException?'Ace Stream did not return a live session before the timeout.':
+          error is AceEngineRejected?'Ace Stream rejected the live session request.':
+          error is FormatException?'Ace Stream returned an invalid or unsupported live session.':
+          'Ace Stream could not create a live session.');
         return;
       }
     }else if (widget.demo == DesktopLiveDemo.peerHls) {
@@ -272,7 +293,10 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
       }
     }
     if (!mounted || _error != null) return;
-    try { await _player.open(Media(url)); } catch (_) { _fail(); }
+    _playbackStage='Opening media stream';
+    try { await _player.open(Media(url)); }
+    on TimeoutException { _fail('The media player timed out opening the stream.'); }
+    catch (_) { _fail('The media player could not open the stream.'); }
   }
 
   Future<void> _poll() async {
@@ -298,14 +322,39 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     } finally { _polling = false; }
   }
 
-  void _fail() {
-    if (!mounted || _error != null) return;
+  void _fail([String? message]) {
+    if (!mounted || _error != null || _choosing || _recovering) return;
     _startupTimer?.cancel();
+    final detail=message??'Playback startup timed out.';
+    debugPrint('Live playback: $_playbackStage — $detail');
     setState(() {
       _opening = false;
-      _error = widget.event!=null?'Broadcast unavailable. Return to Livestream and retry.':_activeAceHash!=null?'Could not start this broadcast.':widget.authorizedManifest==null?'Could not play this test channel. Return to Livestream and try direct HLS.':'Could not play this source.';
+      _error = detail;
     });
-    unawaited(_stop());
+    _stopTask=_stop();
+    unawaited(_stopTask!);
+  }
+
+  Future<void> _backToSearch()async{
+    if(_recovering||widget.event==null)return;
+    setState(()=>_recovering=true);
+    // Wait for the previous attempt to settle before letting another one start.
+    // The old session is stopped even if it arrives after a startup timeout.
+    try{await _openTask;}catch(_){}
+    try{await _stopTask;}catch(_){}
+    if(!mounted)return;
+    setState((){
+      _eventFeed=null;
+      _activeAceHash=null;
+      _activeAceTitle=null;
+      _started=false;
+      _opening=false;
+      _waitingP2p=false;
+      _hasDiscovery=true;
+      _choosing=true;
+      _recovering=false;
+      _error=null;
+    });
   }
 
   Future<void> _stop() async {
@@ -392,17 +441,21 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
               icon:const Icon(Icons.play_arrow),label:const Text('Play & enable P2P')),
           ])),
         ))),
-        if(_choosing&&widget.event!=null)EventBroadcastPanel(
-          event:widget.event!,prefs:widget.prefs,onSelected:_selectEventBroadcast,
-          broadcasterLabels:_broadcasterLabels),
-        if (_error != null) Center(child: Card(child: Padding(
+        if(_hasDiscovery&&widget.event!=null)Offstage(offstage:!_choosing,child:TickerMode(enabled:_choosing,
+          child:ExcludeFocus(excluding:!_choosing,child:EventBroadcastPanel(event:widget.event!,prefs:widget.prefs,onSelected:_selectEventBroadcast,
+            broadcasterLabels:_broadcasterLabels)))),
+        if (_error != null) Material(color:Colors.black,child:Center(child: Card(child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(_activeAceTitle??widget.event?.title??'Live playback',textAlign:TextAlign.center,style:const TextStyle(fontWeight:FontWeight.w600)),
+            const SizedBox(height:8),
             Text(_error!, textAlign: TextAlign.center),
+            Text('Stage: $_playbackStage',style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
             const SizedBox(height: 12),
-            FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Back to Livestream')),
+            if(widget.event!=null)FilledButton(onPressed:_recovering?null:()=>unawaited(_backToSearch()),child:Text(_recovering?'Closing previous session…':'Back to search')),
+            TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Back to Livestream')),
           ]),
-        ))),
+        )))),
       ])),
       if(widget.event==null)_diagnostics(),
     ]),

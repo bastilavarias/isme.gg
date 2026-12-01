@@ -29,7 +29,7 @@ void main(){
     addTearDown(client.close);
     final results=await client.search('Community live');
     expect(results.map((r)=>r.infohash),[hash,other]);
-    expect(results.first.statusLabel,'Available (reported)');
+    expect(results.first.statusLabel,'Listed by engine · playback unverified');
   });
   test('starts and explicitly stops a local live playback session',()async{
     final paths=<String>[];
@@ -73,6 +73,11 @@ void main(){
     await expectLater(client.start(hash),throwsFormatException);
     expect(stopCount,3);
     await expectLater(client.start('bad'),throwsArgumentError);
+  });
+  test('explicit engine rejection is distinct from a malformed response',()async{
+    final client=AceLiveClient(client:MockClient((_)async=>http.Response('{"response":null,"error":"session unavailable"}',200)));
+    addTearDown(client.close);
+    await expectLater(client.start(hash),throwsA(isA<AceEngineRejected>()));
   });
   test('unavailable engine returns an error instead of invented results',()async{
     final client=AceLiveClient(client:MockClient((_)async=>http.Response('',503)));

@@ -8,7 +8,13 @@ class AceLiveResult {
   const AceLiveResult({required this.name,required this.infohash,required this.status});
   final String name,infohash;
   final int status;
-  String get statusLabel=>status==2?'Available (reported)':'Availability unconfirmed';
+  String get statusLabel=>status==2?'Listed by engine · playback unverified':'Availability unconfirmed';
+}
+
+/// The local API explicitly rejected a request. Do not expose raw engine
+/// response bodies (which can contain session URLs or credentials).
+class AceEngineRejected implements Exception {
+  const AceEngineRejected();
 }
 
 class AceLiveClient {
@@ -43,7 +49,8 @@ class AceLiveClient {
         bytes.addAll(iterator.current);
       }
       final value=jsonDecode(utf8.decode(bytes));
-      if(value is! Map||value['error']!=null)throw const FormatException('Invalid engine response');
+      if(value is! Map)throw const FormatException('Invalid engine response');
+      if(value['error']!=null)throw const AceEngineRejected();
       return value;
     }finally{await iterator.cancel();}
   }
