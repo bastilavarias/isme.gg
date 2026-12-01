@@ -25,7 +25,8 @@ enum DesktopLiveDemo {
 }
 
 class DesktopLivePage extends StatelessWidget {
-  const DesktopLivePage({super.key, required this.onPlay, this.catalog, this.onAuthorizedStream});
+  const DesktopLivePage({super.key, required this.onPlay, this.catalog, this.onAuthorizedStream,this.prefs});
+  final SharedPreferences? prefs;
   final ValueChanged<DesktopLiveDemo> onPlay;
   final SportsCatalog? catalog;
   final void Function(DesktopLiveDemo, Uri)? onAuthorizedStream;
@@ -39,7 +40,7 @@ class DesktopLivePage extends StatelessWidget {
         const Text('Browse sports schedules and official viewing options.',
           style: TextStyle(color: DesktopStyle.muted)),
         const SizedBox(height: 24),
-        SportsBrowse(catalog:catalog,onPlaySource:onAuthorizedStream==null?null:(feed)=>
+        SportsBrowse(catalog:catalog,prefs:prefs,onPlaySource:onAuthorizedStream==null?null:(feed)=>
           onAuthorizedStream!(feed.protocol==LiveProtocol.hls?DesktopLiveDemo.hls:DesktopLiveDemo.dash,feed.uri)),
         const SizedBox(height:24),
         if(onAuthorizedStream!=null) FilledButton.icon(onPressed:() async {

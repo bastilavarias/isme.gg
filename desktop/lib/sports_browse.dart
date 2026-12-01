@@ -1,13 +1,17 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'desktop_style.dart';
 import 'sports_catalog.dart';
 import 'live_sources.dart';
 import 'event_sources.dart';
-import 'live_publisher.dart';
+import 'live_directory_registry.dart';
 
 class SportsBrowse extends StatefulWidget {
-  const SportsBrowse({super.key,this.catalog,this.onPlaySource});
+  const SportsBrowse({super.key,this.catalog,this.onPlaySource,this.prefs,this.registry});
+  final SharedPreferences? prefs;
+  final LiveDirectoryRegistry? registry;
   final SportsCatalog? catalog;
   final ValueChanged<LiveFeed>? onPlaySource;
   @override State<SportsBrowse> createState()=>_SportsBrowseState();
@@ -15,46 +19,100 @@ class SportsBrowse extends StatefulWidget {
 class _SportsBrowseState extends State<SportsBrowse>{
   late final SportsCatalog _catalog=widget.catalog??SportsCatalog();
   final _local=LocalLiveFeedProvider();
-  final _publisher=PublisherDirectory();
-  late final _resolver=LiveSourceResolver([_publisher,_local]);
-  bool _loadingDirectory=false;
+  late final _registry=widget.registry??LiveDirectoryRegistry(prefs:widget.prefs);
+  late final _resolver=LiveSourceResolver([_registry,_local]);
+  bool _loadingDirectory=false,_resolving=false;
+  Timer? _directoryTimer;
   SportLeague _league=SportLeague.nba;
   late Future<List<SportsEvent>> _events;
   DateTime? _lastRefresh;
-  @override void initState(){super.initState();_events=_catalog.load(_league);}
-  @override void dispose(){if(widget.catalog==null)_catalog.close();_publisher.close();_resolver.close();super.dispose();}
-  Future<void> _openSources(SportsEvent event)async{
-    final feed=await showDialog<LiveFeed>(context:context,builder:(_)=>EventSourcesDialog(event:event,local:_local,resolver:_resolver));
+  @override void initState(){
+    super.initState();
+    _events=_catalog.load(_league);
+    if(widget.onPlaySource!=null&&_registry.endpoints.isNotEmpty){
+      unawaited(_refreshDirectories());
+      _scheduleDirectoryRefresh();
+    }
+  }
+  @override void dispose(){
+    _directoryTimer?.cancel();
+    if(widget.catalog==null)_catalog.close();
+    if(widget.registry==null)_registry.close();
+    _resolver.close();
+    super.dispose();
+  }
+  void _scheduleDirectoryRefresh(){
+    _directoryTimer?.cancel();
+    if(_registry.endpoints.isNotEmpty){
+      _directoryTimer=Timer.periodic(const Duration(minutes:1),(_)=>unawaited(_refreshDirectories()));
+    }
+  }
+  Future<void> _refreshDirectories()async{
+    if(!mounted||_loadingDirectory||_registry.endpoints.isEmpty)return;
+    setState(()=>_loadingDirectory=true);
+    try{await _registry.refresh();}
+    finally{if(mounted)setState(()=>_loadingDirectory=false);}
+  }
+  Future<void> _openSources(SportsEvent event,{bool automatic=false})async{
+    if(_resolving)return;
+    if(automatic){
+      setState(()=>_resolving=true);
+      LiveFeed? feed;
+      try{
+        if(_registry.endpoints.isNotEmpty)await _registry.refresh();
+        if(!mounted)return;
+        final candidates=await _resolver.sources(event.id);
+        if(!mounted)return;
+        feed=await _resolver.firstAvailable(candidates);
+      }finally{if(mounted)setState(()=>_resolving=false);}
+      if(!mounted)return;
+      if(feed!=null){widget.onPlaySource?.call(feed);return;}
+    }
+    final feed=await showDialog<LiveFeed>(
+      context:context,builder:(_)=>EventSourcesDialog(event:event,local:_local,resolver:_resolver));
     if(mounted&&feed!=null)widget.onPlaySource?.call(feed);
   }
   Future<void> _configurePublisher()async{
-    var input=_publisher.endpoint?.toString()??'';
-    final endpoint=await showDialog<Uri>(context:context,builder:(dialogContext)=>AlertDialog(
-      title:const Text('Publisher directory'),
-      content:SizedBox(width:520,child:Column(mainAxisSize:MainAxisSize.min,children:[
-        const Text('Enter a trusted publisher’s HTTPS directory URL. This imports feeds explicitly published for third-party native playback.'),
-        TextFormField(initialValue:input,onChanged:(value)=>input=value,decoration:const InputDecoration(labelText:'HTTPS directory URL')),
-      ])),
-      actions:[
-        TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Cancel')),
-        FilledButton(onPressed:(){
-          final endpoint=PublisherDirectory.parseEndpoint(input);
-          if(endpoint==null){
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a valid HTTPS directory URL.')));
-            return;
-          }
-          Navigator.pop(dialogContext,endpoint);
-        },child:const Text('Connect')),
-      ],
-    ));
-    if(!mounted||endpoint==null)return;
-    setState(()=>_loadingDirectory=true);
+    var input=_registry.endpoints.join('\n');
+    String? error;
+    final endpoints=await showDialog<List<Uri>>(
+      context:context,
+      builder:(dialogContext)=>StatefulBuilder(builder:(context,update)=>AlertDialog(
+        title:const Text('Advanced livestream settings'),
+        content:SizedBox(width:520,child:SingleChildScrollView(child:Column(
+          mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('Trusted public publisher directories, one HTTPS URL per line. They load automatically and refresh every minute while Livestream is open.'),
+            const SizedBox(height:12),
+            TextFormField(initialValue:input,onChanged:(value)=>input=value,maxLines:5,
+              decoration:InputDecoration(labelText:'Publisher directory URLs',errorText:error)),
+            const SizedBox(height:8),
+            const Text('Leave empty to disable directories. Private signed URLs are not saved.'),
+          ],
+        ))),
+        actions:[
+          TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Cancel')),
+          FilledButton(onPressed:(){
+            final lines=input.split('\n').map((s)=>s.trim()).where((s)=>s.isNotEmpty).toSet();
+            final valid=LiveDirectoryRegistry.normalize(lines);
+            if(lines.length>8||valid.length!=lines.length){
+              update(()=>error='Enter up to eight distinct public HTTPS URLs without query strings.');
+              return;
+            }
+            Navigator.pop(dialogContext,valid);
+          },child:const Text('Save')),
+        ],
+      )),
+    );
+    if(!mounted||endpoints==null)return;
     try{
-      await _publisher.load(endpoint);
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Loaded ${_publisher.count} active broadcasts.')));
+      await _registry.configure(endpoints);
+      if(!mounted)return;
+      setState((){});
+      _scheduleDirectoryRefresh();
+      await _refreshDirectories();
     }catch(_){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Publisher directory unavailable or invalid. Existing directory retained.')));
-    }finally{if(mounted)setState(()=>_loadingDirectory=false);}
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save livestream settings.')));
+    }
   }
   Future<void> _joinContent()async{
     var input='';
@@ -67,14 +125,15 @@ class _SportsBrowseState extends State<SportsBrowse>{
       ],
     ));
     if(!mounted||id==null||id.isEmpty)return;
-    setState(()=>_loadingDirectory=true);
+    setState(()=>_resolving=true);
     try{
-      final candidates=await _publisher.content(id);
+      await _registry.refresh();
+      final candidates=await _registry.content(id);
       final feed=await _resolver.firstAvailable(candidates);
       if(!mounted)return;
       if(feed!=null){widget.onPlaySource?.call(feed);}
-      else{ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No active playable broadcast for that content ID.')));}
-    }finally{if(mounted)setState(()=>_loadingDirectory=false);}
+      else{ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No unique active playable broadcast for that content ID.')));}
+    }finally{if(mounted)setState(()=>_resolving=false);}
   }
   void _select(SportLeague league){
     if(league==_league)return;
@@ -85,25 +144,28 @@ class _SportsBrowseState extends State<SportsBrowse>{
     if(_lastRefresh!=null&&now.difference(_lastRefresh!)<const Duration(seconds:15))return;
     _lastRefresh=now;
     setState(()=>_events=_catalog.load(_league,refresh:true));
+    unawaited(_refreshDirectories());
   }
   Future<void> _watch(String url)async{
     try{if(await launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication))return;}catch(_){}
     if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open the official viewing page.')));
   }
   @override Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    const Text('Sports events',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600)),
+    Row(children:[
+      const Expanded(child:Text('Sports events',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600))),
+      if(widget.onPlaySource!=null)IconButton(
+        tooltip:'Advanced livestream settings',
+        onPressed:_loadingDirectory||_resolving?null:_configurePublisher,icon:const Icon(Icons.settings_outlined)),
+      if(widget.onPlaySource!=null&&_registry.endpoints.isNotEmpty)IconButton(
+        tooltip:'Open content ID',onPressed:_resolving?null:_joinContent,icon:const Icon(Icons.key)),
+    ]),
     if(widget.onPlaySource!=null)...[
-      const SizedBox(height:12),
-      Wrap(spacing:8,runSpacing:8,children:[
-        OutlinedButton.icon(onPressed:_loadingDirectory?null:_configurePublisher,icon:const Icon(Icons.public),
-          label:Text(_publisher.endpoint==null?'Connect publisher':'Change publisher')),
-        OutlinedButton.icon(onPressed:_loadingDirectory||_publisher.endpoint==null?null:_joinContent,
-          icon:const Icon(Icons.key),label:const Text('Open content ID')),
-        if(_publisher.endpoint!=null)TextButton(onPressed:_loadingDirectory?null:()=>setState(_publisher.clear),
-          child:const Text('Disconnect publisher')),
-      ]),
-      if(_loadingDirectory)const LinearProgressIndicator(),
-      if(_publisher.endpoint!=null)Text('${_publisher.count} active published broadcasts',style:const TextStyle(color:DesktopStyle.muted)),
+      if(_loadingDirectory||_resolving)const LinearProgressIndicator(),
+      if(_registry.endpoints.isEmpty)
+        const Text('Schedules available. No broadcast provider configured.',style:TextStyle(color:DesktopStyle.muted))
+      else Text('${_registry.count} active published broadcasts'
+        '${_registry.failures>0?' · ${_registry.failures} directories unavailable':''}',
+        style:const TextStyle(color:DesktopStyle.muted)),
     ],
     const SizedBox(height:12),
     Wrap(spacing:8,runSpacing:8,children:[
@@ -125,11 +187,15 @@ class _SportsBrowseState extends State<SportsBrowse>{
       return Column(children:[
         for(final event in events)Padding(padding:const EdgeInsets.only(bottom:8),child:Card(child:ListTile(
           leading:const Icon(Icons.event),
-          onTap:widget.onPlaySource==null?null:()=>_openSources(event),
+          onTap:widget.onPlaySource==null||_resolving?null:()=>_openSources(event,automatic:true),
           title:Text(event.title),
           subtitle:Text('${event.start==null?'Time unconfirmed':MaterialLocalizations.of(context).formatFullDate(event.start!)+' · '+TimeOfDay.fromDateTime(event.start!).format(context)}\n${event.statusLabel} · Select event for sources'),
           isThreeLine:true,
-          trailing:IconButton(tooltip:'Official viewing options',icon:const Icon(Icons.open_in_new),onPressed:()=>_watch(event.league.watchUrl)),
+          trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+            if(widget.onPlaySource!=null)IconButton(tooltip:'Choose stream source',icon:const Icon(Icons.list),
+              onPressed:_resolving?null:()=>_openSources(event)),
+            IconButton(tooltip:'Official viewing options',icon:const Icon(Icons.open_in_new),onPressed:()=>_watch(event.league.watchUrl)),
+          ]),
         ))),
       ]);
     }),
