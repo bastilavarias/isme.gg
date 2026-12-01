@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'ace_live.dart';
+import 'ace_runtime.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class AceSearchDialog extends StatefulWidget {
   const AceSearchDialog({super.key});
@@ -10,17 +12,30 @@ class _AceSearchDialogState extends State<AceSearchDialog>{
   final _client=AceLiveClient();
   final _query=TextEditingController();
   List<AceLiveResult> _results=[];
-  bool _busy=false,_searched=false;
+  bool _busy=false,_searched=false,_missingEngine=false;
   String? _error;
 
   Future<void> _search()async{
     if(_busy||_query.text.trim().isEmpty)return;
-    setState((){_busy=true;_error=null;_results=[];_searched=true;});
+    setState((){_busy=true;_error=null;_results=[];_searched=true;_missingEngine=false;});
     try{
+      final status=await AceRuntime.ensureReady();
+      if(!mounted)return;
+      if(status!=AceRuntimeStatus.ready){
+        setState((){
+          _missingEngine=status==AceRuntimeStatus.missing;
+          _error=switch(status){
+            AceRuntimeStatus.missing=>'Ace Stream Engine is not installed. Install the official Windows engine once, then retry.',
+            AceRuntimeStatus.failed=>'The installed engine did not become reachable on port 6878. Check its window or firewall settings and retry.',
+            _=>'The local Ace Stream engine is not reachable.',
+          };
+        });
+        return;
+      }
       final results=await _client.search(_query.text);
       if(mounted)setState(()=>_results=results);
     }catch(_){
-      if(mounted)setState(()=>_error='Search unavailable. Install and start the official Ace Stream Engine on this computer, then retry.');
+      if(mounted)setState(()=>_error='The engine port responded, but the search API failed. Check engine version, network connectivity and search availability.');
     }finally{if(mounted)setState(()=>_busy=false);}
   }
 
@@ -52,6 +67,15 @@ class _AceSearchDialogState extends State<AceSearchDialog>{
         const SizedBox(height:12),
         if(_busy)const LinearProgressIndicator(),
         if(_error!=null)Text(_error!),
+        if(_missingEngine)OutlinedButton.icon(
+          onPressed:()async{
+            try{
+              if(await launchUrl(Uri.parse('https://acestream.org/'),mode:LaunchMode.externalApplication))return;
+            }catch(_){}
+            if(mounted)setState(()=>_error='Open https://acestream.org/ in your browser to install the official engine.');
+          },
+          icon:const Icon(Icons.download),label:const Text('Get official Ace Stream Engine')),
+
         if(_searched&&!_busy&&_error==null&&_results.isEmpty)const Text('No matching broadcasts returned.'),
         Expanded(child:ListView.builder(itemCount:_results.length,itemBuilder:(context,index){
           final result=_results[index];

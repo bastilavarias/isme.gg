@@ -14,6 +14,7 @@ import 'sports_catalog.dart';
 import 'live_sources.dart';
 import 'ace_live.dart';
 import 'ace_search_dialog.dart';
+import 'ace_runtime.dart';
 
 /// Fixed, provider-published test feeds. No sports discovery.
 enum DesktopLiveDemo {
@@ -49,7 +50,7 @@ class DesktopLivePage extends StatelessWidget {
             if(context.mounted&&result!=null)onAcePlay!(result);
           },icon:const Icon(Icons.search),label:const Text('Search live network')),
           const SizedBox(height:8),
-          const Text('Optional Ace Stream network · requires the local engine',style:TextStyle(color:DesktopStyle.muted)),
+          const Text('Ace Stream network · starts the installed engine automatically',style:TextStyle(color:DesktopStyle.muted)),
           const SizedBox(height:24),
         ],
         SportsBrowse(catalog:catalog,prefs:prefs,onPlaySource:onAuthorizedStream==null?null:(feed)=>
@@ -181,6 +182,8 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     if(widget.aceInfohash!=null){
       final client=AceLiveClient();
       try{
+        if(await AceRuntime.ensureReady()!=AceRuntimeStatus.ready){throw StateError('Ace Stream engine unavailable');}
+        if(!mounted||_error!=null){client.close();return;}
         final session=await client.start(widget.aceInfohash!);
         if(!mounted||_error!=null){
           try{await client.stop(session.command);}finally{client.close();}
