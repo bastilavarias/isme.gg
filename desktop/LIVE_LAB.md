@@ -12,6 +12,20 @@ With the repository's pinned Flutter and existing desktop prerequisites, run the
 
 The launcher reuses compatible Go or provisions a checksum-verified portable Go SDK, builds the Pion engine, and passes its path to Flutter. Use the usual `-Test` or `-Build` options; builds bundle the engine beside the application executable. No separate variant, switch or manual Go installation is required. A public release still requires separate approval.
 
+## Sports catalog
+
+The Livestream page loads today's UTC fixtures and the next available event from the official TheSportsDB v1 development API for NBA (4387), Premier League (4328), UFC (4443) and Formula 1 (4370). Event times are converted to local time. Data is cached for five minutes per league in the active page, and explicit refresh is throttled. The free tier may return only a small number of events; app-store distribution requires a paid API subscription under the provider's current terms. No third-party artwork is loaded.
+
+Provider options link to the official NBA League Pass, Premier League broadcaster directory, UFC events, F1 broadcast information, One Sports PH YouTube Streams and Red Bull TV. These are external viewing destinations, not verified event-specific native feeds. Availability, rights, subscription and regional restrictions are enforced by the respective providers. Sports schedules do not guarantee coverage; unknown status is not labeled live.
+
+The authorized-manifest dialog permits direct HTTPS HLS (.m3u8) or DASH (.mpd) playback supplied by the user. It requires an explicit permission acknowledgment, rejects credentials in the URL authority and does not enable P2P for custom manifests. No feed extraction or DRM support is included. The three test engine options remain available below the sports catalog. In-app automatic sports stream resolution is blocked on a provider that permits native playback, with explicit redistribution permission needed separately for P2P.
+
+Reference: https://www.thesportsdb.com/docs/api and https://api.thesportsdb.com/docs_terms_of_use.php.
+
+## Event source aggregation
+
+Click any sports event to open its source picker. The `LiveFeedProvider` interface accepts event-specific source adapters; the current local provider stores explicitly supplied sources in memory while the Livestream page is open, including labels and engine compatibility. Add authorized direct HTTPS HLS or DASH manifests, then choose a source or use Auto select available source. The resolver probes configured manifests in insertion order, rejects redirects and non-manifest responses, and skips unavailable sources. This is pre-playback fallback, not seamless failover after video decoding begins. Signed URLs are not persisted. No site-specific extraction, broadcast rights, automatic sports feeds or peer redistribution for custom manifests are implemented.
+
 ## Two-session test
 
 1. Launch two development instances (or two trusted computers on the same LAN). Open Livestream → Play Peer-assisted HLS in both.

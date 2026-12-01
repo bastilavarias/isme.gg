@@ -9,6 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'desktop_style.dart';
 import 'live_peer_session.dart';
 import 'playback_preferences.dart';
+import 'sports_browse.dart';
+import 'sports_catalog.dart';
+import 'live_sources.dart';
 
 /// Fixed, provider-published test feeds. No sports discovery.
 enum DesktopLiveDemo {
@@ -22,18 +25,32 @@ enum DesktopLiveDemo {
 }
 
 class DesktopLivePage extends StatelessWidget {
-  const DesktopLivePage({super.key, required this.onPlay});
+  const DesktopLivePage({super.key, required this.onPlay, this.catalog, this.onAuthorizedStream});
   final ValueChanged<DesktopLiveDemo> onPlay;
+  final SportsCatalog? catalog;
+  final void Function(DesktopLiveDemo, Uri)? onAuthorizedStream;
 
   @override
-  Widget build(BuildContext context) => ListView(
+  Widget build(BuildContext context) => SingleChildScrollView(
       padding: const EdgeInsets.all(DesktopStyle.gutter),
-      children: [
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [
         const Text('Livestream', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
-        const Text('Desktop experiment using public test broadcasts.',
+        const Text('Browse sports schedules and official viewing options.',
           style: TextStyle(color: DesktopStyle.muted)),
         const SizedBox(height: 24),
+        SportsBrowse(catalog:catalog,onPlaySource:onAuthorizedStream==null?null:(feed)=>
+          onAuthorizedStream!(feed.protocol==LiveProtocol.hls?DesktopLiveDemo.hls:DesktopLiveDemo.dash,feed.uri)),
+        const SizedBox(height:24),
+        if(onAuthorizedStream!=null) FilledButton.icon(onPressed:() async {
+          final result=await showDialog<({DesktopLiveDemo engine,Uri uri})>(context:context,builder:(_)=>const _AuthorizedStreamDialog());
+          if(result!=null&&context.mounted)onAuthorizedStream!(result.engine,result.uri);
+        },icon:const Icon(Icons.link),label:const Text('Open authorized HLS / DASH stream')),
+        const SizedBox(height:24),
+        const Divider(),
+        const SizedBox(height:16),
+        const Text('Playback engine tests',style:TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
+        const SizedBox(height:12),
         const Wrap(spacing: 8, runSpacing: 8, children: [
           DesktopTag('Experimental', highlighted: true),
           DesktopTag('Direct HTTP fallback'),
@@ -57,12 +74,56 @@ class DesktopLivePage extends StatelessWidget {
         const SizedBox(height: 16),
         const Text('Peer mode uses the bundled live engine. No public tracker, relay or automatic discovery. Only pair with a trusted test session; pairing codes can contain local network addresses.',
           style: TextStyle(color: DesktopStyle.muted)),
+      ]),
+  );
+}
+
+Uri? parseAuthorizedLiveManifest(String raw,DesktopLiveDemo engine){
+  if(engine==DesktopLiveDemo.peerHls)return null;
+  final uri=Uri.tryParse(raw.trim());
+  if(uri==null||uri.scheme!='https'||uri.host.isEmpty||uri.userInfo.isNotEmpty||uri.hasFragment)return null;
+  final suffix=engine==DesktopLiveDemo.hls?'.m3u8':'.mpd';
+  return uri.path.toLowerCase().endsWith(suffix)?uri:null;
+}
+
+class _AuthorizedStreamDialog extends StatefulWidget{
+  const _AuthorizedStreamDialog();
+  @override State<_AuthorizedStreamDialog> createState()=>_AuthorizedStreamDialogState();
+}
+class _AuthorizedStreamDialogState extends State<_AuthorizedStreamDialog>{
+  final _input=TextEditingController();
+  DesktopLiveDemo _engine=DesktopLiveDemo.hls;
+  bool _authorized=false;
+  String? _error;
+  @override void dispose(){_input.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>AlertDialog(
+    title:const Text('Open authorized stream'),
+    content:SizedBox(width:480,child:SingleChildScrollView(child:Column(
+      mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Enter a direct HTTPS manifest provided for native playback. Custom streams use direct HTTP only; peer sharing is not enabled.'),
+        DropdownButton<DesktopLiveDemo>(value:_engine,items:[
+          for(final engine in [DesktopLiveDemo.hls,DesktopLiveDemo.dash])
+            DropdownMenuItem(value:engine,child:Text(engine.label)),
+        ],onChanged:(value){if(value!=null)setState(()=>_engine=value);}),
+        TextField(controller:_input,decoration:InputDecoration(labelText:'HTTPS manifest URL',errorText:_error)),
+        CheckboxListTile(value:_authorized,onChanged:(value)=>setState(()=>_authorized=value??false),
+          title:const Text('I have permission to play this feed.'),controlAffinity:ListTileControlAffinity.leading),
       ],
+    ))),
+    actions:[
+      TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),
+      FilledButton(onPressed:!_authorized?null:(){
+        final uri=parseAuthorizedLiveManifest(_input.text,_engine);
+        if(uri==null){setState(()=>_error='Enter a valid HTTPS manifest for this engine.');return;}
+        Navigator.pop(context,(engine:_engine,uri:uri));
+      },child:const Text('Play')),
+    ],
   );
 }
 
 class DesktopLivePlayer extends StatefulWidget {
-  const DesktopLivePlayer({super.key, required this.demo, required this.prefs});
+  const DesktopLivePlayer({super.key, required this.demo, required this.prefs,this.authorizedManifest}) : assert(authorizedManifest==null||demo!=DesktopLiveDemo.peerHls);
+  final Uri? authorizedManifest;
   final DesktopLiveDemo demo;
   final SharedPreferences prefs;
 
@@ -100,7 +161,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   }
 
   Future<void> _open() async {
-    var url = widget.demo.url;
+    var url = widget.authorizedManifest?.toString() ?? widget.demo.url;
     if (widget.demo == DesktopLiveDemo.peerHls) {
       try {
         final session = await LivePeerSession.start();
@@ -144,7 +205,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     _startupTimer?.cancel();
     setState(() {
       _opening = false;
-      _error = 'Could not play this test channel. Return to Livestream and try direct HLS.';
+      _error = widget.authorizedManifest==null?'Could not play this test channel. Return to Livestream and try direct HLS.':'Could not play this source. Return to Livestream and select another source.';
     });
     unawaited(_stop());
   }
@@ -199,7 +260,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('Test channel — ${widget.demo.label}'), actions: [
+    appBar: AppBar(title: Text('${widget.authorizedManifest==null?'Test channel':'Authorized stream'} — ${widget.demo.label}'), actions: [
       if (_session != null) TextButton.icon(
         onPressed: _error != null ? null : () => showDialog<void>(context: context,
           builder: (_) => _PairDialog(session: _session!)),

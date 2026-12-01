@@ -405,12 +405,12 @@ class _DesktopHomeState extends State<DesktopHome>{
         loadEpisodes:movie.episodic&&catalog is CinemetaDesktopCatalog?()=>catalog.episodes(movie):null)));
     if(mounted)setState(readWatched);
   }
-  Future<void> playLive(DesktopLiveDemo demo) async {
+  Future<void> playLive(DesktopLiveDemo demo,{Uri? manifest}) async {
     if(installingUpdate)return;
     DesktopPoster.dismissPreview();
     searchFocus.unfocus();
     await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder:(_)=>DesktopLivePlayer(demo:demo,prefs:widget.prefs)));
+      builder:(_)=>DesktopLivePlayer(demo:demo,prefs:widget.prefs,authorizedManifest:manifest)));
   }
   void details(Movie m){
     DesktopPoster.dismissPreview();searchFocus.unfocus();
@@ -791,7 +791,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         relatedHeading:matches.isNotEmpty?'More like this':m.episodic?'Explore more series':'Explore more movies',
         relatedPoster:poster);
     }
-    if(page==DesktopPage.livestream)return DesktopLivePage(onPlay:playLive);
+    if(page==DesktopPage.livestream)return DesktopLivePage(onPlay:playLive,onAuthorizedStream:(engine,uri)=>playLive(engine,manifest:uri));
     return page==DesktopPage.home?cinematicHome():gridPage();
   }
   @override Widget build(BuildContext context)=>MediaQuery(

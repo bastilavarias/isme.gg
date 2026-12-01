@@ -1,17 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:ismegg_desktop/live_page.dart';
+import 'package:ismegg_desktop/sports_catalog.dart';
 
 void main() {
-  testWidgets('lab exposes direct and opt-in peer modes', (tester) async {
+  testWidgets('sports browsing preserves direct and peer test modes', (tester) async {
     final selected = <DesktopLiveDemo>[];
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: DesktopLivePage(onPlay: selected.add))));
+    final catalog = SportsCatalog(client:MockClient((_)async=>http.Response('{"events":null}',200)));
+    addTearDown(catalog.close);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: DesktopLivePage(onPlay: selected.add,catalog:catalog))));
+    await tester.pumpAndSettle();
+    expect(find.text('Basketball · NBA'),findsOneWidget);
+    expect(find.text('MMA · UFC'),findsOneWidget);
+    await tester.tap(find.text('MMA · UFC'));
+    await tester.pumpAndSettle();
+    expect(find.text('UFC events'),findsOneWidget);
     expect(find.text('Direct HTTP fallback'), findsOneWidget);
     expect(find.text('Manual WebRTC pairing'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('live-hls')));
-    await tester.tap(find.byKey(const ValueKey('live-dash')));
-    await tester.tap(find.byKey(const ValueKey('live-peerHls')));
-    expect(selected, [DesktopLiveDemo.hls, DesktopLiveDemo.dash, DesktopLiveDemo.peerHls]);
+    for(final demo in DesktopLiveDemo.values){
+      final button=find.byKey(ValueKey('live-${demo.name}'));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+    }
+    expect(selected, DesktopLiveDemo.values);
   });
 
   test('test sources are provider HTTPS manifests', () {
@@ -21,5 +35,27 @@ void main() {
       expect(uri.host, 'demo.unified-streaming.com');
       expect(uri.path, endsWith(demo == DesktopLiveDemo.dash ? '.mpd' : '.m3u8'));
     }
+  });
+
+  test('custom manifests are direct HTTPS only and not eligible for P2P',(){
+    expect(parseAuthorizedLiveManifest('https://example.com/game.m3u8',DesktopLiveDemo.hls),isNotNull);
+    expect(parseAuthorizedLiveManifest('https://example.com/game.mpd',DesktopLiveDemo.dash),isNotNull);
+    expect(parseAuthorizedLiveManifest('https://example.com/game.m3u8',DesktopLiveDemo.peerHls),isNull);
+    expect(parseAuthorizedLiveManifest('http://example.com/game.m3u8',DesktopLiveDemo.hls),isNull);
+    expect(parseAuthorizedLiveManifest('https://example.com/game.mpd',DesktopLiveDemo.hls),isNull);
+    expect(parseAuthorizedLiveManifest('https://user:pass@example.com/game.m3u8',DesktopLiveDemo.hls),isNull);
+  });
+
+  test('schedule parser rejects unrelated leagues and distinguishes reported live from unknown',(){
+    final rows={'events':[
+      {'idEvent':'12','idLeague':'4387','strEvent':'Example A vs B','strStatus':'LIVE','strTimestamp':'2026-12-01T00:00:00'},
+      {'idEvent':'13','idLeague':'4328','strEvent':'Unrelated'},
+      {'idEvent':'14','idLeague':'4387','strEvent':'No status'},
+    ]};
+    final events=SportsCatalog.parseEvents(rows,SportLeague.nba);
+    expect(events.length,2);
+    expect(events.first.statusLabel,'Live (reported)');
+    expect(events.last.statusLabel,'Status unconfirmed');
+    expect(events.first.start!.toUtc(),DateTime.utc(2026,12,1));
   });
 }
