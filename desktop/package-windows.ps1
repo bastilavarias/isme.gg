@@ -7,7 +7,7 @@ if (!$Version) { $Version = $packageVersion }
 if ($Version -ne $packageVersion) { throw 'Installer version must match the desktop pubspec.' }
 if ($Version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'Invalid desktop version.' }
 $bundle=Join-Path $PSScriptRoot 'build\windows\x64\runner\Release'
-foreach ($file in @('ismegg_desktop.exe','engine\classes\gg\isme\desktop\DesktopServer.class',
+foreach ($file in @('ismegg_desktop.exe','isme-live-engine.exe','engine\classes\gg\isme\desktop\DesktopServer.class',
     'engine\native\lib\x86_64\libtorrent4j.dll','engine\runtime\bin\java.exe')) {
     if (!(Test-Path -LiteralPath (Join-Path $bundle $file) -PathType Leaf)) { throw "Incomplete bundle: $file" }
 }

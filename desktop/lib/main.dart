@@ -12,6 +12,7 @@ import 'cinema_scene.dart';
 import 'title_page.dart';
 import 'native_engine.dart';
 import 'stream_player.dart';
+import 'live_page.dart';
 import 'desktop_style.dart';
 import 'desktop_poster.dart';
 import 'search_filters.dart';
@@ -264,6 +265,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     DesktopPage.movies:Icons.movie_outlined,DesktopPage.series:Icons.tv_outlined,
     DesktopPage.anime:Icons.animation,DesktopPage.korean:Icons.favorite_border,
     DesktopPage.pinoy:Icons.public,DesktopPage.saved:Icons.bookmark_outline,
+    DesktopPage.livestream:Icons.live_tv,
   };
 
   @override void initState(){
@@ -327,6 +329,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     final request=++generation;
     final current=page;
     if(current==DesktopPage.home){await loadHome();return;}
+    if(current==DesktopPage.livestream){setState((){loading=false;error=null;});return;}
     if(current==DesktopPage.saved){
       setState((){loading=false;error=null;items=saved.values.toList();});return;
     }
@@ -401,6 +404,13 @@ class _DesktopHomeState extends State<DesktopHome>{
       DesktopStreamPlayer(movie:movie,prefs:widget.prefs,library:library,episode:episode,
         loadEpisodes:movie.episodic&&catalog is CinemetaDesktopCatalog?()=>catalog.episodes(movie):null)));
     if(mounted)setState(readWatched);
+  }
+  Future<void> playLive(DesktopLiveDemo demo) async {
+    if(installingUpdate)return;
+    DesktopPoster.dismissPreview();
+    searchFocus.unfocus();
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder:(_)=>DesktopLivePlayer(demo:demo,prefs:widget.prefs)));
   }
   void details(Movie m){
     DesktopPoster.dismissPreview();searchFocus.unfocus();
@@ -621,7 +631,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         if(!compact)const Padding(padding:EdgeInsets.fromLTRB(28,8,12,8),
           child:Text('DISCOVER',style:TextStyle(fontSize:11,letterSpacing:1.5,fontWeight:FontWeight.w600,color:DesktopStyle.muted))),
         for(final destination in [DesktopPage.home,DesktopPage.search,DesktopPage.movies,
-          DesktopPage.series,DesktopPage.anime,DesktopPage.korean,DesktopPage.pinoy])
+          DesktopPage.series,DesktopPage.anime,DesktopPage.korean,DesktopPage.pinoy,DesktopPage.livestream])
           railButton(destination.label,navIcons[destination]!,!settings&&page==destination,
             ()=>navigate(destination,focusSearch:destination==DesktopPage.search),compact),
         const SizedBox(height:20),
@@ -781,6 +791,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         relatedHeading:matches.isNotEmpty?'More like this':m.episodic?'Explore more series':'Explore more movies',
         relatedPoster:poster);
     }
+    if(page==DesktopPage.livestream)return DesktopLivePage(onPlay:playLive);
     return page==DesktopPage.home?cinematicHome():gridPage();
   }
   @override Widget build(BuildContext context)=>MediaQuery(

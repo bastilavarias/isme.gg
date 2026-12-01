@@ -1,6 +1,6 @@
 # isme.gg Desktop — cinematic milestone
 
-Development branch: desktop/foundation. Separate Flutter package; released Android TV and mobile clients remain untouched. This is a source implementation, not a verified release.
+Windows desktop source is integrated in main as a separate Flutter package; released Android TV and mobile clients remain untouched. Livestream is part of the regular desktop navigation; see [Live transport and testing](LIVE_LAB.md). This change is not a new verified release.
 
 ## Design
 
@@ -16,11 +16,11 @@ The sidecar is stopped when the player closes; the parent removes only its own s
 
 From the repository root, with pinned Flutter/Dart, Visual Studio C++ toolchain, JDK 21 and Maven:
 
-- `.\setupdesktop.ps1` automatically prepares or validates the native torrent engine, then launches the complete desktop app. No manual engine ZIP, Java installation, Maven installation, or engine environment variable is required. The first run needs network access for any missing portable build tools and Maven dependencies; existing Flutter and Visual Studio prerequisites still apply.
+- `.\setupdesktop.ps1` automatically prepares or validates the native torrent engine, builds the live engine using existing or checksum-verified portable Go, then launches the complete desktop app. No manual engine ZIP, Java, Maven or Go installation, or engine environment variable is required. The first run needs network access for any missing portable build tools and Maven dependencies; existing Flutter and Visual Studio prerequisites still apply.
 - `.\setupdesktop.ps1 -Engine` forces a native-engine rebuild, then launches. Normally the launcher rebuilds only if engine source or preparation scripts changed, required files are missing, or the runtime handshake fails.
 - `.\setupdesktop.ps1 -EngineOnly` prepares or validates the engine without launching Flutter (optional diagnostic/CI mode).
 - `.\setupdesktop.ps1 -Test` runs Flutter analysis and widget tests; no public distribution.
-- `.\setupdesktop.ps1 -Build` compiles/tests native and Flutter code, then copies native dependencies and a jlink runtime into the release bundle.
+- `.\setupdesktop.ps1 -Build` compiles/tests native and Flutter code, then copies native dependencies, the live engine and a jlink runtime into the release bundle.
 
 Release directory: desktop/build/windows/x64/runner/Release/. Keep the entire folder together. The optional Inno Setup recipe in packaging/windows.iss is for a later explicitly authorized installer build; it has not been compiled or signed. The user should not need Flutter, Maven or Visual Studio to run a validated packaged bundle.
 
