@@ -21,15 +21,18 @@ class EventBroadcastPanel extends StatefulWidget{
 }
 class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
   final _client=AceLiveClient();
+  late final _query=TextEditingController(text:EventBroadcastMatcher.query(widget.event)??'');
+  bool _manual=false;
   List<AceLiveResult> _results=[],_related=[];
   bool _loading=true,_selecting=false,_showChannels=false;
   String? _error;
   @override void initState(){super.initState();unawaited(_discover());}
-  Future<void> _discover()async{
+  Future<void> _discover({bool manual=false})async{
     if(!mounted)return;
-    setState((){_loading=true;_error=null;_results=[];_related=[];_showChannels=false;});
+    final query=manual?_query.text.trim():EventBroadcastMatcher.query(widget.event);
+    if(manual&&(query==null||query.isEmpty||query.length>120||_loading||_selecting))return;
+    setState((){_loading=true;_error=null;_results=[];_related=[];_showChannels=false;_manual=manual;});
     try{
-      final query=EventBroadcastMatcher.query(widget.event);
       if(query==null)return;
       final status=await (widget.ready??AceRuntime.ensureReady)();
       if(!mounted)return;
@@ -37,7 +40,22 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
         setState(()=>_error='The live network is temporarily unavailable.');
         return;
       }
-      final result=await EventBroadcastDiscovery(widget.search??_client.search).discover(
+      final search=widget.search??_client.search;
+      if(manual){
+        // Use the existing general search API exactly as requested, without
+        // interpreting the query or claiming the results cover this event.
+        final results=await search(query);
+        final distinct=<String,AceLiveResult>{};
+        for(final row in results){
+          if(AceLiveClient.validHash(row.infohash))distinct.putIfAbsent(row.infohash.toLowerCase(),()=>row);
+        }
+        if(mounted)setState((){
+          _related=distinct.values.toList(growable:false);
+          _showChannels=_related.isNotEmpty;
+        });
+        return;
+      }
+      final result=await EventBroadcastDiscovery(search).discover(
         widget.event,cancelled:()=>!mounted);
       if(mounted)setState((){
         _results=result.matches;
@@ -61,11 +79,21 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
         icon:const Icon(Icons.play_arrow),label:const Text('Play & enable P2P')),
     onTap:_selecting||!liveP2pAcknowledged(widget.prefs)?null:()=>_play(result),
   ));
-  @override void dispose(){_client.close();super.dispose();}
+  @override void dispose(){_query.dispose();_client.close();super.dispose();}
   @override Widget build(BuildContext context)=>Material(color:Colors.black,child:SafeArea(child:Center(child:SingleChildScrollView(
       padding:const EdgeInsets.all(28),
       child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Search broadcasts',style:TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
+          const SizedBox(height:12),
+          Row(children:[
+            Expanded(child:TextField(controller:_query,enabled:!_loading&&!_selecting,maxLength:120,
+              onSubmitted:(_)=>unawaited(_discover(manual:true)),
+              decoration:const InputDecoration(labelText:'Broadcast name',counterText:'',prefixIcon:Icon(Icons.search)))),
+            const SizedBox(width:10),
+            FilledButton(onPressed:_loading||_selecting?null:()=>unawaited(_discover(manual:true)),child:const Text('Search')),
+          ]),
+          const SizedBox(height:20),
 
           if(!_loading&&(_results.isNotEmpty||(_showChannels&&_related.isNotEmpty))&&!liveP2pAcknowledged(widget.prefs))const LiveP2pNotice(),
           if(_loading)...[
@@ -75,11 +103,11 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
           ]else if(_results.isEmpty&&!_showChannels)...[
             const Icon(Icons.live_tv_outlined,size:48,color:DesktopStyle.muted),
             const SizedBox(height:12),
-            Text(_error??'No matching broadcast available right now.',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
+            Text(_error??(_manual?'No broadcasts returned for this search.':'No matching broadcast available right now.'),style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
             const SizedBox(height:10),
-            const Text('No game-specific broadcast was found. General channels may be showing other programs.',style:TextStyle(color:DesktopStyle.muted)),
+            if(!_manual)const Text('No game-specific broadcast was found. General channels may be showing other programs.',style:TextStyle(color:DesktopStyle.muted)),
             const SizedBox(height:20),
-            OutlinedButton.icon(onPressed:_discover,icon:const Icon(Icons.refresh),label:const Text('Retry')),
+            OutlinedButton.icon(onPressed:()=>unawaited(_discover(manual:_manual)),icon:const Icon(Icons.refresh),label:const Text('Retry')),
           ]else if(_results.isNotEmpty)...[
             const Text('Matching network broadcasts',style:TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
             const SizedBox(height:8),
@@ -93,14 +121,14 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
           ],
           if(!_loading&&_showChannels&&_related.isNotEmpty)...[
             const SizedBox(height:24),
-            Text('Other live channels',
+            Text(_manual?'Search results':'Other live channels',
               style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
             const SizedBox(height:8),
-            const Text('These are general channels, not identified broadcasts of this fixture.',style:TextStyle(color:DesktopStyle.muted)),
+            Text(_manual?'Search results do not confirm event coverage.':'These are general channels, not identified broadcasts of this fixture.',style:const TextStyle(color:DesktopStyle.muted)),
             const SizedBox(height:12),
             for(final result in _related)_broadcast(result,related:true),
             const SizedBox(height:12),
-            OutlinedButton.icon(onPressed:_discover,icon:const Icon(Icons.refresh),label:const Text('Retry')),
+            OutlinedButton.icon(onPressed:()=>unawaited(_discover(manual:_manual)),icon:const Icon(Icons.refresh),label:const Text('Retry')),
           ],
         ],
       )),

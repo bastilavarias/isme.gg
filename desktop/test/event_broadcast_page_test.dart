@@ -53,11 +53,12 @@ void main(){
       await tester.pumpAndSettle();
       expect(queries,[fixture.title,league.label,league.sport]);
       expect(find.text(channel.name),findsNothing);
-      await tester.tap(find.text('Browse other channels'));
+      await tester.ensureVisible(find.text('Browse other channels'));
+    await tester.tap(find.text('Browse other channels'));
       await tester.pumpAndSettle();
       expect(find.text(channel.name),findsOneWidget);
       expect(find.textContaining('Coverage unconfirmed'),findsOneWidget);
-      expect(find.byType(TextField),findsNothing);
+      expect(find.byType(TextField),findsOneWidget);
     });
   }
   testWidgets('Watch discovers automatically with no input and returns selected broadcast after consent',(tester)async{
@@ -75,7 +76,7 @@ void main(){
     await tester.tap(find.text('Watch'));
     await tester.pumpAndSettle();
     expect(calls,1);
-    expect(find.byType(TextField),findsNothing);
+    expect(find.byType(TextField),findsOneWidget);
     expect(find.text(match.name),findsOneWidget);
     expect(find.text(other.name),findsNothing);
     expect(find.text(replay.name),findsNothing);
@@ -107,18 +108,40 @@ void main(){
     expect(find.text('Choose a channel'),findsNothing);
     expect(find.text('No matching broadcast available right now.'),findsOneWidget);
     expect(find.text(channel.name),findsNothing);
+    await tester.ensureVisible(find.text('Browse other channels'));
     await tester.tap(find.text('Browse other channels'));
     await tester.pumpAndSettle();
     expect(find.text(channel.name),findsOneWidget);
     expect(find.textContaining('Coverage unconfirmed'),findsOneWidget);
-    expect(find.byType(TextField),findsNothing);
+    expect(find.byType(TextField),findsOneWidget);
   });
-  testWidgets('empty search gives unavailable state without manual configuration',(tester)async{
+  testWidgets('manual query is sent unchanged and results are displayed without a fixture match',(tester)async{
+    const channel=AceLiveResult(name:'Community Arts Channel',infohash:'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',status:2);
+    final queries=<String>[];
+    await tester.pumpWidget(MaterialApp(home:EventBroadcastPanel(event:event,onSelected:(_){},
+      ready:()async=>AceRuntimeStatus.ready,search:(query)async{
+        queries.add(query);
+        return query=='Community Arts'?[channel,channel]:[];
+      })));
+    await tester.pumpAndSettle();
+    final field=find.byType(TextField);
+    expect(tester.widget<TextField>(field).controller!.text,event.title);
+    queries.clear();
+    await tester.enterText(field,'Community Arts');
+    await tester.tap(find.widgetWithText(FilledButton,'Search'));
+    await tester.pumpAndSettle();
+    expect(queries,['Community Arts']);
+    expect(find.text('Search results'),findsOneWidget);
+    expect(find.text(channel.name),findsOneWidget);
+    expect(find.textContaining('Coverage unconfirmed'),findsOneWidget);
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('empty search gives unavailable state with optional keyword search',(tester)async{
     await tester.pumpWidget(MaterialApp(home:EventBroadcastPanel(event:event,onSelected:(_){},
       ready:()async=>AceRuntimeStatus.ready,search:(_)async=>[])));
     await tester.pumpAndSettle();
     expect(find.text('No matching broadcast available right now.'),findsOneWidget);
     expect(find.text('Retry'),findsOneWidget);
-    expect(find.byType(TextField),findsNothing);
+    expect(find.byType(TextField),findsOneWidget);
   });
 }
