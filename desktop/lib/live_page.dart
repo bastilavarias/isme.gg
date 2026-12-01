@@ -17,6 +17,7 @@ import 'event_broadcast_page.dart';
 import 'ace_runtime.dart';
 import 'live_p2p_notice.dart';
 import 'live_playback_failure.dart';
+import 'ace_stream_readiness.dart';
 
 /// Fixed, provider-published test feeds. No sports discovery.
 enum DesktopLiveDemo {
@@ -155,6 +156,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   bool _choosing=false,_waitingP2p=false,_hasDiscovery=false,_recovering=false;
   Future<void>? _openTask,_stopTask;
   String _playbackStage='Opening live player';
+  String? _readinessDetail;
   int _eventAttempt=0;
   List<String> _broadcasterLabels=const [];
 
@@ -248,6 +250,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   }
 
   Future<void> _beginOpen(){
+    _readinessDetail=null;
     final task=_open();
     _openTask=task;
     return task;
@@ -269,6 +272,8 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
         }
         if(!mounted||_error!=null){client.close();return;}
         _playbackStage='Requesting live session';
+        _startupTimer?.cancel();
+        _startupTimer=Timer(const Duration(seconds:40),_fail);
         final session=await client.start(_activeAceHash!);
         if(!mounted||_error!=null){
           try{await client.stop(session.command);}finally{client.close();}
@@ -283,6 +288,32 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
           error is AceEngineRejected?'Ace Stream rejected the live session request.':
           error is FormatException?'Ace Stream returned an invalid or unsupported live session.':
           'Ace Stream could not create a live session.');
+        return;
+      }
+      try{
+        final session=_aceSession!;
+        _startupTimer?.cancel();
+        _startupTimer=Timer(const Duration(seconds:25),_fail);
+        setState(()=>_playbackStage='Checking local HLS playlist');
+        final check=await AceStreamReadiness().waitForPlaylist(session.playback,
+          cancelled:()=>!mounted||_error!=null,
+          onAttempt:(result){
+            if(!mounted||_error!=null)return;
+            final detail='Playlist check ${result.attempt}/4: ${result.message}';
+            debugPrint('Live playback: $detail');
+            setState(()=>_readinessDetail=detail);
+          });
+        if(!mounted||_error!=null)return;
+        if(!check.ready){
+          _fail(check.message);
+          return;
+        }
+        // Give the decoder its own startup window, not the remainder of the
+        // engine/session/playlist budget. Keep the original session URL.
+        _startupTimer?.cancel();
+        _startupTimer=Timer(const Duration(seconds:45),_fail);
+      }catch(_){
+        _fail('Could not verify the local HLS playlist.');
         return;
       }
     }else if (widget.demo == DesktopLiveDemo.peerHls) {
@@ -352,6 +383,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     if(!mounted)return;
     setState((){
       _eventFeed=null;
+      _readinessDetail=null;
       _activeAceHash=null;
       _activeAceTitle=null;
       _started=false;
@@ -440,7 +472,13 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
         Video(controller: _controller,
           wakelock: DesktopPlaybackPreferences.awake(widget.prefs),
           subtitleViewConfiguration: DesktopPlaybackPreferences.subtitles(widget.prefs)),
-        if (_opening && !_started) const Center(child: CircularProgressIndicator()),
+        if (_opening && !_started) Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
+          const CircularProgressIndicator(),
+          const SizedBox(height:16),
+          Text(_playbackStage,textAlign:TextAlign.center),
+          if(_readinessDetail!=null)Padding(padding:const EdgeInsets.all(12),
+            child:Text(_readinessDetail!,textAlign:TextAlign.center,style:const TextStyle(color:DesktopStyle.muted,fontSize:12))),
+        ])),
         if(_waitingP2p)Material(color:Colors.black,child:Center(child:ConstrainedBox(
           constraints:const BoxConstraints(maxWidth:460),
           child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
@@ -460,6 +498,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
             const SizedBox(height:8),
             Text(_error!, textAlign: TextAlign.center),
             Text('Stage: $_playbackStage',style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
+            if(_readinessDetail!=null)Text(_readinessDetail!,textAlign:TextAlign.center,style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
             const SizedBox(height: 12),
             if(widget.event!=null)FilledButton(onPressed:_recovering?null:()=>unawaited(_backToSearch()),child:Text(_recovering?'Closing previous session…':'Back to search')),
             TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Back to Livestream')),

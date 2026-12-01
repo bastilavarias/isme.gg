@@ -36,6 +36,10 @@ References: https://docs.acestream.net/developers/search/ and https://docs.acest
 
 Mock tests cover grouped/flat search, deduplication, local session creation and stop, invalid or remote URLs, unsupported streams and unavailable engine. Real engine search and Windows playback require local integration testing.
 
+## Local Ace media readiness
+
+Both native Ace playback entry points use the same session startup path. After validating the existing unencrypted local session, the player checks that its HLS endpoint returns a playlist with media or variant references. Temporary HTTP responses, empty playlists, connection failures and timeouts are retried at most four times within a separate startup budget. Access-denied responses, redirects and malformed manifests fail immediately. The check requests only the validated loopback URL; it does not follow redirects, fetch media segments, create additional sessions or bypass access controls. Engine readiness, session creation, playlist readiness and native playback have separate diagnostic stages. The user sees the attempt count and safe HTTP status; no private session URL is included. Valid playlists are not proof of playable segments, and playback progress remains the final startup check. The existing manual search and recovery UI are unchanged.
+
 ## Broadcaster metadata and channel catalog (v3)
 
 TheSportsDB's documented lookuptv.php?id=EVENT_ID supplies optional broadcaster names and territory labels for an exact TheSportsDB event. Existing experimental ESPN NBA scoreboard records may also supply broadcaster names. Those labels appear in the discovery overlay only when available; neither label is a media URL or a verified entitlement. The lookup runs separately from playback. Missing metadata does not stop Watch. The free lookup returned no TV records for the sampled NBA event on 2026-12-01.
