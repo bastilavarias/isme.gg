@@ -11,6 +11,7 @@ import 'cinema_scene.dart';
 import 'title_page.dart';
 import 'native_engine.dart';
 import 'stream_player.dart';
+import 'live_page.dart';
 import 'desktop_style.dart';
 import 'desktop_poster.dart';
 import 'search_filters.dart';
@@ -395,6 +396,14 @@ class _DesktopHomeState extends State<DesktopHome>{
         loadEpisodes:movie.episodic&&catalog is CinemetaDesktopCatalog?()=>catalog.episodes(movie):null)));
     if(mounted)setState(readWatched);
   }
+  Future<void> openLiveLab() async {
+    if(installingUpdate)return;
+    DesktopPoster.dismissPreview();
+    searchFocus.unfocus();
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder:(labContext)=>
+      DesktopLivePage(onPlay:(demo)=>Navigator.of(labContext).push(MaterialPageRoute<void>(
+        builder:(_)=>DesktopLivePlayer(demo:demo,prefs:widget.prefs)))));
+  }
   void details(Movie m){
     DesktopPoster.dismissPreview();searchFocus.unfocus();
     if(selected==null&&scroll.hasClients)previousScroll=scroll.offset;
@@ -617,6 +626,7 @@ class _DesktopHomeState extends State<DesktopHome>{
           DesktopPage.series,DesktopPage.anime,DesktopPage.korean,DesktopPage.pinoy])
           railButton(destination.label,navIcons[destination]!,!settings&&page==destination,
             ()=>navigate(destination,focusSearch:destination==DesktopPage.search),compact),
+        if(!DesktopUpdates.publicBuild)railButton('Live lab',Icons.live_tv,false,openLiveLab,compact),
         const SizedBox(height:20),
         if(!compact)const Padding(padding:EdgeInsets.fromLTRB(28,8,12,8),
           child:Text('LIBRARY',style:TextStyle(fontSize:11,letterSpacing:1.5,fontWeight:FontWeight.w600,color:DesktopStyle.muted))),

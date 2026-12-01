@@ -4,10 +4,12 @@ param(
     [switch]$Engine,
     [switch]$EngineOnly,
     [switch]$PreparedEngine,
-    [switch]$PublicBuild
+    [switch]$PublicBuild,
+    [switch]$LiveLab
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+if ($LiveLab -and ($PublicBuild -or $EngineOnly)) { throw '-LiveLab is a development-only option.' }
 if ($PublicBuild -and (!$Build -or $EngineOnly)) { throw '-PublicBuild requires -Build.' }
 $versionLine = Get-Content (Join-Path $root 'desktop\pubspec.yaml') | Where-Object { $_ -match '^version:' }
 if ($versionLine -notmatch '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+\s*$') { throw 'Invalid desktop package version.' }
@@ -53,6 +55,18 @@ try {
     & (Join-Path $root 'desktop\prepare-engine.ps1') -BundleRuntime -Force:$Engine -ValidateOnly:$PreparedEngine
     $engineTarget = Join-Path $root 'desktop\native-engine\target'
     $env:ISME_DESKTOP_ENGINE = $engineTarget
+    if ($LiveLab) {
+        $go = (Get-Command go -ErrorAction Stop).Source
+        Push-Location (Join-Path $root 'desktop\live-engine')
+        try {
+            & $go test ./...
+            if ($LASTEXITCODE -ne 0) { throw 'Live engine tests failed.' }
+            New-Item -ItemType Directory -Force bin | Out-Null
+            & $go build -trimpath -o bin/isme-live-engine.exe .
+            if ($LASTEXITCODE -ne 0) { throw 'Live engine build failed.' }
+            $env:ISME_LIVE_ENGINE = (Resolve-Path bin/isme-live-engine.exe).Path
+        } finally { Pop-Location }
+    }
     Push-Location (Join-Path $root 'desktop')
     try {
         if (-not (Test-Path 'windows/CMakeLists.txt')) {
@@ -77,6 +91,8 @@ try {
             Copy-Item 'native-engine\target\native' $engineDir -Recurse -Force
             if (!(Test-Path 'native-engine\target\runtime\bin\java.exe')) { throw 'Prepared engine runtime missing.' }
             Copy-Item 'native-engine\target\runtime' $engineDir -Recurse -Force
+            if ($LiveLab) { Copy-Item $env:ISME_LIVE_ENGINE (Join-Path $release 'isme-live-engine.exe') -Force }
+            if ($PublicBuild -and (Test-Path (Join-Path $release 'isme-live-engine.exe'))) { throw 'Experimental live engine exists in the bundle. Clean the previous desktop build before a public build.' }
         } elseif (-not $Test) {
             Invoke-Flutter run -d windows --no-pub
         }
