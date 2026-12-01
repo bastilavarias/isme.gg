@@ -46,7 +46,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
           Navigator.pop(dialogContext,endpoint);
         },child:const Text('Connect')),
       ],
-    )));
+    ));
     if(!mounted||endpoint==null)return;
     setState(()=>_loadingDirectory=true);
     try{
