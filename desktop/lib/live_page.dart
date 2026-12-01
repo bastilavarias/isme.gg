@@ -149,7 +149,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   String? _error, _transportNotice;
   String? _activeAceHash,_activeAceTitle;
   LiveFeed? _eventFeed;
-  bool _noEventFeed=false,_waitingP2p=false;
+  bool _choosing=false,_waitingP2p=false;
   int _eventAttempt=0;
 
   @override
@@ -173,7 +173,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
 
   Future<void> _resolveEvent()async{
     final attempt=++_eventAttempt;
-    setState((){_opening=true;_noEventFeed=false;_waitingP2p=false;});
+    setState((){_opening=true;_choosing=false;_waitingP2p=false;});
     LiveFeed? feed;
     try{
       final resolve=widget.resolveEventFeed;
@@ -181,7 +181,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     }catch(_){}
     if(!mounted||attempt!=_eventAttempt||_error!=null)return;
     if(feed==null){
-      setState((){_opening=false;_noEventFeed=true;});
+      setState((){_opening=false;_choosing=true;});
       return;
     }
     _eventFeed=feed;
@@ -212,8 +212,22 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     await _open();
   }
 
+  void _selectEventBroadcast(AceLiveResult result){
+    if(!mounted||!_choosing||_error!=null||!AceLiveClient.validHash(result.infohash))return;
+    setState((){
+      _activeAceHash=result.infohash;
+      _activeAceTitle=result.name;
+      _choosing=false;
+      _opening=true;
+    });
+    _startupTimer?.cancel();
+    _startupTimer=Timer(const Duration(seconds:45),_fail);
+    unawaited(_open());
+  }
+
   Future<void> _open() async {
-    if(widget.event!=null&&(_eventFeed==null||(_eventFeed!.protocol==LiveProtocol.ace&&_activeAceHash==null))){_fail();return;}
+    if(widget.event!=null&&_activeAceHash==null&&
+        (_eventFeed==null||_eventFeed!.protocol==LiveProtocol.ace)){_fail();return;}
     var url = _eventFeed?.uri.toString() ?? widget.authorizedManifest?.toString() ?? widget.demo.url;
     if(_activeAceHash!=null){
       final client=AceLiveClient();
@@ -364,8 +378,8 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
               icon:const Icon(Icons.play_arrow),label:const Text('Play & enable P2P')),
           ])),
         ))),
-        if(_noEventFeed&&widget.event!=null)EventBroadcastUnavailable(
-          onRetry:()=>unawaited(_resolveEvent())),
+        if(_choosing&&widget.event!=null)EventBroadcastPanel(
+          event:widget.event!,prefs:widget.prefs,onSelected:_selectEventBroadcast),
         if (_error != null) Center(child: Card(child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
