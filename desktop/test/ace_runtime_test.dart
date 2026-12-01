@@ -21,6 +21,18 @@ void main(){
     expect(AceRuntime.engineCandidates(r'..\engine',null),isEmpty);
     expect(AceRuntime.engineCandidates(r'C:\foo\..\bar',null),isEmpty);
   });
+  test('portable root is private to the local user and launch arguments isolate state',(){
+    final root=AceRuntime.portableRoot(r'C:\Users\Example\AppData\Local');
+    expect(root,r'C:\Users\Example\AppData\Local\ismegg\dependencies\ace\portable-3.2.8');
+    expect(AceRuntime.portableRoot(r'\\remote\share'),isNull);
+    expect(AceRuntime.portableRoot(r'C:\foo\..\bar'),isNull);
+    expect(AceRuntime.portableArgs(root!),[
+      '--client-console','--http-port','6878',
+      '--state-dir',r'C:\Users\Example\AppData\Local\ismegg\dependencies\ace\portable-3.2.8\state',
+      '--cache-dir',r'C:\Users\Example\AppData\Local\ismegg\dependencies\ace\portable-3.2.8\cache',
+      '--cache-max-bytes','1073741824',
+    ]);
+  });
   test('requires a recognizable engine version response',(){
     expect(AceRuntime.validVersion({'result':{'code':3017000,'version':'3.1.70','platform':'win32'},'error':null}),isTrue);
     expect(AceRuntime.validVersion({'result':{'version':'test'}}),isFalse);

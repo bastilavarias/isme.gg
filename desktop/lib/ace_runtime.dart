@@ -5,11 +5,40 @@ import 'package:http/http.dart' as http;
 
 enum AceRuntimeStatus { ready, missing, failed, unsupported }
 
-/// Launch the vendor-installed Windows engine on demand. Never download
-/// or execute unverified executables from a remote directory or playlist.
+/// Launch the private, locally prepared Windows engine on demand, or reuse
+/// an existing official installation. Never execute paths from a playlist.
 class AceRuntime {
   AceRuntime._();
   static Future<AceRuntimeStatus>? _starting;
+  static const portableArchiveHash='8171aff1be7bb0b8b3eab7627ee41b45928893a581315fe3c08254fe5e8a57f0';
+
+  static String? portableRoot(String? localAppData){
+    if(localAppData==null||!RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(localAppData))return null;
+    final root=localAppData.replaceAll('/',r'\').replaceFirst(RegExp(r'\\+$'),'');
+    if(root.split(r'\').any((part)=>part=='.'||part=='..'))return null;
+    return '$root\\ismegg\\dependencies\\ace\\portable-3.2.8';
+  }
+
+  static List<String> portableArgs(String root)=>[
+    '--client-console','--http-port','6878',
+    '--state-dir','$root\\state','--cache-dir','$root\\cache',
+    '--cache-max-bytes','1073741824',
+  ];
+
+  static Future<bool> _prepared(String root)async{
+    try{
+      final marker=File('$root\\.archive-hash');
+      if(!await marker.exists()||(await marker.readAsString()).trim()!=portableArchiveHash)return false;
+      for(final name in ['ace_console.exe','python38.dll','vcruntime140.dll','engine_version.json','acestream.conf']){
+        if(!await File('$root\\engine\\$name').exists())return false;
+      }
+      for(final name in ['lib','python-libs','data','webui']){
+        if(!await Directory('$root\\engine\\$name').exists())return false;
+      }
+      final version=jsonDecode(await File('$root\\engine\\engine_version.json').readAsString());
+      return version is Map&&version['version_name']=='3.2.8';
+    }catch(_){return false;}
+  }
 
   static Future<bool> reachable()async{
     try{
@@ -82,24 +111,43 @@ class AceRuntime {
   static Future<AceRuntimeStatus> _start()async{
     if(await reachable())return await healthy()?AceRuntimeStatus.ready:AceRuntimeStatus.failed;
     if(!Platform.isWindows)return AceRuntimeStatus.unsupported;
+    final root=portableRoot(Platform.environment['LOCALAPPDATA']);
+    if(root!=null&&await _prepared(root)){
+      try{
+        await Directory('$root\\state').create(recursive:true);
+        await Directory('$root\\cache').create(recursive:true);
+        final path='$root\\engine\\ace_console.exe';
+        if(await _launch(path,portableArgs(root)))return AceRuntimeStatus.ready;
+      }catch(_){}
+      // Do not start a second engine if the private process failed or bound
+      // the port without becoming healthy. Report the failure to the user.
+      return AceRuntimeStatus.failed;
+    }
     final registered=await _registeredPath();
     final appData=Platform.environment['APPDATA'];
     final candidates=[...engineCandidates(registered,appData,console:true),...engineCandidates(registered,appData)];
     for(final path in candidates){
       if(!await File(path).exists())continue;
-      try{
-        // Retain the vendor's normal startup, UI and settings.
-        final args=path.toLowerCase().endsWith('ace_console.exe')?['--client-console']:<String>[];
-        await Process.start(path,args,workingDirectory:File(path).parent.path,
-          mode:ProcessStartMode.detached);
-        for(var i=0;i<20;i++){
-          if(await healthy())return AceRuntimeStatus.ready;
-          await Future<void>.delayed(const Duration(milliseconds:500));
-        }
-      }catch(_){}
-      // Avoid starting multiple copies of the same installed engine.
-      return AceRuntimeStatus.failed;
+      final args=path.toLowerCase().endsWith('ace_console.exe')?['--client-console']:<String>[];
+      return await _launch(path,args)?AceRuntimeStatus.ready:AceRuntimeStatus.failed;
     }
     return AceRuntimeStatus.missing;
+  }
+
+  static Future<bool> _launch(String path,List<String> args)async{
+    Process? process;
+    try{
+      if(await reachable())return await healthy();
+      process=await Process.start(path,args,workingDirectory:File(path).parent.path,
+        mode:ProcessStartMode.detached);
+      final deadline=DateTime.now().add(const Duration(seconds:35));
+      while(DateTime.now().isBefore(deadline)){
+        if(await healthy())return true;
+        await Future<void>.delayed(const Duration(milliseconds:500));
+      }
+    }catch(_){}
+    // Only stop the process we launched ourselves, never an existing engine.
+    try{process?.kill();}catch(_){}
+    return false;
   }
 }

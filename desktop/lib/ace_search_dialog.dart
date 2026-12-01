@@ -25,8 +25,8 @@ class _AceSearchDialogState extends State<AceSearchDialog>{
         setState((){
           _missingEngine=status==AceRuntimeStatus.missing;
           _error=switch(status){
-            AceRuntimeStatus.missing=>'Ace Stream Engine is not installed. Install the official Windows engine once, then retry.',
-            AceRuntimeStatus.failed=>'The installed engine did not become reachable on port 6878. Check its window or firewall settings and retry.',
+            AceRuntimeStatus.missing=>'The local Ace Stream runtime is missing. Run setupdesktop.ps1 to prepare the portable engine, then retry.',
+            AceRuntimeStatus.failed=>'The Ace Stream runtime did not become healthy on port 6878. Check the local runtime, dependencies and port conflicts, then retry.',
             _=>'The local Ace Stream engine is not reachable.',
           };
         });

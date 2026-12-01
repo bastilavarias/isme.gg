@@ -54,7 +54,7 @@ try {
     $engineTarget = Join-Path $root 'desktop\native-engine\target'
     $env:ISME_DESKTOP_ENGINE = $engineTarget
     # Provision Ace only for interactive development launches, never on CI or
-    # packaging jobs. Movie playback remains usable if the optional install fails.
+    # packaging jobs. Movie playback remains usable if portable preparation fails.
     if (!$Test -and !$Build) {
         try { & (Join-Path $root 'desktop\prepare-ace.ps1') }
         catch { Write-Warning "Live network dependency unavailable: $($_.Exception.Message)" }

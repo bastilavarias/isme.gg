@@ -50,7 +50,7 @@ class DesktopLivePage extends StatelessWidget {
             if(context.mounted&&result!=null)onAcePlay!(result);
           },icon:const Icon(Icons.search),label:const Text('Search live network')),
           const SizedBox(height:8),
-          const Text('Ace Stream network · starts the installed engine automatically',style:TextStyle(color:DesktopStyle.muted)),
+          const Text('Ace Stream network · starts the local engine automatically',style:TextStyle(color:DesktopStyle.muted)),
           const SizedBox(height:24),
         ],
         SportsBrowse(catalog:catalog,prefs:prefs,onPlaySource:onAuthorizedStream==null?null:(feed)=>
