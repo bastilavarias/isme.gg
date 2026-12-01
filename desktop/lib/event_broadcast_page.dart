@@ -16,16 +16,52 @@ class EventBroadcastMatcher {
     final title=event.title.trim();
     return title.isNotEmpty&&title.length<=120?title:null;
   }
+  static bool isReplay(AceLiveResult result)=>RegExp(r'\b(replay|highlights|recap|recorded)\b').hasMatch(normalize(result.name));
+
+  static Set<String> _aliases(String participant,SportLeague league){
+    final name=normalize(participant);
+    if(name.length<3)return {};
+    final words=name.split(' ');
+    final aliases=<String>{name};
+    if(league==SportLeague.nba){
+      aliases.add(name.endsWith('trail blazers')?'trail blazers':words.last);
+    }else if(league==SportLeague.football){
+      final withoutClubWords=words.where((w)=>!const ['fc','afc','cf','sc','football','club'].contains(w)).join(' ');
+      aliases.add(withoutClubWords);
+    }else if(league==SportLeague.ufc){
+      aliases.add(words.last);
+    }
+    return aliases.where((a)=>a==name||a.length>=4).toSet();
+  }
+
+  static bool _contains(String title,String phrase)=>' $title '.contains(' $phrase ');
+
+  static bool _matchesNamedEvent(SportsEvent event,String title){
+    final eventName=normalize(event.title);
+    final generic={normalize(event.league.label),normalize(event.league.sport),'live','race','event'};
+    if(eventName.length<5||generic.contains(eventName))return false;
+    return _contains(title,eventName);
+  }
+
+  static List<String> fallbackQueries(SportsEvent event){
+    final seen=<String>{normalize(event.title)};
+    return [for(final term in [event.league.label,event.league.sport])
+      if(term.trim().isNotEmpty&&seen.add(normalize(term)))term];
+  }
+
   static bool matches(SportsEvent event,AceLiveResult result){
     final title=normalize(result.name);
     final teams=event.homeTeam!=null&&event.awayTeam!=null
       ?[event.homeTeam!,event.awayTeam!]
       :event.title.split(RegExp(r'\s+(?:vs\.?|at)\s+',caseSensitive:false));
-    if(teams.length!=2)return false;
-    final a=normalize(teams[0]),b=normalize(teams[1]);
-    if(a.length<3||b.length<3||a==b)return false;
-    if(RegExp(r'\b(replay|highlights|recap|recorded)\b').hasMatch(title))return false;
-    return ' $title '.contains(' $a ')&&' $title '.contains(' $b ');
+    if(isReplay(result))return false;
+    // Race weekends and named fight cards may have no pair of participants.
+    if(teams.length!=2||event.league==SportLeague.f1)return _matchesNamedEvent(event,title);
+    final a=_aliases(teams[0],event.league),b=_aliases(teams[1],event.league);
+    // A shared nickname or surname alone must not match both participants.
+    final common=a.intersection(b);
+    a.removeAll(common);b.removeAll(common);
+    return a.any((name)=>_contains(title,name))&&b.any((name)=>_contains(title,name));
   }
 }
 
@@ -38,13 +74,13 @@ class EventBroadcastPage extends StatefulWidget{
 }
 class _EventBroadcastPageState extends State<EventBroadcastPage>{
   final _client=AceLiveClient();
-  List<AceLiveResult> _results=[];
+  List<AceLiveResult> _results=[],_related=[];
   bool _loading=true,_selecting=false;
   String? _error;
   @override void initState(){super.initState();unawaited(_discover());}
   Future<void> _discover()async{
     if(!mounted)return;
-    setState((){_loading=true;_error=null;_results=[];});
+    setState((){_loading=true;_error=null;_results=[];_related=[];});
     try{
       final query=EventBroadcastMatcher.query(widget.event);
       if(query==null)return;
@@ -54,11 +90,37 @@ class _EventBroadcastPageState extends State<EventBroadcastPage>{
         setState(()=>_error='The live network is temporarily unavailable.');
         return;
       }
-      final rows=await (widget.search??_client.search)(query);
+      final search=widget.search??_client.search;
+      final rows=<String,AceLiveResult>{};
+      var completed=0;
+      Future<void> collect(String term)async{
+        try{
+          for(final row in await search(term)){
+            rows.update(row.infohash,(old)=>row.status==2?row:old,ifAbsent:()=>row);
+          }
+          completed++;
+        }catch(_){}
+      }
+      await collect(query);
       if(!mounted)return;
-      final matches=rows.where((row)=>EventBroadcastMatcher.matches(widget.event,row)).toList();
-      matches.sort((a,b)=>(b.status==2?1:0).compareTo(a.status==2?1:0));
-      setState(()=>_results=matches);
+      // Shared across sports: exact fixture, then competition, then sport
+      // only if no usable results exist. General channels remain unconfirmed.
+      if(!rows.values.any((r)=>EventBroadcastMatcher.matches(widget.event,r))){
+        final fallback=EventBroadcastMatcher.fallbackQueries(widget.event);
+        for(final term in fallback){
+          await collect(term);
+          if(!mounted)return;
+          if(rows.values.any((r)=>!EventBroadcastMatcher.isReplay(r)))break;
+        }
+      }
+      if(!mounted)return;
+      if(completed==0)throw StateError('Search unavailable');
+      final matches=rows.values.where((row)=>EventBroadcastMatcher.matches(widget.event,row)).toList();
+      final related=rows.values.where((row)=>!EventBroadcastMatcher.matches(widget.event,row)&&
+        !EventBroadcastMatcher.isReplay(row)).toList();
+      int compare(AceLiveResult a,AceLiveResult b)=>(b.status==2?1:0).compareTo(a.status==2?1:0);
+      matches.sort(compare);related.sort(compare);
+      setState((){_results=matches;_related=matches.isEmpty?related.take(30).toList():[];});
     }catch(_){
       if(mounted)setState(()=>_error='Could not check the live network. Please retry.');
     }finally{if(mounted)setState(()=>_loading=false);}
@@ -101,7 +163,7 @@ class _EventBroadcastPageState extends State<EventBroadcastPage>{
             const LinearProgressIndicator(),
             const SizedBox(height:16),
             const Text('Finding broadcasts…',style:TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
-          ]else if(_results.isEmpty)...[
+          ]else if(_results.isEmpty&&_related.isEmpty)...[
             const Icon(Icons.live_tv_outlined,size:48,color:DesktopStyle.muted),
             const SizedBox(height:12),
             Text(_error??'No matching broadcast available right now.',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
@@ -109,7 +171,7 @@ class _EventBroadcastPageState extends State<EventBroadcastPage>{
             const Text('A live score does not guarantee a playable livestream.',style:TextStyle(color:DesktopStyle.muted)),
             const SizedBox(height:20),
             OutlinedButton.icon(onPressed:_discover,icon:const Icon(Icons.refresh),label:const Text('Retry')),
-          ]else...[
+          ]else if(_results.isNotEmpty)...[
             const Text('Matching network broadcasts',style:TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
             const SizedBox(height:8),
             const Text('Matches are based on broadcast names. Coverage is not independently confirmed.',style:TextStyle(color:DesktopStyle.muted)),
@@ -119,6 +181,21 @@ class _EventBroadcastPageState extends State<EventBroadcastPage>{
               subtitle:Text(result.statusLabel),
               trailing:const Icon(Icons.play_arrow),onTap:_selecting?null:()=>_play(result),
             )),
+          ],
+          if(!_loading&&_related.isNotEmpty)...[
+            const SizedBox(height:24),
+            Text(_results.isEmpty?'No exact fixture match':'Other network results',
+              style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
+            const SizedBox(height:8),
+            const Text('Related network search results. These channels are not confirmed to carry this event. Select only a broadcast you are permitted to receive and share.',style:TextStyle(color:DesktopStyle.muted)),
+            const SizedBox(height:12),
+            for(final result in _related)Card(child:ListTile(
+              leading:const Icon(Icons.live_tv),title:Text(result.name),
+              subtitle:Text('Coverage unconfirmed · ${result.statusLabel}'),
+              trailing:const Icon(Icons.play_arrow),onTap:_selecting?null:()=>_play(result),
+            )),
+            const SizedBox(height:12),
+            OutlinedButton.icon(onPressed:_discover,icon:const Icon(Icons.refresh),label:const Text('Retry')),
           ],
           const SizedBox(height:24),
           OutlinedButton.icon(onPressed:_official,icon:const Icon(Icons.open_in_new),label:Text(widget.event.league.watchLabel)),

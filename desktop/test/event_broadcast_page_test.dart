@@ -17,7 +17,44 @@ void main(){
     expect(EventBroadcastMatcher.matches(event,match),isTrue);
     expect(EventBroadcastMatcher.matches(event,other),isFalse);
     expect(EventBroadcastMatcher.matches(event,replay),isFalse);
+    const short=AceLiveResult(name:'Blue vs Gold',infohash:'dddddddddddddddddddddddddddddddddddddddd',status:2);
+    expect(EventBroadcastMatcher.matches(event,short),isTrue);
   });
+  test('fixture formats across all supported sports',(){
+    AceLiveResult result(String name)=>AceLiveResult(name:name,infohash:match.infohash,status:2);
+    const football=SportsEvent(id:'2',title:'Community City FC vs Riverside AFC',
+      league:SportLeague.football,start:null,status:'LIVE');
+    const fight=SportsEvent(id:'3',title:'Alex Morgan vs Taylor Rivera',
+      league:SportLeague.ufc,start:null,status:'LIVE');
+    const race=SportsEvent(id:'4',title:'Community Grand Prix',
+      league:SportLeague.f1,start:null,status:'LIVE');
+    expect(EventBroadcastMatcher.matches(football,result('Community City vs Riverside')),isTrue);
+    expect(EventBroadcastMatcher.matches(football,result('Community City vs Other')),isFalse);
+    expect(EventBroadcastMatcher.matches(fight,result('Morgan vs Rivera')),isTrue);
+    expect(EventBroadcastMatcher.matches(fight,result('Morgan vs Other')),isFalse);
+    expect(EventBroadcastMatcher.matches(race,result('Community Grand Prix live')),isTrue);
+    expect(EventBroadcastMatcher.matches(race,result('Community Grand Prix replay')),isFalse);
+    expect(EventBroadcastMatcher.matches(race,result('Formula 1 channel')),isFalse);
+    expect(EventBroadcastMatcher.fallbackQueries(football),['Premier League','Football']);
+    expect(EventBroadcastMatcher.fallbackQueries(fight),['UFC','MMA']);
+    expect(EventBroadcastMatcher.fallbackQueries(race),['Formula 1','Motorsport']);
+  });
+  for(final league in SportLeague.values){
+    testWidgets('${league.label} falls back to sport discovery',(tester)async{
+      final fixture=SportsEvent(id:'8',title:'Community event',league:league,start:null,status:'LIVE');
+      final channel=AceLiveResult(name:'${league.sport} community channel',infohash:match.infohash,status:2);
+      final queries=<String>[];
+      await tester.pumpWidget(MaterialApp(home:EventBroadcastPage(event:fixture,
+        ready:()async=>AceRuntimeStatus.ready,search:(term)async{
+          queries.add(term);return term==league.sport?[channel]:[];
+        })));
+      await tester.pumpAndSettle();
+      expect(queries,[fixture.title,league.label,league.sport]);
+      expect(find.text(channel.name),findsOneWidget);
+      expect(find.textContaining('Coverage unconfirmed'),findsOneWidget);
+      expect(find.byType(TextField),findsNothing);
+    });
+  }
   testWidgets('Watch discovers automatically with no input and returns selected broadcast after consent',(tester)async{
     AceLiveResult? selected;
     var calls=0;
@@ -42,9 +79,24 @@ void main(){
     await tester.pumpAndSettle();
     expect(selected,same(match));
   });
+  testWidgets('league fallback preserves general channel results without claiming coverage',(tester)async{
+    const channel=AceLiveResult(name:'NBA community channel',infohash:'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',status:2);
+    final queries=<String>[];
+    await tester.pumpWidget(MaterialApp(home:EventBroadcastPage(event:event,
+      ready:()async=>AceRuntimeStatus.ready,search:(query)async{
+        queries.add(query);
+        return query==event.title?[]:[channel];
+      })));
+    await tester.pumpAndSettle();
+    expect(queries,[event.title,'NBA']);
+    expect(find.text('No exact fixture match'),findsOneWidget);
+    expect(find.text(channel.name),findsOneWidget);
+    expect(find.textContaining('Coverage unconfirmed'),findsOneWidget);
+    expect(find.byType(TextField),findsNothing);
+  });
   testWidgets('empty search gives unavailable state without manual configuration',(tester)async{
     await tester.pumpWidget(MaterialApp(home:EventBroadcastPage(event:event,
-      ready:()async=>AceRuntimeStatus.ready,search:(_)async=>[other])));
+      ready:()async=>AceRuntimeStatus.ready,search:(_)async=>[])));
     await tester.pumpAndSettle();
     expect(find.text('No matching broadcast available right now.'),findsOneWidget);
     expect(find.text('Retry'),findsOneWidget);
