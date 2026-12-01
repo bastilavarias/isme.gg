@@ -68,6 +68,8 @@ void main(){
     expect(posters.map((p)=>p.title),['NBA','UFC','Football','Billiards','Formula 1']);
     expect(find.text('No live events reported'),findsOneWidget);
     expect(find.byType(SportsEventCard),findsNWidgets(8));
+    expect(find.descendant(of:find.byType(SportsEventCard),matching:find.byType(SportsArtwork)),findsNothing);
+    expect(find.text('Photo credits'),findsNothing);
     expect(find.byType(ChoiceChip),findsNothing);
     expect(find.byTooltip('Add favorite'),findsNothing);
     expect(find.text('Favorites'),findsNothing);
@@ -76,7 +78,7 @@ void main(){
     await tester.tap(nba);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('sports-event-search')),findsOneWidget);
-    expect(find.byType(DropdownButton<String>),findsNWidgets(4));
+    expect(find.byType(DropdownButtonFormField<String>),findsNWidgets(4));
     expect(find.byType(SportsEventCard),findsNWidgets(12));
     final search=find.byKey(const ValueKey('sports-event-search'));
     await tester.ensureVisible(search);

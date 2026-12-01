@@ -76,6 +76,8 @@ Future<void> showSportsPhotoCredits(BuildContext context)=>showDialog<void>(
     content:SizedBox(width:560,child:SingleChildScrollView(child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
         const Text('Historical sports photographs are illustrative, not current-event imagery. Images are cropped by the interface. No endorsement is implied.'),
+        const SizedBox(height:12),
+        const Text('Schedule data: TheSportsDB, WPA calendar and experimental ESPN scoreboards. Broadcast availability varies.'),
         for(final entry in sportPhotos.entries)Padding(padding:const EdgeInsets.only(top:14),child:Column(
           crossAxisAlignment:CrossAxisAlignment.start,children:[
             Text(entry.key,style:const TextStyle(fontWeight:FontWeight.w600)),

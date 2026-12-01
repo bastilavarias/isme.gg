@@ -155,14 +155,24 @@ class _SportsBrowseState extends State<SportsBrowse>{
     _searchLoaded=_discover&&_hasFilters;
     _events=_loadEvents();
   }
-  void _goHome()=>setState((){
-    _discover=false;_channels=false;_sport='';_competition='';_date='any';
-    _query.clear();_filter=SportsHubFilter.all;_reload();
-  });
-  void _goDiscover({String sport='',String competition='',SportsHubFilter filter=SportsHubFilter.all,bool channels=false})=>setState((){
-    _discover=true;_channels=channels;_sport=sport;_competition=competition;_date='any';
-    _query.clear();_filter=filter;_reload();
-  });
+  void _scrollTop(){
+    final position=Scrollable.maybeOf(context)?.position;
+    if(position!=null&&position.hasContentDimensions)position.jumpTo(position.minScrollExtent);
+  }
+  void _goHome(){
+    _scrollTop();
+    setState((){
+      _discover=false;_channels=false;_sport='';_competition='';_date='any';
+      _query.clear();_filter=SportsHubFilter.all;_reload();
+    });
+  }
+  void _goDiscover({String sport='',String competition='',SportsHubFilter filter=SportsHubFilter.all,bool channels=false}){
+    _scrollTop();
+    setState((){
+      _discover=true;_channels=channels;_sport=sport;_competition=competition;_date='any';
+      _query.clear();_filter=filter;_reload();
+    });
+  }
   void _refresh()async{
     final now=DateTime.now();
     if(!mounted||_scheduleRefreshing||_resolving||(_discover&&(_channels||!_hasFilters))||
@@ -195,7 +205,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
         const gap=14.0;
         final width=(box.maxWidth-gap*(columns-1))/columns;
         return Wrap(spacing:gap,runSpacing:gap,children:[
-          for(final event in visible)SizedBox(width:width,height:276,child:SportsEventCard(
+          for(final event in visible)SizedBox(width:width,height:228,child:SportsEventCard(
             key:ValueKey('sports-event-${event.id}'),event:event,onOpen:_resolving?null:()=>_openEvent(event))),
         ]);
       }),
@@ -211,23 +221,30 @@ class _SportsBrowseState extends State<SportsBrowse>{
     ]),
   );
 
+  Widget _navButton(String title,IconData icon,bool selected,VoidCallback action)=>TextButton.icon(
+    onPressed:action,icon:Icon(icon,size:19),label:Text(title),
+    style:TextButton.styleFrom(
+      minimumSize:const Size(0,44),padding:const EdgeInsets.symmetric(horizontal:16,vertical:10),
+      backgroundColor:selected?DesktopStyle.accent.withValues(alpha:.12):Colors.transparent,
+      foregroundColor:selected?DesktopStyle.accent:DesktopStyle.muted,
+      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(DesktopStyle.radius)),
+      textStyle:const TextStyle(fontSize:14,fontWeight:FontWeight.w600)));
+
   Widget _navigation()=>Row(children:[
-    TextButton(onPressed:_goHome,child:Text('Home',style:TextStyle(fontSize:16,
-      fontWeight:FontWeight.w600,color:!_discover?DesktopStyle.accent:DesktopStyle.muted))),
-    const SizedBox(width:12),
-    TextButton.icon(onPressed:()=>_goDiscover(),icon:const Icon(Icons.search,size:19),
-      label:const Text('Search & Discover'),style:TextButton.styleFrom(
-        foregroundColor:_discover?DesktopStyle.accent:DesktopStyle.muted)),
-    const Spacer(),
-    IconButton(onPressed:_refresh,tooltip:'Refresh schedule',icon:const Icon(Icons.refresh)),
+    Expanded(child:Wrap(spacing:8,runSpacing:8,children:[
+      _navButton('Home',Icons.home_outlined,!_discover,_goHome),
+      _navButton('Search & Discover',Icons.search,_discover,()=>_goDiscover()),
+    ])),
+    IconButton(onPressed:_scheduleRefreshing||(_discover&&(_channels||!_hasFilters))?null:_refresh,
+      tooltip:'Refresh schedule',icon:const Icon(Icons.refresh)),
   ]);
 
   Widget _posters(List<({String title,String sport,VoidCallback action})> entries,{required bool portrait})=>
     LayoutBuilder(builder:(context,box){
       final columns=portrait?(box.maxWidth>=850?5:box.maxWidth>=520?3:2):
         (box.maxWidth>=1000?4:box.maxWidth>=650?3:2);
-      const gap=14.0;
-      final width=(box.maxWidth-gap*(columns-1))/columns;
+      const gap=DesktopStyle.posterGap;
+      final width=((box.maxWidth-gap*(columns-1))/columns).clamp(0.0,portrait?220.0:340.0).toDouble();
       return Wrap(spacing:gap,runSpacing:gap,children:[
         for(final entry in entries)SizedBox(width:width,child:SportPoster(
           title:entry.title,sport:entry.sport,onTap:entry.action,portrait:portrait)),
@@ -267,12 +284,14 @@ class _SportsBrowseState extends State<SportsBrowse>{
   }
 
   Widget _dropdown(String title,String value,List<DropdownMenuItem<String>> items,ValueChanged<String> changed)=>
-    SizedBox(width:210,child:InputDecorator(
-      decoration:InputDecoration(labelText:title,contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:6)),
-      child:DropdownButtonHideUnderline(child:DropdownButton<String>(
-        isExpanded:true,value:value,items:items,onChanged:(value){if(value!=null)changed(value);},
-      )),
-    ));
+    Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(title,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:14)),
+      const SizedBox(height:5),
+      DropdownButtonFormField<String>(
+        key:ValueKey('$title:$value'),initialValue:value,isExpanded:true,items:items,
+        style:const TextStyle(fontSize:14,color:DesktopStyle.ink),
+        onChanged:(value){if(value!=null)changed(value);}),
+    ]);
 
   DropdownMenuItem<String> _option(String value,String title)=>DropdownMenuItem(value:value,
     child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis));
@@ -281,11 +300,11 @@ class _SportsBrowseState extends State<SportsBrowse>{
     final sports=_catalog.competitions.map((l)=>l.sport).toSet().toList()..sort();
     final leagues=_catalog.competitions.where((l)=>_sport.isEmpty||l.sport==_sport).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Row(children:[
-        TextButton(onPressed:()=>_goDiscover(),child:Text('Events',
-          style:TextStyle(color:!_channels?DesktopStyle.accent:DesktopStyle.muted))),
-        if(widget.onAcePlay!=null)TextButton(onPressed:()=>_goDiscover(channels:true),
-          child:Text('Live channels',style:TextStyle(color:_channels?DesktopStyle.accent:DesktopStyle.muted))),
+      const Text('Search & Discover',style:TextStyle(fontSize:30,fontWeight:FontWeight.w700)),
+      const SizedBox(height:16),
+      Wrap(spacing:8,runSpacing:8,children:[
+        _navButton('Events',Icons.event_outlined,!_channels,()=>_goDiscover()),
+        if(widget.onAcePlay!=null)_navButton('Live channels',Icons.live_tv,_channels,()=>_goDiscover(channels:true)),
       ]),
       if(!_channels)...[
         const SizedBox(height:8),
@@ -300,7 +319,11 @@ class _SportsBrowseState extends State<SportsBrowse>{
             if(!_hasFilters||!_searchLoaded){_reload();_searchLoaded=_hasFilters;}
           })),
         const SizedBox(height:16),
-        Wrap(spacing:12,runSpacing:12,children:[
+        LayoutBuilder(builder:(context,box){
+          final columns=box.maxWidth>=900?4:box.maxWidth>=440?2:1;
+          const gap=12.0;
+          final width=(box.maxWidth-gap*(columns-1))/columns;
+          final fields=[
           _dropdown('Sport',_sport,[_option('','All sports'),for(final sport in sports)_option(sport,sport)],
             (value)=>setState((){_sport=value;_competition='';_searchLoaded=_hasFilters;_reload();})),
           _dropdown('Competition',_competition,[_option('','All competitions'),for(final league in leagues)_option(league.id,league.label)],
@@ -309,8 +332,14 @@ class _SportsBrowseState extends State<SportsBrowse>{
             (value)=>setState((){_date=value;_searchLoaded=_hasFilters;_reload();})),
           _dropdown('Status',_filter.name,[for(final f in SportsHubFilter.values)_option(f.name,f.label)],
             (value)=>setState((){_filter=SportsHubFilter.values.byName(value);_searchLoaded=_hasFilters;_reload();})),
-        ]),
-        const SizedBox(height:24),
+          ];
+          return Wrap(spacing:gap,runSpacing:16,children:[
+            for(final field in fields)SizedBox(width:width,child:field),
+          ]);
+        }),
+        Align(alignment:Alignment.centerRight,child:TextButton(
+          onPressed:_hasFilters?()=>_goDiscover():null,child:const Text('Reset filters'))),
+        const SizedBox(height:12),
       ],
     ]);
   }
@@ -365,8 +394,5 @@ class _SportsBrowseState extends State<SportsBrowse>{
       ]);
     }),
     const SizedBox(height:16),
-    TextButton(onPressed:()=>showSportsPhotoCredits(context),child:const Text('Photo credits')),
-    Text('Schedules from TheSportsDB · WPA calendar${_catalog.experimentalNbaScoreboard?' · ESPN scoreboards (experimental)':''} · local times · broadcast availability varies.',
-      style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
   ]);
 }

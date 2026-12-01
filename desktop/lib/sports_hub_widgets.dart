@@ -75,14 +75,6 @@ String sportsTime(BuildContext context,SportsEvent event){
   return '${local.formatMediumDate(start)} · ${TimeOfDay.fromDateTime(start).format(context)}';
 }
 
-class _EventArt extends StatelessWidget {
-  const _EventArt({required this.event,this.featured=false});
-  final SportsEvent event;
-  final bool featured;
-  @override Widget build(BuildContext context)=>SportsArtwork(sport:event.league.sport,
-    eventArtwork:event.artwork,hero:featured);
-}
-
 class SportsStatus extends StatelessWidget {
   const SportsStatus(this.event,{super.key});
   final SportsEvent event;
@@ -109,9 +101,9 @@ class SportsHero extends StatelessWidget {
     return LayoutBuilder(builder:(context,constraints){
       final compact=constraints.maxWidth<600;
       return ClipRRect(borderRadius:BorderRadius.circular(18),child:SizedBox(
-        height:e==null?(compact?280:260):(constraints.maxWidth<420?420:compact?370:350),width:double.infinity,
+        height:e==null?(compact?280:300):(compact?300:260),width:double.infinity,
         child:Stack(fit:StackFit.expand,children:[
-          if(e!=null)_EventArt(event:e,featured:true)
+          if(e!=null)const ColoredBox(color:DesktopStyle.panel)
           else const SportsArtwork(sport:'Basketball',hero:true),
           const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
             begin:Alignment.centerLeft,end:Alignment.centerRight,
@@ -130,7 +122,7 @@ class SportsHero extends StatelessWidget {
               ConstrainedBox(constraints:const BoxConstraints(maxWidth:640),child:Text(
                 e?.title??'Your front row to the action.',
                 maxLines:3,overflow:TextOverflow.ellipsis,
-                style:TextStyle(fontSize:compact?26:36,height:1.12,fontWeight:FontWeight.w700,color:Colors.white))),
+                style:TextStyle(fontSize:compact?26:40,height:1.12,fontWeight:FontWeight.w700,color:Colors.white))),
               const SizedBox(height:10),
               Text(e==null?'Explore sports, schedules and broadcasts.':sportsTime(context,e),
                 maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white70,fontSize:14)),
@@ -147,38 +139,41 @@ class SportsHero extends StatelessWidget {
   }
 }
 
+/// Title-led fixture cards deliberately omit cover images.
 class SportsEventCard extends StatelessWidget {
-  const SportsEventCard({super.key,required this.event,required this.onOpen, this.onSources});
+  const SportsEventCard({super.key,required this.event,required this.onOpen,this.onSources});
   final SportsEvent event;
   final VoidCallback? onOpen,onSources;
-  @override Widget build(BuildContext context)=>Material(
-    color:DesktopStyle.panel,borderRadius:BorderRadius.circular(14),clipBehavior:Clip.antiAlias,
-    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Expanded(flex:5,child:SizedBox(width:double.infinity,child:Stack(fit:StackFit.expand,children:[
-        _EventArt(event:event),
-        const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
-          begin:Alignment.bottomCenter,end:Alignment.topCenter,colors:[Color(0xB30D0D0F),Colors.transparent]))),
-        Positioned(left:12,top:12,child:SportsStatus(event)),
-        Positioned(left:12,bottom:10,right:12,child:Text(event.league.label,
-          maxLines:1,overflow:TextOverflow.ellipsis,
-          style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600,fontSize:12))),
-        Material(color:Colors.transparent,child:InkWell(onTap:onOpen,
-          focusColor:DesktopStyle.accent.withValues(alpha:.24),hoverColor:Colors.white.withValues(alpha:.08))),
-      ]))),
-      Expanded(flex:3,child:Padding(padding:const EdgeInsets.fromLTRB(14,12,14,0),child:Column(
-        crossAxisAlignment:CrossAxisAlignment.start,children:[
-          Text(event.title,maxLines:2,overflow:TextOverflow.ellipsis,
-            style:const TextStyle(fontWeight:FontWeight.w600,fontSize:15,height:1.25)),
-          const SizedBox(height:8),
-          Text(sportsTime(context,event),maxLines:1,overflow:TextOverflow.ellipsis,
-            style:const TextStyle(color:DesktopStyle.muted,fontSize:11)),
-        ],
-      ))),
-      Padding(padding:const EdgeInsets.fromLTRB(8,0,8,7),child:Row(children:[
-        Expanded(child:TextButton.icon(onPressed:onOpen,icon:Icon(sportsIsLive(event)?Icons.play_arrow:Icons.info_outline,size:18),
-          label:Text(sportsIsLive(event)?'Watch':'Details',overflow:TextOverflow.ellipsis))),
-        if(onSources!=null)IconButton(tooltip:'Choose stream source',onPressed:onSources,icon:const Icon(Icons.list,size:20)),
-      ])),
-    ]),
-  );
+  @override Widget build(BuildContext context){
+    final live=sportsIsLive(event);
+    final action=live?'Watch':'Details';
+    return Material(color:DesktopStyle.panel,borderRadius:BorderRadius.circular(DesktopStyle.radius),
+      clipBehavior:Clip.antiAlias,child:InkWell(onTap:onOpen,
+        hoverColor:Colors.white.withValues(alpha:.045),
+        focusColor:DesktopStyle.accent.withValues(alpha:.10),
+        child:Padding(padding:const EdgeInsets.all(16),child:Column(
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Row(children:[
+              Icon(sportIcon(event.league),size:17,color:DesktopStyle.accent),
+              const SizedBox(width:7),
+              Expanded(child:Text(event.league.label,maxLines:1,overflow:TextOverflow.ellipsis,
+                style:const TextStyle(color:DesktopStyle.muted,fontSize:12,fontWeight:FontWeight.w600))),
+              const SizedBox(width:6),Flexible(child:FittedBox(fit:BoxFit.scaleDown,child:SportsStatus(event))),
+            ]),
+            const SizedBox(height:10),
+            Expanded(child:Align(alignment:Alignment.centerLeft,child:Text(event.title,
+              maxLines:3,overflow:TextOverflow.ellipsis,
+              style:const TextStyle(fontSize:20,height:1.24,fontWeight:FontWeight.w700)))),
+            const SizedBox(height:10),
+            Text(sportsTime(context,event),maxLines:1,overflow:TextOverflow.ellipsis,
+              style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
+            const SizedBox(height:8),
+            SizedBox(width:double.infinity,child:live?
+              FilledButton.icon(onPressed:onOpen,icon:const Icon(Icons.play_arrow,size:19),label:Text(action)):
+              OutlinedButton.icon(onPressed:onOpen,icon:const Icon(Icons.info_outline,size:17),label:Text(action))),
+            if(onSources!=null)TextButton(onPressed:onSources,child:const Text('Choose stream source')),
+          ],
+        )),
+      ));
+  }
 }

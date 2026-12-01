@@ -75,7 +75,7 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.byType(DesktopLivePage),findsOneWidget);
     expect(find.byKey(const ValueKey('desktop-sidebar')),findsOneWidget);
-    expect(find.text('Advanced playback & diagnostics'),findsOneWidget);
+    expect(find.text('Advanced playback & diagnostics'),findsNothing);
     expect(find.text('Play Peer-assisted HLS'),findsNothing);
     expect(find.byTooltip('Advanced livestream settings'),findsNothing);
     expect(find.byTooltip('Open content ID'),findsNothing);
@@ -85,6 +85,10 @@ void main(){
     await tester.tap(find.text('Playback').first);
     await tester.pumpAndSettle();
     expect(find.text('Open local video'),findsNothing);
+    expect(find.text('Advanced playback & diagnostics'),findsOneWidget);
+    await tester.tap(find.text('About & Support').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Sports photo credits'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
   testWidgets('fresh install opens home without setup or credential input',(tester)async{

@@ -13,6 +13,7 @@ import 'title_page.dart';
 import 'native_engine.dart';
 import 'stream_player.dart';
 import 'live_page.dart';
+import 'sports_artwork.dart';
 import 'desktop_style.dart';
 import 'desktop_poster.dart';
 import 'search_filters.dart';
@@ -663,6 +664,8 @@ class _DesktopHomeState extends State<DesktopHome>{
         ListTile(contentPadding:EdgeInsets.zero,title:Text(DesktopNativeEngine.available?'Native engine detected':'Native engine not prepared'),
           subtitle:const Text('The native engine runs on this computer. Media is not hosted by isme.gg.'),
           leading:const Icon(Icons.memory)),
+        const Divider(),
+        LivePlaybackDiagnostics(onPlay:(demo)=>unawaited(playLive(demo))),
       ]else if(settingsSection=='Subtitles')...[
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Preferred subtitle language'),
           subtitle:const Text('Applied to the available embedded subtitle tracks.'),
@@ -714,6 +717,9 @@ class _DesktopHomeState extends State<DesktopHome>{
         const Divider(),
         const ListTile(contentPadding:EdgeInsets.zero,title:Text('Data credits'),
           subtitle:Text('The Movie Database (TMDB) API, not endorsed or certified by TMDB. Streaming availability: JustWatch via TMDB. Additional metadata: Cinemeta.')),
+        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Sports photo credits'),
+          subtitle:const Text('Photography licenses, sources and sports schedule providers'),
+          trailing:const Icon(Icons.chevron_right),onTap:()=>showSportsPhotoCredits(context)),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Report a problem'),
           subtitle:const Text('Open GitHub in your browser. No logs are submitted automatically.'),
           trailing:const Icon(Icons.open_in_new),onTap:()async{
@@ -764,7 +770,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         relatedHeading:matches.isNotEmpty?'More like this':m.episodic?'Explore more series':'Explore more movies',
         relatedPoster:poster);
     }
-    if(page==DesktopPage.livestream)return DesktopLivePage(onPlay:playLive,prefs:widget.prefs,onAcePlay:(result)=>playLive(DesktopLiveDemo.hls,aceInfohash:result.infohash,aceTitle:result.name),onAuthorizedStream:(engine,uri)=>playLive(engine,manifest:uri));
+    if(page==DesktopPage.livestream)return DesktopLivePage(prefs:widget.prefs,onAcePlay:(result)=>playLive(DesktopLiveDemo.hls,aceInfohash:result.infohash,aceTitle:result.name),onAuthorizedStream:(engine,uri)=>playLive(engine,manifest:uri));
     return page==DesktopPage.home?cinematicHome():gridPage();
   }
   @override Widget build(BuildContext context)=>MediaQuery(

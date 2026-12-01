@@ -30,10 +30,9 @@ enum DesktopLiveDemo {
 }
 
 class DesktopLivePage extends StatelessWidget {
-  const DesktopLivePage({super.key, required this.onPlay, this.catalog, this.onAuthorizedStream,this.prefs,this.onAcePlay});
+  const DesktopLivePage({super.key, this.catalog, this.onAuthorizedStream,this.prefs,this.onAcePlay});
   final ValueChanged<AceLiveResult>? onAcePlay;
   final SharedPreferences? prefs;
-  final ValueChanged<DesktopLiveDemo> onPlay;
   final SportsCatalog? catalog;
   final void Function(DesktopLiveDemo, Uri)? onAuthorizedStream;
 
@@ -61,48 +60,38 @@ class DesktopLivePage extends StatelessWidget {
           onWatchEvent:onAcePlay==null&&onAuthorizedStream==null?null:(event,resolve)=>_watchEvent(context,event,resolve),
           onPlaySource:onAuthorizedStream==null?null:(feed)=>
           onAuthorizedStream!(feed.protocol==LiveProtocol.hls?DesktopLiveDemo.hls:DesktopLiveDemo.dash,feed.uri)),
-        const SizedBox(height:28),
-        const Divider(),
-        const SizedBox(height:12),
-        ExpansionTile(
-          key:const PageStorageKey('live-advanced-playback'),
-          tilePadding:EdgeInsets.zero,
-          childrenPadding:const EdgeInsets.only(top:12,bottom:16),
-          expandedCrossAxisAlignment:CrossAxisAlignment.start,
-          title:const Text('Advanced playback & diagnostics',style:TextStyle(fontWeight:FontWeight.w600)),
-          leading:const Icon(Icons.tune),
-          children:[
-        const SizedBox(height:24),
-        const Divider(),
-        const SizedBox(height:16),
-        const Text('Playback engine tests',style:TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
-        const SizedBox(height:12),
-        const Wrap(spacing: 8, runSpacing: 8, children: [
-          DesktopTag('Experimental', highlighted: true),
-          DesktopTag('Direct HTTP fallback'),
-          DesktopTag('Experimental transport'),
-        ]),
-        const SizedBox(height: 24),
-        const Text('Unified Streaming test channel',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 8),
-        const Text('This is a public test channel, not a sports broadcast.'),
-        const SizedBox(height: 16),
-        Wrap(spacing: 12, runSpacing: 12, children: [
-          for (final demo in DesktopLiveDemo.values)
-            FilledButton.icon(
-              key: ValueKey('live-${demo.name}'),
-              onPressed: () => onPlay(demo),
-              icon: const Icon(Icons.play_arrow),
-              label: Text('Play ${demo.label}'),
-            ),
-        ]),
-        const SizedBox(height: 16),
-        const Text('Test modes use the existing playback engines. Normal live network discovery is handled automatically.',
-          style: TextStyle(color: DesktopStyle.muted)),
-          ],
-        ),
+
       ]),
+  );
+}
+
+/// Available in Settings > Playback, not in the sports browsing surface.
+class LivePlaybackDiagnostics extends StatelessWidget {
+  const LivePlaybackDiagnostics({super.key,required this.onPlay});
+  final ValueChanged<DesktopLiveDemo> onPlay;
+  @override Widget build(BuildContext context)=>ExpansionTile(
+    key:const PageStorageKey('live-advanced-playback'),
+    tilePadding:EdgeInsets.zero,
+    childrenPadding:const EdgeInsets.only(bottom:16),
+    expandedCrossAxisAlignment:CrossAxisAlignment.start,
+    leading:const Icon(Icons.tune),
+    title:const Text('Advanced playback & diagnostics'),
+    subtitle:const Text('Livestream engine tests'),
+    children:[
+      const Text('Unified Streaming public test channel (not a sports broadcast).'),
+      const SizedBox(height:12),
+      const Wrap(spacing:8,runSpacing:8,children:[
+        DesktopTag('Experimental',highlighted:true),
+        DesktopTag('Direct HTTP fallback'),
+        DesktopTag('Experimental transport'),
+      ]),
+      const SizedBox(height:16),
+      Wrap(spacing:12,runSpacing:12,children:[
+        for(final demo in DesktopLiveDemo.values)FilledButton.icon(
+          key:ValueKey('live-${demo.name}'),onPressed:()=>onPlay(demo),
+          icon:const Icon(Icons.play_arrow),label:Text('Play ${demo.label}')),
+      ]),
+    ],
   );
 }
 

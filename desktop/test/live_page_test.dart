@@ -6,17 +6,20 @@ import 'package:ismegg_desktop/live_page.dart';
 import 'package:ismegg_desktop/sports_catalog.dart';
 
 void main() {
-  testWidgets('sports browsing preserves direct and peer test modes', (tester) async {
-    final selected = <DesktopLiveDemo>[];
+  testWidgets('sports browsing hides diagnostic controls', (tester) async {
     final catalog = SportsCatalog(client:MockClient((_)async=>http.Response('{"events":null}',200)));
     addTearDown(catalog.close);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: DesktopLivePage(onPlay: selected.add,catalog:catalog))));
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: DesktopLivePage(catalog:catalog))));
     await tester.pumpAndSettle();
-    expect(find.text('Basketball · NBA'),findsOneWidget);
-    expect(find.text('MMA · UFC'),findsOneWidget);
-    await tester.tap(find.text('MMA · UFC'));
-    await tester.pumpAndSettle();
-    expect(find.text('UFC events'),findsOneWidget);
+    expect(find.text('Advanced playback & diagnostics'),findsNothing);
+    expect(find.text('Photo credits'),findsNothing);
+    expect(find.text('Play HLS'),findsNothing);
+  });
+
+  testWidgets('settings diagnostics preserve direct and peer test modes', (tester) async {
+    final selected=<DesktopLiveDemo>[];
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:LivePlaybackDiagnostics(onPlay:selected.add)))));
     final diagnostics=find.text('Advanced playback & diagnostics');
     await tester.ensureVisible(diagnostics);
     await tester.pumpAndSettle();
