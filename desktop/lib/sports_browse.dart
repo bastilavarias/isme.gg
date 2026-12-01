@@ -24,7 +24,8 @@ class _SportsBrowseState extends State<SportsBrowse>{
   late final _registry=widget.registry??LiveDirectoryRegistry();
   late final _resolver=LiveSourceResolver([_registry]);
   bool _loadingDirectory=false,_resolving=false;
-  Timer? _directoryTimer;
+  Timer? _directoryTimer,_scheduleTimer;
+  bool _scheduleRefreshing=false,_scheduleStale=false;
   SportLeague? _league;
   SportsHubFilter _filter=SportsHubFilter.all;
   late Future<List<SportsEvent>> _events;
@@ -37,6 +38,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
     super.initState();
     _favorites.addAll(widget.prefs?.getStringList(_favoritesKey)??const <String>[]);
     _events=_loadEvents();
+    _scheduleTimer=Timer.periodic(const Duration(minutes:1),(_)=>_refresh());
     if(widget.onPlaySource!=null&&_registry.endpoints.isNotEmpty){
       unawaited(_refreshDirectories());
       _scheduleDirectoryRefresh();
@@ -44,6 +46,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
   }
   @override void dispose(){
     _directoryTimer?.cancel();
+    _scheduleTimer?.cancel();
     if(widget.catalog==null)_catalog.close();
     if(widget.registry==null)_registry.close();
     _resolver.close();
@@ -82,7 +85,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
         content:SizedBox(width:520,child:SingleChildScrollView(child:Column(
           mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
             Wrap(spacing:10,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
-              SportsStatus(event),Text(event.league.label),
+              SportsStatus(event),Text(event.league.label),Text(event.statusSource,style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
             ]),
             const SizedBox(height:12),
             Text(sportsTime(dialogContext,event),style:const TextStyle(color:DesktopStyle.muted)),
@@ -125,7 +128,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
   }
   void _select(SportLeague? league){
     if(league==_league)return;
-    setState((){_league=league;_failedLeagues=0;_events=_loadEvents();});
+    setState((){_league=league;_failedLeagues=0;_scheduleStale=false;_events=_loadEvents();});
   }
   Future<void> _toggleFavorite(SportsEvent event)async{
     final id=event.id;
@@ -136,12 +139,23 @@ class _SportsBrowseState extends State<SportsBrowse>{
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save favorite.')));
     }
   }
-  void _refresh(){
+  void _refresh()async{
     final now=DateTime.now();
-    if(_lastRefresh!=null&&now.difference(_lastRefresh!)<const Duration(seconds:15))return;
+    if(!mounted||_scheduleRefreshing||_resolving||
+      (_lastRefresh!=null&&now.difference(_lastRefresh!)<const Duration(seconds:15)))return;
     _lastRefresh=now;
-    setState(()=>_events=_loadEvents(refresh:true));
+    setState(()=>_scheduleRefreshing=true);
     unawaited(_refreshDirectories());
+    final request=_loadEvents(refresh:true);
+    final generation=_loadGeneration;
+    try{
+      final events=await request;
+      if(mounted&&generation==_loadGeneration)setState((){
+        _scheduleStale=false;_events=Future.value(events);
+      });
+    }catch(_){
+      if(mounted&&generation==_loadGeneration)setState(()=>_scheduleStale=true);
+    }finally{if(mounted)setState(()=>_scheduleRefreshing=false);}
   }
   Future<void> _watch(String url)async{
     try{if(await launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication))return;}catch(_){}
@@ -207,6 +221,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
             selected:_filter==filter,onSelected:(_)=>setState(()=>_filter=filter)),
       ]),
       const SizedBox(height:20),
+      if(_scheduleStale)const Padding(padding:EdgeInsets.only(bottom:14),child:Text('Refresh unavailable. Showing last loaded schedule.',style:TextStyle(color:DesktopStyle.muted))),
       if(_failedLeagues>0)Padding(padding:const EdgeInsets.only(bottom:14),
         child:Text('Some league schedules are temporarily unavailable.',style:const TextStyle(color:DesktopStyle.muted))),
       if(filtered.isEmpty)_empty(
@@ -232,7 +247,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
           selected:_league==league,onSelected:(_)=>_select(league)),
     ]),
     const SizedBox(height:20),
-    if(_loadingDirectory||_resolving)const LinearProgressIndicator(),
+    if(_loadingDirectory||_resolving||_scheduleRefreshing)const LinearProgressIndicator(minHeight:2),
     FutureBuilder<List<SportsEvent>>(future:_events,builder:(context,snapshot){
       if(snapshot.connectionState!=ConnectionState.done)return const Column(children:[
         DesktopSkeleton(height:330),SizedBox(height:20),DesktopSkeleton(height:170),
@@ -253,7 +268,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
       OutlinedButton.icon(onPressed:()=>_watch('https://www.redbull.com/ph-en/'),icon:const Icon(Icons.open_in_new),label:const Text('Red Bull TV')),
     ]),
     const SizedBox(height:10),
-    const Text('Schedules from TheSportsDB · local times · broadcast availability varies by provider and region.',
+    Text('Schedules from TheSportsDB${_catalog.experimentalNbaScoreboard?' · NBA scoreboard: ESPN (experimental)':''} · local times · broadcast availability varies by provider and region.',
       style:TextStyle(color:DesktopStyle.muted,fontSize:12)),
   ]);
 }

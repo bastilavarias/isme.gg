@@ -12,7 +12,8 @@ enum SportLeague {
 
 class SportsEvent {
   const SportsEvent({required this.id, required this.title, required this.league,
-    required this.start, required this.status,this.artwork,this.homeTeam,this.awayTeam});
+    required this.start, required this.status,this.artwork,this.homeTeam,this.awayTeam,this.statusSource='TheSportsDB'});
+  final String statusSource;
   final String? artwork,homeTeam,awayTeam;
   final String id, title, status;
   final SportLeague league;
@@ -52,17 +53,89 @@ class SportsEvent {
   }
 }
 
+/// Experimental supplemental NBA scoreboard. No credentials or media URLs.
+class NbaScoreboard {
+  static List<SportsEvent> parse(dynamic data){
+    if(data is! Map||data['events'] is! List)throw const FormatException('Invalid NBA scoreboard');
+    final events=<SportsEvent>[];
+    for(final row in (data['events'] as List).whereType<Map>().take(100)){
+      final id=row['id']?.toString()??'';
+      final start=DateTime.tryParse(row['date']?.toString()??'')?.toLocal();
+      final title=SportsEvent.teamName(row['name']);
+      if(!RegExp(r'^\d{1,20}$').hasMatch(id)||start==null||title==null)continue;
+      final status=row['status'];
+      final type=status is Map?status['type']:null;
+      if(type is! Map)continue;
+      final name=type['name']?.toString()??'';
+      final state=type['state']?.toString()??'';
+      final normalized= name.contains('POSTPONED')||name.contains('CANCELED')||name.contains('CANCELLED')||name.contains('SUSPENDED')
+        ?'PST':type['completed']==true||state=='post'?'FT':state=='in'?'LIVE':state=='pre'?'NS':'';
+      String? home,away;
+      final competitions=row['competitions'];
+      if(competitions is List&&competitions.isNotEmpty&&competitions.first is Map){
+        final competitors=(competitions.first as Map)['competitors'];
+        if(competitors is List){
+          for(final entry in competitors.whereType<Map>()){
+            final team=entry['team'];
+            if(team is! Map)continue;
+            final value=SportsEvent.teamName(team['displayName']);
+            if(entry['homeAway']=='home')home=value;
+            if(entry['homeAway']=='away')away=value;
+          }
+        }
+      }
+      events.add(SportsEvent(id:'espn-nba:$id',title:home!=null&&away!=null?'$home vs $away':title,
+        league:SportLeague.nba,start:start,status:normalized,homeTeam:home,awayTeam:away,statusSource:'ESPN'));
+    }
+    return events;
+  }
+
+  static String _team(String name)=>name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'),'')
+    .replaceFirst(RegExp(r'^losangelesclippers$'),'laclippers');
+  static Set<String> _teams(SportsEvent event){
+    final parts=event.homeTeam!=null&&event.awayTeam!=null?[event.homeTeam!,event.awayTeam!]:
+      event.title.split(RegExp(r'\s+(?:vs\.?|at)\s+',caseSensitive:false));
+    return parts.map(_team).where((v)=>v.isNotEmpty).toSet();
+  }
+  static bool sameFixture(SportsEvent a,SportsEvent b){
+    if(a.league!=b.league||a.start==null||b.start==null||
+        a.start!.difference(b.start!).abs()>const Duration(hours:3))return false;
+    final x=_teams(a),y=_teams(b);
+    return x.length==2&&y.length==2&&x.containsAll(y);
+  }
+  static List<SportsEvent> merge(List<SportsEvent> base,List<SportsEvent> scoreboard){
+    final events=<SportsEvent>[...base];
+    for(final fresh in scoreboard){
+      final exact=events.indexWhere((e)=>e.id==fresh.id);
+      final matches=[for(var i=0;i<events.length;i++)if(sameFixture(events[i],fresh))i];
+      final index=exact>=0?exact:matches.length==1?matches.single:-1;
+      if(index<0){events.add(fresh);continue;}
+      final old=events[index];
+      // Keep publisher/favorite identity when we can match both teams and start.
+      events[index]=SportsEvent(id:old.id,title:old.title,league:old.league,
+        start:fresh.start,status:fresh.status.isEmpty?old.status:fresh.status,
+        artwork:old.artwork,homeTeam:old.homeTeam??fresh.homeTeam,awayTeam:old.awayTeam??fresh.awayTeam,
+        statusSource:fresh.status.isEmpty?old.statusSource:fresh.statusSource);
+    }
+    return events;
+  }
+}
+
 class SportsCatalog {
-  SportsCatalog({http.Client? client}) : _client = client ?? http.Client();
+  SportsCatalog({http.Client? client,DateTime Function()? clock,
+    this.experimentalNbaScoreboard=const bool.fromEnvironment('ISME_DESKTOP_PUBLIC_BUILD')==false})
+    :_client=client??http.Client(),_clock=clock??DateTime.now;
   final http.Client _client;
+  final DateTime Function() _clock;
+  final bool experimentalNbaScoreboard;
   final _cache = <SportLeague, ({DateTime at, List<SportsEvent> events})>{};
 
   Future<List<SportsEvent>> load(SportLeague league, {bool refresh = false}) async {
     final cached = _cache[league];
-    if (!refresh && cached != null && DateTime.now().difference(cached.at) < const Duration(minutes:5)) {
+    if (!refresh && cached != null && _clock().difference(cached.at) < const Duration(minutes:1)) {
       return cached.events;
     }
-    final now = DateTime.now().toUtc();
+    final now = _clock().toUtc();
     final day = now.toIso8601String().substring(0,10);
     Future<List<SportsEvent>> request(String path, Map<String,String> query) async {
       final uri = Uri.https('www.thesportsdb.com','/api/v1/json/123/$path',query);
@@ -72,17 +145,38 @@ class SportsCatalog {
       }
       return parseEvents(jsonDecode(response.body),league);
     }
-    final results = await Future.wait([
-      request('eventsday.php',{'d':day,'l':league.id}),
-      request('eventsnextleague.php',{'id':league.id}),
-    ]);
-    final merged = <String,SportsEvent>{};
-    for (final list in results.reversed) {
-      for (final event in list) { merged[event.id] = event; }
+    Future<List<SportsEvent>?> safe(Future<List<SportsEvent>> operation)async{
+      try{return await operation;}catch(_){return null;}
     }
-    final events = merged.values.toList()..sort((a,b) =>
+    Future<List<SportsEvent>> scoreboard(DateTime date)async{
+      final key=date.toIso8601String().substring(0,10).replaceAll('-','');
+      final uri=Uri.https('site.api.espn.com','/apis/site/v2/sports/basketball/nba/scoreboard',{'dates':key});
+      final response=await _client.get(uri).timeout(const Duration(seconds:10));
+      if(response.statusCode!=200||response.bodyBytes.length>2*1024*1024)throw StateError('Scoreboard unavailable');
+      return NbaScoreboard.parse(jsonDecode(response.body));
+    }
+    final results=await Future.wait([
+      safe(request('eventsday.php',{'d':day,'l':league.id})),
+      safe(request('eventsnextleague.php',{'id':league.id})),
+      safe(request('eventspastleague.php',{'id':league.id})),
+      if(league==SportLeague.nba&&experimentalNbaScoreboard)...[
+        safe(scoreboard(now.subtract(const Duration(days:1)))),
+        safe(scoreboard(now)),
+      ],
+    ]);
+    if(results.every((r)=>r==null))throw StateError('Sports schedule unavailable');
+    final merged=<String,SportsEvent>{};
+    for(final list in results.take(3).toList().reversed){
+      for(final event in list??const <SportsEvent>[]){merged[event.id]=event;}
+    }
+    // Keep recent games that cross midnight; do not bring in old results.
+    final cutoff=now.subtract(const Duration(hours:24));
+    final base=merged.values.where((e)=>e.start==null||e.start!.isAfter(cutoff)).toList();
+    final supplemental=results.skip(3).whereType<List<SportsEvent>>().expand((r)=>r)
+      .where((e)=>e.start!=null&&e.start!.isAfter(cutoff)).toList();
+    final events=NbaScoreboard.merge(base,supplemental)..sort((a,b) =>
       (a.start ?? DateTime(9999)).compareTo(b.start ?? DateTime(9999)));
-    _cache[league] = (at:DateTime.now(),events:events);
+    _cache[league] = (at:_clock(),events:events);
     return events;
   }
 
