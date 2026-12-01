@@ -67,6 +67,9 @@ void main(){
     final posters=tester.widgetList<SportPoster>(find.byType(SportPoster));
     expect(posters.map((p)=>p.title),['NBA','UFC','Football','Billiards','Formula 1']);
     expect(find.text('No live events reported'),findsOneWidget);
+    expect(find.byType(SportsHero),findsNothing);
+    expect(tester.getTopLeft(find.byKey(const ValueKey('sports-no-live'))).dy,
+      lessThan(tester.getTopLeft(find.text('Featured sports')).dy));
     expect(find.byType(SportsEventCard),findsNWidgets(8));
     expect(find.descendant(of:find.byType(SportsEventCard),matching:find.byType(SportsArtwork)),findsNothing);
     expect(find.text('Photo credits'),findsNothing);
@@ -107,6 +110,11 @@ void main(){
       })))));
     await tester.pumpAndSettle();
     expect(find.text('FEATURED LIVE EVENT'),findsOneWidget);
+    expect(find.byKey(const ValueKey('sports-no-live')),findsNothing);
+    expect(tester.getTopLeft(find.text('Live now')).dy,
+      lessThan(tester.getTopLeft(find.text('Featured sports')).dy));
+    expect(tester.getTopLeft(find.byKey(const ValueKey('sports-event-10'))).dy,
+      lessThan(tester.getTopLeft(find.text('Featured sports')).dy));
     final watch=find.descendant(of:find.byKey(const ValueKey('sports-event-10')),matching:find.text('Watch'));
     await tester.ensureVisible(watch);
     await tester.tap(watch);

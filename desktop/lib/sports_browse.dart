@@ -263,20 +263,45 @@ class _SportsBrowseState extends State<SportsBrowse>{
     final upcoming=events.where(sportsIsUpcoming).toList();
     final hero=live.isEmpty?null:live.first;
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      SportsHero(event:hero,onOpen:hero==null||_resolving?null:()=>_openEvent(hero),
-        onSearch:()=>_goDiscover()),
-      const SizedBox(height:26),
+      if(hero!=null)...[
+        SportsHero(event:hero,onOpen:_resolving?null:()=>_openEvent(hero),onSearch:null),
+        const SizedBox(height:24),
+        _section('Live now',live,limit:8,more:()=>_goDiscover(filter:SportsHubFilter.live)),
+      ]else...[
+        const Text('Live now',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600)),
+        const SizedBox(height:12),
+        Container(
+          key:const ValueKey('sports-no-live'),
+          width:double.infinity,padding:const EdgeInsets.all(20),
+          decoration:BoxDecoration(color:DesktopStyle.panel,
+            borderRadius:BorderRadius.circular(DesktopStyle.radius)),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Row(children:[
+              const Icon(Icons.live_tv_outlined,color:DesktopStyle.muted,size:24),
+              const SizedBox(width:12),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                const Text('No live events reported',
+                  style:TextStyle(fontSize:18,fontWeight:FontWeight.w600)),
+                const SizedBox(height:4),
+                Text(_failedLeagues>0||_scheduleStale?
+                  'Some schedules are unavailable. Try refreshing or browse other events.':
+                  'Explore the upcoming schedule while waiting for the next event.',
+                  style:const TextStyle(color:DesktopStyle.muted,fontSize:13)),
+              ])),
+            ]),
+            const SizedBox(height:12),
+            Wrap(spacing:10,runSpacing:8,children:[
+              OutlinedButton.icon(onPressed:()=>_goDiscover(filter:SportsHubFilter.upcoming),
+                icon:const Icon(Icons.event_outlined,size:18),label:const Text('Upcoming schedule')),
+              if(widget.onAcePlay!=null)TextButton.icon(onPressed:()=>_goDiscover(channels:true),
+                icon:const Icon(Icons.live_tv,size:18),label:const Text('Browse live channels')),
+            ]),
+          ]),
+        ),
+        const SizedBox(height:26),
+      ],
       const Text('Featured sports',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600)),
       const SizedBox(height:12),_featuredPosters(),const SizedBox(height:28),
-      if(live.isEmpty)...[
-        const Text('Live now',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600)),
-        const SizedBox(height:10),
-        _empty('No live events reported',_failedLeagues>0?
-          'Some schedules could not be loaded. Explore the schedule or live channels.':
-          'Explore the upcoming schedule or browse live channels.'),
-        if(widget.onAcePlay!=null)TextButton(onPressed:()=>_goDiscover(channels:true),child:const Text('Browse live channels')),
-        const SizedBox(height:20),
-      ]else _section('Live now',live,limit:8,more:()=>_goDiscover(filter:SportsHubFilter.live)),
       _section('Coming up',featuredUpcoming(upcoming,limit:8),limit:8),
       if(upcoming.isNotEmpty)TextButton(onPressed:()=>_goDiscover(filter:SportsHubFilter.upcoming),
         child:const Text('View upcoming schedule')),
