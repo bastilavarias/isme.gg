@@ -12,7 +12,8 @@ enum SportLeague {
 
 class SportsEvent {
   const SportsEvent({required this.id, required this.title, required this.league,
-    required this.start, required this.status});
+    required this.start, required this.status,this.artwork,this.homeTeam,this.awayTeam});
+  final String? artwork,homeTeam,awayTeam;
   final String id, title, status;
   final SportLeague league;
   final DateTime? start;
@@ -26,6 +27,15 @@ class SportsEvent {
     return 'Status unconfirmed';
   }
 
+  static String? imageUrl(Object? value){
+    if(value is! String||value.length>2048)return null;
+    final uri=Uri.tryParse(value);
+    if(uri==null||uri.scheme!='https'||uri.userInfo.isNotEmpty||uri.hasFragment)return null;
+    if(!['www.thesportsdb.com','thesportsdb.com','images.thesportsdb.com'].contains(uri.host))return null;
+    return uri.toString();
+  }
+  static String? teamName(Object? value)=>value is String&&value.trim().isNotEmpty&&value.length<=120?value.trim():null;
+
   static SportsEvent? fromJson(Map row, SportLeague league) {
     final id = row['idEvent']?.toString() ?? '';
     final title = row['strEvent']?.toString().trim() ?? '';
@@ -36,7 +46,9 @@ class SportsEvent {
     final start = raw.isEmpty ? null : DateTime.tryParse(
       RegExp(r'(Z|[+-]\d\d:\d\d)$').hasMatch(raw) ? raw : '${raw}Z')?.toLocal();
     return SportsEvent(id:id,title:title,league:league,start:start,
-      status:row['strStatus']?.toString() ?? '');
+      status:row['strStatus']?.toString() ?? '',
+      artwork:imageUrl(row['strThumb'])??imageUrl(row['strFanart'])??imageUrl(row['strBanner']),
+      homeTeam:teamName(row['strHomeTeam']),awayTeam:teamName(row['strAwayTeam']));
   }
 }
 

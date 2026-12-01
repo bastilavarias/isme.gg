@@ -17,6 +17,11 @@ void main() {
     await tester.tap(find.text('MMA · UFC'));
     await tester.pumpAndSettle();
     expect(find.text('UFC events'),findsOneWidget);
+    final diagnostics=find.text('Advanced playback & diagnostics');
+    await tester.ensureVisible(diagnostics);
+    await tester.pumpAndSettle();
+    await tester.tap(diagnostics);
+    await tester.pumpAndSettle();
     expect(find.text('Direct HTTP fallback'), findsOneWidget);
     expect(find.text('Manual WebRTC pairing'), findsOneWidget);
     for(final demo in DesktopLiveDemo.values){

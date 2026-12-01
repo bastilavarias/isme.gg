@@ -35,27 +35,39 @@ class DesktopLivePage extends StatelessWidget {
   final SportsCatalog? catalog;
   final void Function(DesktopLiveDemo, Uri)? onAuthorizedStream;
 
+  Future<void> _searchNetwork(BuildContext context)async{
+    final result=await showDialog<AceLiveResult>(context:context,builder:(_)=>const AceSearchDialog());
+    if(context.mounted&&result!=null)onAcePlay?.call(result);
+  }
+
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
       padding: const EdgeInsets.all(DesktopStyle.gutter),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start,children: [
-        const Text('Livestream', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 8),
-        const Text('Browse sports schedules and official viewing options.',
-          style: TextStyle(color: DesktopStyle.muted)),
-        const SizedBox(height: 24),
-        if(onAcePlay!=null)...[
-          FilledButton.icon(onPressed:()async{
-            final result=await showDialog<AceLiveResult>(context:context,builder:(_)=>const AceSearchDialog());
-            if(context.mounted&&result!=null)onAcePlay!(result);
-          },icon:const Icon(Icons.search),label:const Text('Search live network')),
-          const SizedBox(height:8),
-          const Text('Ace Stream network · starts the local engine automatically',style:TextStyle(color:DesktopStyle.muted)),
-          const SizedBox(height:24),
-        ],
-        SportsBrowse(catalog:catalog,prefs:prefs,onPlaySource:onAuthorizedStream==null?null:(feed)=>
+        Row(children:[
+          const Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            Text('Livestream',style:TextStyle(fontSize:34,fontWeight:FontWeight.w700)),
+            SizedBox(height:4),
+            Text('Your front row to the world of sports.',style:TextStyle(color:DesktopStyle.muted)),
+          ])),
+          if(onAcePlay!=null)FilledButton.icon(onPressed:()=>_searchNetwork(context),
+            icon:const Icon(Icons.search),label:const Text('Search live network')),
+        ]),
+        const SizedBox(height:28),
+        SportsBrowse(catalog:catalog,prefs:prefs,onSearch:onAcePlay==null?null:()=>_searchNetwork(context),
+          onPlaySource:onAuthorizedStream==null?null:(feed)=>
           onAuthorizedStream!(feed.protocol==LiveProtocol.hls?DesktopLiveDemo.hls:DesktopLiveDemo.dash,feed.uri)),
-        const SizedBox(height:24),
+        const SizedBox(height:28),
+        const Divider(),
+        const SizedBox(height:12),
+        ExpansionTile(
+          key:const PageStorageKey('live-advanced-playback'),
+          tilePadding:EdgeInsets.zero,
+          childrenPadding:const EdgeInsets.only(top:12,bottom:16),
+          expandedCrossAxisAlignment:CrossAxisAlignment.start,
+          title:const Text('Advanced playback & diagnostics',style:TextStyle(fontWeight:FontWeight.w600)),
+          leading:const Icon(Icons.tune),
+          children:[
         if(onAuthorizedStream!=null) FilledButton.icon(onPressed:() async {
           final result=await showDialog<({DesktopLiveDemo engine,Uri uri})>(context:context,builder:(_)=>const _AuthorizedStreamDialog());
           if(result!=null&&context.mounted)onAuthorizedStream!(result.engine,result.uri);
@@ -88,6 +100,8 @@ class DesktopLivePage extends StatelessWidget {
         const SizedBox(height: 16),
         const Text('Peer mode uses the bundled live engine. No public tracker, relay or automatic discovery. Only pair with a trusted test session; pairing codes can contain local network addresses.',
           style: TextStyle(color: DesktopStyle.muted)),
+          ],
+        ),
       ]),
   );
 }
