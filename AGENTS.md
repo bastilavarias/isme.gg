@@ -22,6 +22,9 @@ Desktop opens directly into Home. Never require viewers to enter TMDB/API keys, 
 The owner confirmed desktop playback works and feels substantially faster than Android. Finish desktop first. After desktop completion, port the validated desktop playback pipeline to Android in a separate branch: evaluate media_kit/libmpv, authenticated local HTTP with verified-piece reads, and immediate decoder-managed startup without the extra adaptive startup hold. Benchmark identical authorized media and devices against the existing ExoPlayer/Native Direct baseline; preserve TV compatibility, source fallback, subtitles, audio, seeking, resume, wake lock and storage protection. Do not change Android now. The speed difference is an owner observation, not a controlled benchmark.
 
 
+## Livestream presentation (owner decision, 2026-12-01)
+Keep the Livestream home curated and live-first. Do not expose every supported competition as a wall of chips or render hundreds of upcoming cards by default. Feature a small set of sport categories, keep the wider metadata registry separate from presentation, and provide a bounded upcoming preview with explicit schedule navigation. When no events are reported live, show a compact, truthful empty state and preserve general live network browsing. Never manufacture live status or claim an unverified feed is playable. Preserve the existing working playback pipeline.
+
 ## Development pushes (owner decision, 2026-12-01)
 For completed isme.gg implementation fixes and features, run the available validation, commit only the intended changes, and push to main automatically unless the owner explicitly requests otherwise. Report the commit, validation results and any unverified behavior. Never force-push or overwrite unrelated changes. This standing development push approval does not authorize public releases or version bumps.
 

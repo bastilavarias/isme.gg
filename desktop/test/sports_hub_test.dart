@@ -23,6 +23,18 @@ void main(){
     expect(filterSportsEvents([finished,upcoming,live],SportsHubFilter.favorites,{'1'}),[finished]);
   });
 
+  test('overview preview is bounded and includes different sports',(){
+    final start=DateTime.now().add(const Duration(days:1));
+    final rows=[
+      for(var i=0;i<20;i++)event('$i','Basketball $i','NS',start:start.add(Duration(minutes:i))),
+      SportsEvent(id:'f',title:'Football fixture',league:SportLeague.football,start:start.add(const Duration(hours:1)),status:'NS'),
+      SportsEvent(id:'m',title:'MMA fixture',league:SportLeague.ufc,start:start.add(const Duration(hours:2)),status:'NS'),
+    ];
+    final preview=featuredUpcoming(rows,limit:4);
+    expect(preview,hasLength(4));
+    expect(preview.map((e)=>e.league),containsAll([SportLeague.nba,SportLeague.football,SportLeague.ufc]));
+  });
+
   test('artwork is optional and restricted to provider HTTPS hosts',(){
     final row={'idEvent':'123','idLeague':'4387','strEvent':'A vs B',
       'strHomeTeam':'A','strAwayTeam':'B','strThumb':'https://www.thesportsdb.com/images/media/event/thumb/example.jpg'};
@@ -34,6 +46,36 @@ void main(){
     expect(SportsEvent.imageUrl('https://other.example/image.jpg'),isNull);
     expect(SportsEvent.imageUrl('https://www.thesportsdb.com@other.example/image.jpg'),isNull);
     expect(SportsEvent.fromJson({...row,'strThumb':null},SportLeague.nba)!.artwork,isNull);
+  });
+
+  testWidgets('no live fixtures gives a compact honest state and bounded schedule preview',(tester)async{
+    final start=DateTime.now().toUtc().add(const Duration(days:1));
+    final catalog=SportsCatalog(experimentalNbaScoreboard:false,client:MockClient((req)async{
+      if(req.url.host=='wpapool.com')return http.Response('BEGIN:VCALENDAR\nEND:VCALENDAR',200);
+      final league=req.url.queryParameters['l']??req.url.queryParameters['id'];
+      return http.Response(jsonEncode({'events':league=='4387'?[
+        for(var i=0;i<20;i++){'idEvent':'${100+i}','idLeague':'4387','strEvent':'Future fixture $i',
+          'strTimestamp':start.add(Duration(minutes:i)).toIso8601String(),'strStatus':'NS'},
+      ]:[]}),200);
+    }));
+    addTearDown(catalog.close);
+    await tester.binding.setSurfaceSize(const Size(1200,900));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    var searches=0;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
+      child:SportsBrowse(catalog:catalog,onSearch:()=>searches++)))));
+    await tester.pumpAndSettle();
+    expect(find.text('No live events reported'),findsOneWidget);
+    expect(find.byType(SportsHero),findsNothing);
+    expect(find.byType(SportsEventCard),findsNWidgets(8));
+    expect(find.byType(ChoiceChip),findsNothing);
+    await tester.tap(find.text('Browse live channels'));
+    expect(searches,1);
+    await tester.ensureVisible(find.text('View upcoming schedule'));
+    await tester.tap(find.text('View upcoming schedule'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SportsEventCard),findsNWidgets(12));
+    expect(tester.takeException(),isNull);
   });
 
   testWidgets('hub presents live and upcoming sections, filtering and persisted favorites',(tester)async{
@@ -56,6 +98,9 @@ void main(){
       child:SportsBrowse(catalog:catalog,prefs:prefs,onPlaySource:(_)=>fail('No source configured'),onWatchEvent:(event,resolve)async{watchedEvent=event;expect(await resolve(),isNull);})))));
     await tester.pumpAndSettle();
     expect(find.text('FEATURED LIVE EVENT'),findsOneWidget);
+    expect(find.text('Featured sports'),findsOneWidget);
+    expect(find.byType(ChoiceChip),findsNothing);
+    expect(find.text('Basketball · NBA'),findsNothing);
     expect(find.text('NBA League Pass'),findsNothing);
     expect(find.text('Official provider'),findsNothing);
     expect(find.byTooltip('Official viewing options'),findsNothing);

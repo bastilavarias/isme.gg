@@ -26,8 +26,17 @@ class _SportsBrowseState extends State<SportsBrowse>{
   bool _loadingDirectory=false,_resolving=false;
   Timer? _directoryTimer,_scheduleTimer;
   bool _scheduleRefreshing=false,_scheduleStale=false;
-  SportLeague? _league;
+  String? _sport;
   SportsHubFilter _filter=SportsHubFilter.all;
+  int _visibleLimit=12;
+  static const _featured=<String,List<SportLeague>>{
+    'Basketball':[SportLeague.nba,SportLeague.ncaaMen,SportLeague.ncaaWomen,SportLeague.wnba],
+    'Football':[SportLeague.football,SportLeague.championsLeague,SportLeague.laLiga],
+    'Combat sports':[SportLeague.ufc,SportLeague.one,SportLeague.pfl,SportLeague.boxing],
+    'Billiards':[SportLeague.pool],
+    'Motorsport':[SportLeague.f1,SportLeague.motoGp],
+    'American football':[SportLeague.nfl,SportLeague.collegeFootball],
+  };
   late Future<List<SportsEvent>> _events;
   final _favorites=<String>{};
   int _failedLeagues=0;
@@ -116,7 +125,9 @@ class _SportsBrowseState extends State<SportsBrowse>{
   }
   Future<List<SportsEvent>> _loadEvents({bool refresh=false})async{
     final generation=++_loadGeneration;
-    final leagues=_league==null?_catalog.competitions:[_league!];
+    final available=_catalog.competitions.toSet();
+    final leagues=(_sport==null?_featured.values.expand((items)=>items):_featured[_sport]!)
+      .where(available.contains).toList(growable:false);
     final results=<List<SportsEvent>?>[];
     // Bound competition-level concurrency as the catalog grows.
     for(var i=0;i<leagues.length;i+=4){
@@ -126,6 +137,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
       })));
       if(!mounted||generation!=_loadGeneration)return [];
     }
+    if(leagues.isEmpty)return [];
     final failures=results.where((r)=>r==null).length;
     if(generation==_loadGeneration)_failedLeagues=failures;
     if(failures==leagues.length)throw StateError('Schedule unavailable');
@@ -133,9 +145,12 @@ class _SportsBrowseState extends State<SportsBrowse>{
     events.sort((a,b)=>(a.start??DateTime(9999)).compareTo(b.start??DateTime(9999)));
     return events;
   }
-  void _select(SportLeague? league){
-    if(league==_league)return;
-    setState((){_league=league;_failedLeagues=0;_scheduleStale=false;_events=_loadEvents();});
+  void _select(String? sport){
+    if(sport==_sport)return;
+    setState((){_sport=sport;_visibleLimit=12;_failedLeagues=0;_scheduleStale=false;_events=_loadEvents();});
+  }
+  void _setFilter(SportsHubFilter filter){
+    setState((){_filter=filter;_visibleLimit=12;});
   }
   Future<void> _toggleFavorite(SportsEvent event)async{
     final id=event.id;
@@ -164,13 +179,16 @@ class _SportsBrowseState extends State<SportsBrowse>{
       if(mounted&&generation==_loadGeneration)setState(()=>_scheduleStale=true);
     }finally{if(mounted)setState(()=>_scheduleRefreshing=false);}
   }
-  Widget _section(String title,List<SportsEvent> events){
+  Widget _section(String title,List<SportsEvent> events,{int? limit,VoidCallback? more}){
     if(events.isEmpty)return const SizedBox.shrink();
+    final visible=limit==null?events:events.take(limit).toList(growable:false);
     return Padding(padding:const EdgeInsets.only(bottom:28),child:Column(
       crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[
           Expanded(child:Text(title,style:const TextStyle(fontSize:21,fontWeight:FontWeight.w600))),
-          Text('${events.length} events',style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
+          if(more!=null&&visible.length<events.length)
+            TextButton(onPressed:more,child:const Text('See more'))
+          else Text('${events.length} events',style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
         ]),
         const SizedBox(height:14),
         LayoutBuilder(builder:(context,box){
@@ -178,7 +196,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
           const gap=14.0;
           final width=(box.maxWidth-gap*(columns-1))/columns;
           return Wrap(spacing:gap,runSpacing:gap,children:[
-            for(final event in events)SizedBox(width:width,height:276,child:SportsEventCard(
+            for(final event in visible)SizedBox(width:width,height:276,child:SportsEventCard(
               key:ValueKey('sports-event-${event.id}'),event:event,favorite:_favorites.contains(event.id),
               onOpen:_resolving?null:()=>_openEvent(event),
               onFavorite:()=>unawaited(_toggleFavorite(event)),
@@ -197,56 +215,120 @@ class _SportsBrowseState extends State<SportsBrowse>{
       const SizedBox(height:6),Text(message,textAlign:TextAlign.center,style:const TextStyle(color:DesktopStyle.muted)),
     ]),
   );
+  Widget _sportNavigation()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('Featured sports',style:TextStyle(fontSize:19,fontWeight:FontWeight.w600)),
+    const SizedBox(height:12),
+    LayoutBuilder(builder:(context,box){
+      final categories=_featured.entries.where((entry)=>entry.value.any(_catalog.competitions.contains)).toList();
+      const gap=10.0;
+      final columns=box.maxWidth>=850?categories.length+1:box.maxWidth>=500?4:2;
+      final width=(box.maxWidth-gap*(columns-1))/columns;
+      Widget tile(String title,IconData icon,String? value){
+        final selected=_sport==value;
+        return SizedBox(width:width,height:82,child:Material(
+          color:selected?DesktopStyle.accent.withValues(alpha:.12):DesktopStyle.panel,
+          borderRadius:BorderRadius.circular(12),clipBehavior:Clip.antiAlias,
+          child:InkWell(onTap:()=>_select(value),child:Padding(
+            padding:const EdgeInsets.symmetric(horizontal:8,vertical:10),
+            child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
+              Icon(icon,size:25,color:selected?DesktopStyle.accent:Colors.white70),
+              const SizedBox(height:7),
+              Text(title,maxLines:1,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,
+                style:TextStyle(fontSize:12,fontWeight:FontWeight.w600,color:selected?DesktopStyle.accent:Colors.white)),
+            ]),
+          )),
+        ));
+      }
+      return Wrap(spacing:gap,runSpacing:gap,children:[
+        tile('Featured',Icons.star_outline,null),
+        for(final entry in categories)tile(entry.key,sportIcon(entry.value.first),entry.key),
+      ]);
+    }),
+  ]);
+
+  Widget _filterNavigation(List<SportsEvent> events)=>Row(children:[
+    Expanded(child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
+      for(final filter in SportsHubFilter.values)
+        Padding(padding:const EdgeInsets.only(right:18),child:InkWell(
+          onTap:()=>_setFilter(filter),
+          child:Container(padding:const EdgeInsets.symmetric(vertical:12,horizontal:3),
+            decoration:BoxDecoration(border:Border(bottom:BorderSide(
+              width:2,color:_filter==filter?DesktopStyle.accent:Colors.transparent))),
+            child:Text(switch(filter){
+              SportsHubFilter.all=>'Overview',
+              SportsHubFilter.live=>'Live now · ${events.where(sportsIsLive).length}',
+              SportsHubFilter.upcoming=>'Schedule',
+              SportsHubFilter.favorites=>'Favorites',
+            },style:TextStyle(fontWeight:FontWeight.w600,
+              color:_filter==filter?DesktopStyle.accent:DesktopStyle.muted)),
+          ),
+        )),
+    ]))),
+    IconButton(onPressed:_refresh,tooltip:'Refresh schedule',icon:const Icon(Icons.refresh)),
+  ]);
+
+  Widget _noLive()=>Container(
+    width:double.infinity,
+    padding:const EdgeInsets.all(22),
+    decoration:BoxDecoration(color:DesktopStyle.panel,borderRadius:BorderRadius.circular(14)),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      const Row(children:[Icon(Icons.live_tv_outlined,size:22,color:DesktopStyle.muted),
+        SizedBox(width:10),Expanded(child:Text('No live events reported',style:TextStyle(fontSize:19,fontWeight:FontWeight.w600)))]),
+      const SizedBox(height:8),
+      Text(_failedLeagues>0?'Some schedules could not be loaded. Check again or browse the upcoming schedule.':'No events are currently reported live in this selection. Check back for the next event.',
+        style:const TextStyle(color:DesktopStyle.muted)),
+      const SizedBox(height:12),
+      Wrap(spacing:10,runSpacing:8,children:[
+        OutlinedButton.icon(onPressed:_refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh')),
+        TextButton(onPressed:()=>_setFilter(SportsHubFilter.upcoming),child:const Text('Upcoming schedule')),
+        if(widget.onSearch!=null)TextButton(onPressed:widget.onSearch,child:const Text('Browse live channels')),
+      ]),
+    ]),
+  );
+
   Widget _hub(List<SportsEvent> events){
-    final featured=featuredSportsEvent(events);
     final filtered=filterSportsEvents(events,_filter,_favorites);
     final live=filtered.where(sportsIsLive).toList();
     final upcoming=filtered.where(sportsIsUpcoming).toList();
-    final finished=filtered.where((e)=>e.statusLabel=='Finished').toList();
-    final other=filtered.where((e)=>!sportsIsLive(e)&&!sportsIsUpcoming(e)&&e.statusLabel!='Finished').toList();
+    final finished=events.where((e)=>e.statusLabel=='Finished').toList();
+    final isOverview=_filter==SportsHubFilter.all;
+    final isLive=_filter==SportsHubFilter.live;
+    final featured=live.isEmpty?null:live.first;
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      SportsHero(event:featured,favorite:featured!=null&&_favorites.contains(featured.id),
-        onOpen:featured==null||_resolving?null:()=>_openEvent(featured),
-        onFavorite:featured==null?null:()=>unawaited(_toggleFavorite(featured)),
-        onSearch:widget.onSearch),
-      const SizedBox(height:26),
-      Row(children:[
-        Expanded(child:Text(_league==null?'Sports events':'${_league!.label} events',
-          style:const TextStyle(fontSize:23,fontWeight:FontWeight.w700))),
-        IconButton(onPressed:_refresh,tooltip:'Refresh schedule',icon:const Icon(Icons.refresh)),
-      ]),
-      const SizedBox(height:12),
-      Wrap(spacing:8,runSpacing:8,children:[
-        for(final filter in SportsHubFilter.values)
-          ChoiceChip(label:Text(filter==SportsHubFilter.live?'Live now · ${events.where(sportsIsLive).length}':filter.label),
-            selected:_filter==filter,onSelected:(_)=>setState(()=>_filter=filter)),
-      ]),
+      _filterNavigation(events),
       const SizedBox(height:20),
       if(_scheduleStale)const Padding(padding:EdgeInsets.only(bottom:14),child:Text('Refresh unavailable. Showing last loaded schedule.',style:TextStyle(color:DesktopStyle.muted))),
-      if(_failedLeagues>0)Padding(padding:const EdgeInsets.only(bottom:14),
-        child:Text('Some league schedules are temporarily unavailable.',style:const TextStyle(color:DesktopStyle.muted))),
-      if(filtered.isEmpty)_empty(
-        _filter==SportsHubFilter.live?'No reported live events':_filter==SportsHubFilter.favorites?'No saved events in this view':_filter==SportsHubFilter.upcoming?'No upcoming events returned':'No events returned',
-        _filter==SportsHubFilter.favorites?'Bookmark an event to find it here.':'Try another competition or refresh the schedule.',
-        _filter==SportsHubFilter.favorites?Icons.bookmark_border:Icons.event_busy),
-      _section('Live now',live),
-      _section('Coming up',upcoming),
-      _section('Other events',other),
-      _section('Finished',finished),
+      if(_failedLeagues>0)const Padding(padding:EdgeInsets.only(bottom:14),
+        child:Text('Some league schedules are temporarily unavailable.',style:TextStyle(color:DesktopStyle.muted))),
+      if((isOverview||isLive)&&featured!=null)...[
+        SportsHero(event:featured,favorite:_favorites.contains(featured.id),
+          onOpen:_resolving?null:()=>_openEvent(featured),
+          onFavorite:()=>unawaited(_toggleFavorite(featured)),onSearch:null),
+        const SizedBox(height:24),
+      ]else if(isOverview||isLive)...[
+        _noLive(),
+        const SizedBox(height:24),
+      ],
+      if(isOverview||isLive)
+        _section('Live now',live,limit:_visibleLimit,more:()=>setState(()=>_visibleLimit+=12)),
+      if(isOverview)
+        _section('Coming up',featuredUpcoming(upcoming,limit:8),limit:8,more:null),
+      if(isOverview&&upcoming.length>8)
+        Align(alignment:Alignment.centerLeft,child:TextButton(onPressed:()=>_setFilter(SportsHubFilter.upcoming),child:const Text('View upcoming schedule'))),
+      if(_filter==SportsHubFilter.upcoming)...[
+        if(upcoming.isEmpty)_empty('No upcoming events returned','Refresh the schedule to check for new events.',Icons.event_busy),
+        _section('Upcoming events',upcoming,limit:_visibleLimit,more:()=>setState(()=>_visibleLimit+=12)),
+      ],
+      if(_filter==SportsHubFilter.favorites)...[
+        if(filtered.isEmpty)_empty('No saved events in this view','Bookmark an event to find it here.',Icons.bookmark_border),
+        _section('Saved events',filtered,limit:_visibleLimit,more:()=>setState(()=>_visibleLimit+=12)),
+      ],
+      if(isOverview&&finished.isNotEmpty)
+        _section('Recent results',finished.reversed.take(4).toList(),limit:4),
     ]);
   }
   @override Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    Row(children:[
-      const Expanded(child:Text('Competitions',style:TextStyle(fontSize:15,fontWeight:FontWeight.w600,color:DesktopStyle.muted))),
-    ]),
-    const SizedBox(height:8),
-    Wrap(spacing:10,runSpacing:8,children:[
-      ChoiceChip(avatar:const Icon(Icons.grid_view,size:18),label:const Text('All sports'),
-        selected:_league==null,onSelected:(_)=>_select(null)),
-      for(final league in _catalog.competitions)
-        ChoiceChip(avatar:Icon(sportIcon(league),size:18),label:Text('${league.sport} · ${league.label}'),
-          selected:_league==league,onSelected:(_)=>_select(league)),
-    ]),
+    _sportNavigation(),
     const SizedBox(height:20),
     if(_loadingDirectory||_resolving||_scheduleRefreshing)const LinearProgressIndicator(minHeight:2),
     FutureBuilder<List<SportsEvent>>(future:_events,builder:(context,snapshot){

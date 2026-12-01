@@ -17,6 +17,26 @@ SportsEvent? featuredSportsEvent(List<SportsEvent> events){
   return null;
 }
 
+/// A small, balanced preview rather than hundreds of cards from one league.
+List<SportsEvent> featuredUpcoming(List<SportsEvent> events,{int limit=8}){
+  final groups=<String,List<SportsEvent>>{};
+  for(final event in events.where(sportsIsUpcoming)){
+    final group=switch(event.league.sport){'MMA'||'Boxing'=>'Combat sports',_=>event.league.sport};
+    groups.putIfAbsent(group,()=>[]).add(event);
+  }
+  final result=<SportsEvent>[];
+  for(var index=0;result.length<limit;index++){
+    var added=false;
+    for(final rows in groups.values){
+      if(index>=rows.length)continue;
+      result.add(rows[index]);added=true;
+      if(result.length>=limit)break;
+    }
+    if(!added)break;
+  }
+  return result..sort((a,b)=>(a.start??DateTime(9999)).compareTo(b.start??DateTime(9999)));
+}
+
 List<SportsEvent> filterSportsEvents(List<SportsEvent> events,SportsHubFilter filter,Set<String> favorites)=>
   events.where((e)=>switch(filter){
     SportsHubFilter.all=>true,
