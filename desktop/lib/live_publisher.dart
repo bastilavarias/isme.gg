@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'live_sources.dart';
+import 'live_channel_catalog.dart';
 import 'sports_catalog.dart';
 
 /// Publisher-owned directory, independent of the sports metadata service.
@@ -45,6 +46,7 @@ class PublisherDirectory implements LiveFeedProvider {
   }
 
   static List<PublishedBroadcast> parse(Object? data,DateTime now){
+    if(data is Map&&data['version']==3)data=LiveChannelCatalog.join(data);
     if(data is! Map||![1,2].contains(data['version'])||data['broadcasts'] is! List){
       throw const FormatException('Invalid publisher directory');
     }

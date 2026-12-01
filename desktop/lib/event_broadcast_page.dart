@@ -11,7 +11,8 @@ import 'event_broadcast_discovery.dart';
 export 'event_broadcast_discovery.dart';
 
 class EventBroadcastPanel extends StatefulWidget{
-  const EventBroadcastPanel({super.key,required this.event,required this.onSelected,this.search,this.ready,this.prefs});
+  const EventBroadcastPanel({super.key,required this.event,required this.onSelected,this.search,this.ready,this.prefs,this.broadcasterLabels=const []});
+  final List<String> broadcasterLabels;
   final ValueChanged<AceLiveResult> onSelected;
   final SharedPreferences? prefs;
   final SportsEvent event;
@@ -93,6 +94,12 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
             const SizedBox(width:10),
             FilledButton(onPressed:_loading||_selecting?null:()=>unawaited(_discover(manual:true)),child:const Text('Search')),
           ]),
+          if(widget.broadcasterLabels.isNotEmpty)...[
+            const SizedBox(height:12),
+            Text('Scheduled broadcasters: ${widget.broadcasterLabels.join(' · ')}',
+              maxLines:3,overflow:TextOverflow.ellipsis,style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
+            const Text('Schedule metadata only; availability varies by region.',style:TextStyle(color:DesktopStyle.muted,fontSize:11)),
+          ],
           const SizedBox(height:20),
 
           if(!_loading&&(_results.isNotEmpty||(_showChannels&&_related.isNotEmpty))&&!liveP2pAcknowledged(widget.prefs))const LiveP2pNotice(),

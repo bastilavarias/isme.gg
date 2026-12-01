@@ -12,7 +12,8 @@ enum SportLeague {
 
 class SportsEvent {
   const SportsEvent({required this.id, required this.title, required this.league,
-    required this.start, required this.status,this.artwork,this.homeTeam,this.awayTeam,this.statusSource='TheSportsDB',this.providerAliases=const []});
+    required this.start, required this.status,this.artwork,this.homeTeam,this.awayTeam,this.statusSource='TheSportsDB',this.providerAliases=const [],this.broadcasterLabels=const []});
+  final List<String> broadcasterLabels;
   final List<String> providerAliases;
   Set<String> get broadcastKeys=>{
     if(RegExp(r'^\d{1,20}$').hasMatch(id))'thesportsdb:$id',
@@ -77,9 +78,23 @@ class NbaScoreboard {
       final normalized= name.contains('POSTPONED')||name.contains('CANCELED')||name.contains('CANCELLED')||name.contains('SUSPENDED')
         ?'PST':type['completed']==true||state=='post'?'FT':state=='in'?'LIVE':state=='pre'?'NS':'';
       String? home,away;
+      final broadcasters=<String>{};
       final competitions=row['competitions'];
       if(competitions is List&&competitions.isNotEmpty&&competitions.first is Map){
-        final competitors=(competitions.first as Map)['competitors'];
+        final competition=competitions.first as Map;
+        final listings=competition['broadcasts'];
+        if(listings is List){
+          for(final listing in listings.whereType<Map>().take(20)){
+            final names=listing['names'];
+            final market=SportsEvent.teamName(listing['market']);
+            if(names is! List)continue;
+            for(final raw in names.take(10)){
+              final name=SportsEvent.teamName(raw);
+              if(name!=null)broadcasters.add(market==null?name:'$name ($market)');
+            }
+          }
+        }
+        final competitors=competition['competitors'];
         if(competitors is List){
           for(final entry in competitors.whereType<Map>()){
             final team=entry['team'];
@@ -91,7 +106,7 @@ class NbaScoreboard {
         }
       }
       events.add(SportsEvent(id:'espn-nba:$id',title:home!=null&&away!=null?'$home vs $away':title,
-        league:SportLeague.nba,start:start,status:normalized,homeTeam:home,awayTeam:away,statusSource:'ESPN'));
+        league:SportLeague.nba,start:start,status:normalized,homeTeam:home,awayTeam:away,statusSource:'ESPN',broadcasterLabels:broadcasters.take(20).toList(growable:false)));
     }
     return events;
   }
@@ -122,6 +137,7 @@ class NbaScoreboard {
         start:fresh.start,status:fresh.status.isEmpty?old.status:fresh.status,
         artwork:old.artwork,homeTeam:old.homeTeam??fresh.homeTeam,awayTeam:old.awayTeam??fresh.awayTeam,
         statusSource:fresh.status.isEmpty?old.statusSource:fresh.statusSource,
+        broadcasterLabels:{...old.broadcasterLabels,...fresh.broadcasterLabels}.take(20).toList(growable:false),
         providerAliases:{...old.providerAliases,
           if(old.id==fresh.id||(old.start!=null&&fresh.start!=null&&old.start!.difference(fresh.start!).abs()<=const Duration(minutes:30)))...fresh.broadcastKeys,
         }.toList(growable:false));
@@ -187,6 +203,35 @@ class SportsCatalog {
       (a.start ?? DateTime(9999)).compareTo(b.start ?? DateTime(9999)));
     _cache[league] = (at:_clock(),events:events);
     return events;
+  }
+
+  /// Informational TV schedule only. Never resolve a media URI by name.
+  static List<String> parseBroadcasters(Object? data,String eventId){
+    if(data is! Map||data['tvevent'] is! List)return [];
+    final result=<String>{};
+    for(final row in (data['tvevent'] as List).whereType<Map>().take(100)){
+      if(row['idEvent']?.toString()!=eventId)continue;
+      final name=SportsEvent.teamName(row['strChannel']);
+      final country=SportsEvent.teamName(row['strCountry']);
+      if(name!=null)result.add(country==null?name:'$name ($country)');
+    }
+    return result.take(20).toList(growable:false);
+  }
+
+  Future<List<String>> broadcasterLabels(SportsEvent event)async{
+    final labels=<String>{...event.broadcasterLabels};
+    final ids=event.broadcastKeys.where((key)=>RegExp(r'^thesportsdb:\d{1,20}$').hasMatch(key));
+    if(ids.length==1){
+      final id=ids.single.split(':').last;
+      try{
+        final url=Uri.https('www.thesportsdb.com','/api/v1/json/123/lookuptv.php',{'id':id});
+        final response=await _client.get(url).timeout(const Duration(seconds:5));
+        if(response.statusCode==200&&response.bodyBytes.length<=256*1024){
+          labels.addAll(parseBroadcasters(jsonDecode(response.body),id));
+        }
+      }catch(_){/* Metadata is optional; never block playback. */}
+    }
+    return labels.take(20).toList(growable:false);
   }
 
   static List<SportsEvent> parseEvents(dynamic data, SportLeague league) {

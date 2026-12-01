@@ -151,6 +151,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   LiveFeed? _eventFeed;
   bool _choosing=false,_waitingP2p=false;
   int _eventAttempt=0;
+  List<String> _broadcasterLabels=const [];
 
   @override
   void initState() {
@@ -167,8 +168,20 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     _activeAceTitle=widget.aceTitle;
     if(widget.event==null)_startupTimer=Timer(const Duration(seconds:45),_fail);
     _pollTimer = Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_poll()));
-    if(widget.event!=null)unawaited(_resolveEvent());
-    else unawaited(_open());
+    final event=widget.event;
+    if(event!=null){
+      _broadcasterLabels=event.broadcasterLabels;
+      unawaited(_resolveEvent());
+      unawaited(_loadBroadcasters(event));
+    }else unawaited(_open());
+  }
+
+  Future<void> _loadBroadcasters(SportsEvent event)async{
+    final catalog=SportsCatalog();
+    try{
+      final labels=await catalog.broadcasterLabels(event);
+      if(mounted)setState(()=>_broadcasterLabels=labels);
+    }finally{catalog.close();}
   }
 
   Future<void> _resolveEvent()async{
@@ -380,7 +393,8 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
           ])),
         ))),
         if(_choosing&&widget.event!=null)EventBroadcastPanel(
-          event:widget.event!,prefs:widget.prefs,onSelected:_selectEventBroadcast),
+          event:widget.event!,prefs:widget.prefs,onSelected:_selectEventBroadcast,
+          broadcasterLabels:_broadcasterLabels),
         if (_error != null) Center(child: Card(child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [

@@ -36,6 +36,33 @@ References: https://docs.acestream.net/developers/search/ and https://docs.acest
 
 Mock tests cover grouped/flat search, deduplication, local session creation and stop, invalid or remote URLs, unsupported streams and unavailable engine. Real engine search and Windows playback require local integration testing.
 
+## Broadcaster metadata and channel catalog (v3)
+
+TheSportsDB's documented lookuptv.php?id=EVENT_ID supplies optional broadcaster names and territory labels for an exact TheSportsDB event. Existing experimental ESPN NBA scoreboard records may also supply broadcaster names. Those labels appear in the discovery overlay only when available; neither label is a media URL or a verified entitlement. The lookup runs separately from playback. Missing metadata does not stop Watch. The free lookup returned no TV records for the sampled NBA event on 2026-12-01.
+
+A trusted publisher can now supply a v3 directory at the existing app-managed directory endpoint. Version 3 separates reusable channel entries (extended M3U text in channelCatalog) from event coverage (broadcasts records with channelIds). The catalog and schedule are fetched atomically from the same publisher HTTPS document. IDs are scoped to that document; there is no cross-publisher or fuzzy name matching. The same event identity, league, coverage window and expiry checks as v2 apply. There is no new user setting or playlist URL input.
+
+Illustrative contract (not a playable sports feed):
+
+```json
+{
+  "version": 3,
+  "channelCatalog": "#EXTM3U\n#EXTINF:-1 tvg-id=\"community-sports\" native-playback=\"true\",Community Sports\nhttps://publisher.example/live.m3u8",
+  "broadcasts": [{
+    "contentId": "community-fixture",
+    "eventKeys": ["thesportsdb:123"],
+    "leagueId": "4387",
+    "startsAt": "2026-12-01T11:00:00Z",
+    "endsAt": "2026-12-01T14:00:00Z",
+    "expiresAt": "2026-12-01T15:00:00Z",
+    "nativePlayback": true,
+    "channelIds": ["community-sports"]
+  }]
+}
+```
+
+Only entries with explicit native-playback="true" are accepted. The catalog supports HTTPS HLS/DASH and explicitly permitted Ace entries; the latter require peer-redistribution="true" on the entry and peerRedistribution=true on the schedule. Unsupported options, custom HTTP headers, missing IDs and malformed entries are ignored. Direct media manifests remain subject to the existing availability probe. Catalogs are bounded to 192 KiB, 500 entries and 12 sources per channel, inside the existing 256 KiB directory response limit. Publisher declarations are not independently verified rights or proof of current video content. No actual sports broadcaster or populated playlist is bundled. The existing Ace search and manual search remain separate fallbacks.
+
 ## Independent publisher directories (v1 and v2)
 
 The directory is a trusted publisher-operated HTTPS JSON document. The maintainer can provide up to eight public authorized endpoints with the build-time ISME_LIVE_DIRECTORIES value (comma-separated). The desktop UI does not read old manually saved publisher URLs, ask for content IDs or expose source configuration. Directories refresh automatically when Livestream opens and each minute while it is active. No verified default sports publisher is bundled; the schedule and general Ace Search still operate independently.
