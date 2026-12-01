@@ -36,6 +36,7 @@ class LocalLiveFeedProvider implements LiveFeedProvider {
     if(list.length>=12)throw StateError('Source limit reached');
     list.add(feed);
   }
+  bool contains(String eventId,Uri uri)=>_feeds[eventId]?.any((feed)=>feed.uri==uri)??false;
   void remove(String eventId,Uri uri){
     _feeds[eventId]?.removeWhere((item)=>item.uri==uri);
   }

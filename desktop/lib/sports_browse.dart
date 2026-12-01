@@ -4,6 +4,7 @@ import 'desktop_style.dart';
 import 'sports_catalog.dart';
 import 'live_sources.dart';
 import 'event_sources.dart';
+import 'live_publisher.dart';
 
 class SportsBrowse extends StatefulWidget {
   const SportsBrowse({super.key,this.catalog,this.onPlaySource});
@@ -14,15 +15,66 @@ class SportsBrowse extends StatefulWidget {
 class _SportsBrowseState extends State<SportsBrowse>{
   late final SportsCatalog _catalog=widget.catalog??SportsCatalog();
   final _local=LocalLiveFeedProvider();
-  late final _resolver=LiveSourceResolver([_local]);
+  final _publisher=PublisherDirectory();
+  late final _resolver=LiveSourceResolver([_publisher,_local]);
+  bool _loadingDirectory=false;
   SportLeague _league=SportLeague.nba;
   late Future<List<SportsEvent>> _events;
   DateTime? _lastRefresh;
   @override void initState(){super.initState();_events=_catalog.load(_league);}
-  @override void dispose(){if(widget.catalog==null)_catalog.close();_resolver.close();super.dispose();}
+  @override void dispose(){if(widget.catalog==null)_catalog.close();_publisher.close();_resolver.close();super.dispose();}
   Future<void> _openSources(SportsEvent event)async{
     final feed=await showDialog<LiveFeed>(context:context,builder:(_)=>EventSourcesDialog(event:event,local:_local,resolver:_resolver));
     if(mounted&&feed!=null)widget.onPlaySource?.call(feed);
+  }
+  Future<void> _configurePublisher()async{
+    var input=_publisher.endpoint?.toString()??'';
+    final endpoint=await showDialog<Uri>(context:context,builder:(dialogContext)=>AlertDialog(
+      title:const Text('Publisher directory'),
+      content:SizedBox(width:520,child:Column(mainAxisSize:MainAxisSize.min,children:[
+        const Text('Enter a trusted publisher’s HTTPS directory URL. This imports feeds explicitly published for third-party native playback.'),
+        TextFormField(initialValue:input,onChanged:(value)=>input=value,decoration:const InputDecoration(labelText:'HTTPS directory URL')),
+      ])),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Cancel')),
+        FilledButton(onPressed:(){
+          final endpoint=PublisherDirectory.parseEndpoint(input);
+          if(endpoint==null){
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Enter a valid HTTPS directory URL.')));
+            return;
+          }
+          Navigator.pop(dialogContext,endpoint);
+        },child:const Text('Connect')),
+      ],
+    )));
+    if(!mounted||endpoint==null)return;
+    setState(()=>_loadingDirectory=true);
+    try{
+      await _publisher.load(endpoint);
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Loaded ${_publisher.count} active broadcasts.')));
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Publisher directory unavailable or invalid. Existing directory retained.')));
+    }finally{if(mounted)setState(()=>_loadingDirectory=false);}
+  }
+  Future<void> _joinContent()async{
+    var input='';
+    final id=await showDialog<String>(context:context,builder:(dialogContext)=>AlertDialog(
+      title:const Text('Open live content ID'),
+      content:TextField(onChanged:(value)=>input=value,decoration:const InputDecoration(labelText:'Publisher content ID')),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Cancel')),
+        FilledButton(onPressed:()=>Navigator.pop(dialogContext,input.trim()),child:const Text('Open')),
+      ],
+    ));
+    if(!mounted||id==null||id.isEmpty)return;
+    setState(()=>_loadingDirectory=true);
+    try{
+      final candidates=await _publisher.content(id);
+      final feed=await _resolver.firstAvailable(candidates);
+      if(!mounted)return;
+      if(feed!=null){widget.onPlaySource?.call(feed);}
+      else{ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No active playable broadcast for that content ID.')));}
+    }finally{if(mounted)setState(()=>_loadingDirectory=false);}
   }
   void _select(SportLeague league){
     if(league==_league)return;
@@ -40,6 +92,19 @@ class _SportsBrowseState extends State<SportsBrowse>{
   }
   @override Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     const Text('Sports events',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600)),
+    if(widget.onPlaySource!=null)...[
+      const SizedBox(height:12),
+      Wrap(spacing:8,runSpacing:8,children:[
+        OutlinedButton.icon(onPressed:_loadingDirectory?null:_configurePublisher,icon:const Icon(Icons.public),
+          label:Text(_publisher.endpoint==null?'Connect publisher':'Change publisher')),
+        OutlinedButton.icon(onPressed:_loadingDirectory||_publisher.endpoint==null?null:_joinContent,
+          icon:const Icon(Icons.key),label:const Text('Open content ID')),
+        if(_publisher.endpoint!=null)TextButton(onPressed:_loadingDirectory?null:()=>setState(_publisher.clear),
+          child:const Text('Disconnect publisher')),
+      ]),
+      if(_loadingDirectory)const LinearProgressIndicator(),
+      if(_publisher.endpoint!=null)Text('${_publisher.count} active published broadcasts',style:const TextStyle(color:DesktopStyle.muted)),
+    ],
     const SizedBox(height:12),
     Wrap(spacing:8,runSpacing:8,children:[
       for(final league in SportLeague.values)

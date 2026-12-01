@@ -52,7 +52,7 @@ class _EventSourcesDialogState extends State<EventSourcesDialog>{
               title:Text(feed.label),
               subtitle:Text(feed.protocol==LiveProtocol.hls?'HLS · Direct':'MPEG-DASH · Direct'),
               onTap:_busy?null:()=>_play([feed]),
-              trailing:IconButton(tooltip:'Remove local source',icon:const Icon(Icons.delete_outline),
+              trailing:!widget.local.contains(widget.event.id,feed.uri)?const Icon(Icons.cloud_outlined):IconButton(tooltip:'Remove local source',icon:const Icon(Icons.delete_outline),
                 onPressed:_busy?null:(){
                   widget.local.remove(widget.event.id,feed.uri);
                   setState(()=>_sources=widget.resolver.sources(widget.event.id));

@@ -26,6 +26,37 @@ Reference: https://www.thesportsdb.com/docs/api and https://api.thesportsdb.com/
 
 Click any sports event to open its source picker. The `LiveFeedProvider` interface accepts event-specific source adapters; the current local provider stores explicitly supplied sources in memory while the Livestream page is open, including labels and engine compatibility. Add authorized direct HTTPS HLS or DASH manifests, then choose a source or use Auto select available source. The resolver probes configured manifests in insertion order, rejects redirects and non-manifest responses, and skips unavailable sources. This is pre-playback fallback, not seamless failover after video decoding begins. Signed URLs are not persisted. No site-specific extraction, broadcast rights, automatic sports feeds or peer redistribution for custom manifests are implemented.
 
+## Independent publisher directories (v1)
+
+The directory is an opt-in HTTPS JSON document operated by a trusted content publisher. On Livestream, select Connect publisher, supply its directory URL, and connect. The event picker matches TheSportsDB event IDs to the publisher's entries. Open content ID also looks up an individual broadcast directly, including one that is absent from the current sports schedule. The IDs are publisher-scoped and are not Ace Stream identifiers.
+
+Example contract (illustrative identifiers and URLs, not a working broadcast):
+
+```json
+{
+  "version": 1,
+  "broadcasts": [
+    {
+      "contentId": "publisher-match-123",
+      "eventId": "123",
+      "nativePlayback": true,
+      "expiresAt": "2026-12-02T00:00:00Z",
+      "sources": [
+        {
+          "label": "Primary",
+          "protocol": "hls",
+          "url": "https://publisher.example/live.m3u8"
+        }
+      ]
+    }
+  ]
+}
+```
+
+Replace example values with a publisher-assigned content ID, the actual event ID, a UTC expiry within seven days of import, and an authorized HTTPS media manifest. The publisher is responsible for producing, hosting, updating, and authorizing the media and directory. The nativePlayback field is the publisher's declaration, not independent proof of rights. Only connect trusted publishers. Up to 500 records, 12 sources per record and 256 KiB per directory response; no directory redirects. The resolver ignores expired records and uses the existing manifest availability probe. Reconnect to refresh; source URLs and directory data remain in memory while the sports page is open.
+
+This adds the directory/discovery layer, not the source-node ingest or a new P2P protocol. Publisher feeds play directly via HLS/DASH; the current peer experiment remains limited to its fixed public demo. No public publisher directory, new sports content, Ace Stream network compatibility, automatic peer discovery, or verified end-to-end Windows playback is supplied by this change.
+
 ## Two-session test
 
 1. Launch two development instances (or two trusted computers on the same LAN). Open Livestream → Play Peer-assisted HLS in both.
