@@ -53,6 +53,12 @@ try {
     & (Join-Path $root 'desktop\prepare-engine.ps1') -BundleRuntime -Force:$Engine -ValidateOnly:$PreparedEngine
     $engineTarget = Join-Path $root 'desktop\native-engine\target'
     $env:ISME_DESKTOP_ENGINE = $engineTarget
+    # Provision Ace only for interactive development launches, never on CI or
+    # packaging jobs. Movie playback remains usable if the optional install fails.
+    if (!$Test -and !$Build) {
+        try { & (Join-Path $root 'desktop\prepare-ace.ps1') }
+        catch { Write-Warning "Live network dependency unavailable: $($_.Exception.Message)" }
+    }
     . (Join-Path $root 'desktop\engine-tools.ps1')
     $go = Get-LiveEngineGo
     Push-Location (Join-Path $root 'desktop\live-engine')

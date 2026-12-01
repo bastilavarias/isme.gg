@@ -10,6 +10,12 @@ void main(){
       r'C:\Users\Example\AppData\Roaming\ACEStream\ace_engine.exe',
     ]);
   });
+  test('console executable candidates use the same documented directories',(){
+    expect(AceRuntime.engineCandidates(r'D:\Programs\ACEStream',null,console:true),[
+      r'D:\Programs\ACEStream\engine\ace_console.exe',
+      r'D:\Programs\ACEStream\ace_console.exe',
+    ]);
+  });
   test('rejects relative, UNC and traversing paths',(){
     expect(AceRuntime.engineCandidates(r'\\remote\share',null),isEmpty);
     expect(AceRuntime.engineCandidates(r'..\engine',null),isEmpty);

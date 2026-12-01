@@ -44,7 +44,7 @@ class AceRuntime {
     finally{client.close();}
   }
 
-  static List<String> engineCandidates(String? registered,String? appData){
+  static List<String> engineCandidates(String? registered,String? appData,{bool console=false}){
     final paths=<String>{};
     void add(String? root){
       final path=root?.trim();
@@ -52,8 +52,9 @@ class AceRuntime {
       if(path==null||!RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(path))return;
       final clean=path.replaceAll('/',r'\').replaceFirst(RegExp(r'\\+$'),'');
       if(clean.split(r'\').any((part)=>part=='.'||part=='..'))return;
-      paths.add('$clean\\engine\\ace_engine.exe');
-      paths.add('$clean\\ace_engine.exe');
+      final executable=console?'ace_console.exe':'ace_engine.exe';
+      paths.add('$clean\\engine\\$executable');
+      paths.add('$clean\\$executable');
     }
     add(registered);
     if(appData!=null&&appData.isNotEmpty)add('$appData\\ACEStream');
@@ -81,12 +82,15 @@ class AceRuntime {
   static Future<AceRuntimeStatus> _start()async{
     if(await reachable())return await healthy()?AceRuntimeStatus.ready:AceRuntimeStatus.failed;
     if(!Platform.isWindows)return AceRuntimeStatus.unsupported;
-    final candidates=engineCandidates(await _registeredPath(),Platform.environment['APPDATA']);
+    final registered=await _registeredPath();
+    final appData=Platform.environment['APPDATA'];
+    final candidates=[...engineCandidates(registered,appData,console:true),...engineCandidates(registered,appData)];
     for(final path in candidates){
       if(!await File(path).exists())continue;
       try{
         // Retain the vendor's normal startup, UI and settings.
-        await Process.start(path,[],workingDirectory:File(path).parent.path,
+        final args=path.toLowerCase().endsWith('ace_console.exe')?['--client-console']:<String>[];
+        await Process.start(path,args,workingDirectory:File(path).parent.path,
           mode:ProcessStartMode.detached);
         for(var i=0;i<20;i++){
           if(await healthy())return AceRuntimeStatus.ready;
