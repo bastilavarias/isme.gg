@@ -23,8 +23,9 @@ acestream://$hash
 #EXTVLCOPT:http-referrer=https://example.org
 https://publisher.example/headers.m3u8
 ''';
+  String eventId(SportLeague league)=>league.hasSportsDb?'123':league==SportLeague.pool?'wpa:${'a'*32}':'${league.espnKey}:123';
   Map<String,dynamic> schedule(SportLeague league,{String id='community-a',bool peer=true})=> {
-    'contentId':'fixture-1','eventKeys':['thesportsdb:123'],'leagueId':league.id,
+    'contentId':'fixture-1','eventKeys':[league.hasSportsDb?'thesportsdb:123':eventId(league)],'leagueId':league.id,
     'startsAt':'2026-12-01T11:00:00Z','endsAt':'2026-12-01T14:00:00Z',
     'expiresAt':'2026-12-01T15:00:00Z','nativePlayback':true,
     'channelIds':[id],'peerRedistribution':peer,
@@ -42,13 +43,13 @@ https://publisher.example/headers.m3u8
     for(final league in SportLeague.values){
       final parsed=PublisherDirectory.parse({'version':3,'channelCatalog':playlist,
         'broadcasts':[schedule(league)]},now).single;
-      final event=SportsEvent(id:'123',title:'Community fixture',league:league,start:start,status:'LIVE');
+      final event=SportsEvent(id:eventId(league),title:'Community fixture',league:league,start:start,status:'LIVE');
       expect(parsed.covers(event,now),isTrue);
       expect(parsed.feeds.map((f)=>f.protocol),[LiveProtocol.hls,LiveProtocol.ace]);
       expect(parsed.feeds.first.uri.path,'/community.m3u8');
       expect(parsed.covers(event,start.add(const Duration(hours:3))),isFalse);
       expect(parsed.covers(SportsEvent(id:'999',title:event.title,league:league,start:start,status:'LIVE'),now),isFalse);
-      expect(parsed.covers(SportsEvent(id:'123',title:event.title,league:league,start:start,status:'FT'),now),isFalse);
+      expect(parsed.covers(SportsEvent(id:eventId(league),title:event.title,league:league,start:start,status:'FT'),now),isFalse);
     }
   });
 

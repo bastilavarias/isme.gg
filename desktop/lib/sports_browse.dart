@@ -67,9 +67,12 @@ class _SportsBrowseState extends State<SportsBrowse>{
   Future<LiveFeed?> _resolveEventFeed(SportsEvent event)async{
     if(_registry.endpoints.isEmpty&&widget.registry==null)return null;
     try{
+      final listingsTask=_catalog.broadcastListings(event);
       await _registry.refresh();
       final candidates=await _registry.eventSources(event);
-      return await _resolver.firstAvailable(candidates,allowMappedAce:widget.onWatchEvent!=null);
+      final listings=await listingsTask;
+      final ranked=LiveSourceResolver.prioritizeBroadcasters(candidates,listings.map((r)=>r.channelKey).whereType<String>());
+      return await _resolver.firstAvailable(ranked,allowMappedAce:widget.onWatchEvent!=null);
     }catch(_){return null;}
   }
   Future<void> _openEvent(SportsEvent event)async{
@@ -88,6 +91,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
       }finally{if(mounted)setState(()=>_resolving=false);}
       return;
     }
+    final broadcasterTask=_catalog.broadcasterLabels(event);
     await showDialog<void>(context:context,builder:(dialogContext)=>AlertDialog(
       title:Text(event.title),
       content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -96,6 +100,12 @@ class _SportsBrowseState extends State<SportsBrowse>{
         ]),
         const SizedBox(height:12),
         Text(sportsTime(dialogContext,event),style:const TextStyle(color:DesktopStyle.muted)),
+        const SizedBox(height:12),
+        FutureBuilder<List<String>>(future:broadcasterTask,builder:(context,snapshot){
+          final names=snapshot.data??event.broadcasterLabels;
+          return Text(names.isEmpty?(snapshot.connectionState==ConnectionState.done?'Scheduled broadcasters not available.':'Checking broadcaster schedule…'):'Scheduled broadcasters: ${names.join(' · ')}',
+            maxLines:5,overflow:TextOverflow.ellipsis,style:const TextStyle(color:DesktopStyle.muted));
+        }),
         const SizedBox(height:16),
         Text(event.statusLabel=='Finished'?'This event has ended.':
           sportsIsUpcoming(event)?'This event has not started yet.':
@@ -106,11 +116,16 @@ class _SportsBrowseState extends State<SportsBrowse>{
   }
   Future<List<SportsEvent>> _loadEvents({bool refresh=false})async{
     final generation=++_loadGeneration;
-    final leagues=_league==null?SportLeague.values:[_league!];
-    final results=await Future.wait(leagues.map((league)async{
-      try{return await _catalog.load(league,refresh:refresh);}
-      catch(_){return null;}
-    }));
+    final leagues=_league==null?_catalog.competitions:[_league!];
+    final results=<List<SportsEvent>?>[];
+    // Bound competition-level concurrency as the catalog grows.
+    for(var i=0;i<leagues.length;i+=4){
+      results.addAll(await Future.wait(leagues.skip(i).take(4).map((league)async{
+        try{return await _catalog.load(league,refresh:refresh);}
+        catch(_){return null;}
+      })));
+      if(!mounted||generation!=_loadGeneration)return [];
+    }
     final failures=results.where((r)=>r==null).length;
     if(generation==_loadGeneration)_failedLeagues=failures;
     if(failures==leagues.length)throw StateError('Schedule unavailable');
@@ -228,7 +243,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
     Wrap(spacing:10,runSpacing:8,children:[
       ChoiceChip(avatar:const Icon(Icons.grid_view,size:18),label:const Text('All sports'),
         selected:_league==null,onSelected:(_)=>_select(null)),
-      for(final league in SportLeague.values)
+      for(final league in _catalog.competitions)
         ChoiceChip(avatar:Icon(sportIcon(league),size:18),label:Text('${league.sport} · ${league.label}'),
           selected:_league==league,onSelected:(_)=>_select(league)),
     ]),
@@ -245,7 +260,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
       return _hub(snapshot.data??const <SportsEvent>[]);
     }),
     const SizedBox(height:16),
-    Text('Schedules from TheSportsDB${_catalog.experimentalNbaScoreboard?' · NBA scoreboard: ESPN (experimental)':''} · local times · broadcast availability varies by provider and region.',
+    Text('Schedules from TheSportsDB · WPA calendar${_catalog.experimentalNbaScoreboard?' · ESPN scoreboards (experimental)':''} · local times · broadcast availability varies by provider and region.',
       style:TextStyle(color:DesktopStyle.muted,fontSize:12)),
   ]);
 }

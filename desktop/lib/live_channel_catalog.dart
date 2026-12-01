@@ -15,7 +15,7 @@ class LiveChannelCatalog {
       throw const FormatException('Invalid M3U channel catalog');
     }
     final channels=<String,List<Map<String,dynamic>>>{};
-    String? pendingId,pendingLabel;
+    String? pendingId,pendingLabel,pendingBroadcaster;
     bool peer=false;
     var entries=0;
     for(final raw in lines.skip(1)){
@@ -23,7 +23,7 @@ class LiveChannelCatalog {
       if(line.isEmpty)continue;
       if(line.startsWith('#EXTINF:')){
         if(++entries>500)throw const FormatException('Too many channels');
-        pendingId=null;pendingLabel=null;peer=false;
+        pendingId=null;pendingLabel=null;pendingBroadcaster=null;peer=false;
         // Find the first unquoted comma separating attributes from the label.
         var quoted=false,separator=-1;
         for(var i=0;i<line.length;i++){
@@ -44,6 +44,7 @@ class LiveChannelCatalog {
         if(duplicate||!_id.hasMatch(id)||label.isEmpty||label.length>80||
           attributes['native-playback']!='true')continue;
         pendingId=id;pendingLabel=label;
+        pendingBroadcaster=LiveFeed.validBroadcasterKey(attributes['broadcaster-key']);
         peer=attributes['peer-redistribution']=='true';
         continue;
       }
@@ -52,8 +53,8 @@ class LiveChannelCatalog {
         if(!line.startsWith('#EXTGRP:')){pendingId=null;pendingLabel=null;}
         continue;
       }
-      final id=pendingId,label=pendingLabel;
-      pendingId=null;pendingLabel=null;
+      final id=pendingId,label=pendingLabel,broadcaster=pendingBroadcaster;
+      pendingId=null;pendingLabel=null;pendingBroadcaster=null;
       if(id==null||label==null||line.length>4096)continue;
       final uri=Uri.tryParse(line);
       if(uri==null)continue;
@@ -71,6 +72,7 @@ class LiveChannelCatalog {
       final source=feed.protocol==LiveProtocol.ace
         ?<String,dynamic>{'label':feed.label,'protocol':'ace','infohash':feed.aceInfohash,'peerRedistribution':true}
         :<String,dynamic>{'label':feed.label,'protocol':feed.protocol.name,'url':feed.uri.toString()};
+      if(broadcaster!=null)source['broadcasterKey']=broadcaster;
       if(!sources.any((s)=>s['protocol']==source['protocol']&&
         s['url']==source['url']&&s['infohash']==source['infohash']))sources.add(source);
     }

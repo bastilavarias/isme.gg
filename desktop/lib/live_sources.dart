@@ -5,7 +5,9 @@ import 'package:http/http.dart' as http;
 enum LiveProtocol { hls, dash, ace }
 
 class LiveFeed {
-  const LiveFeed({required this.label,required this.uri,required this.protocol});
+  const LiveFeed({required this.label,required this.uri,required this.protocol,this.broadcasterKey});
+  final String? broadcasterKey;
+  static String? validBroadcasterKey(Object? value)=>value is String&&RegExp(r'^thesportsdb-channel:\d{1,20}$').hasMatch(value)?value:null;
   final String label;
   final Uri uri;
   final LiveProtocol protocol;
@@ -14,20 +16,20 @@ class LiveFeed {
     RegExp(r'^[0-9a-f]{40}$').hasMatch(uri.host)?uri.host:null;
 
   /// Only called for a trusted publisher's explicit event mapping.
-  static LiveFeed? parseAce(String label,String hash){
+  static LiveFeed? parseAce(String label,String hash,{String? broadcasterKey}){
     if(label.trim().isEmpty||label.trim().length>80||
       !RegExp(r'^[0-9a-fA-F]{40}$').hasMatch(hash))return null;
-    return LiveFeed(label:label.trim(),uri:Uri(scheme:'acestream',host:hash.toLowerCase()),protocol:LiveProtocol.ace);
+    return LiveFeed(label:label.trim(),uri:Uri(scheme:'acestream',host:hash.toLowerCase()),protocol:LiveProtocol.ace,broadcasterKey:validBroadcasterKey(broadcasterKey));
   }
 
-  static LiveFeed? parse(String label,String raw,LiveProtocol protocol){
+  static LiveFeed? parse(String label,String raw,LiveProtocol protocol,{String? broadcasterKey}){
     if(protocol==LiveProtocol.ace)return null;
     final uri=Uri.tryParse(raw.trim());
     if(label.trim().isEmpty||label.trim().length>80||uri==null||
       uri.scheme!='https'||uri.host.isEmpty||uri.userInfo.isNotEmpty||uri.hasFragment)return null;
     final suffix=protocol==LiveProtocol.hls?'.m3u8':'.mpd';
     if(!uri.path.toLowerCase().endsWith(suffix))return null;
-    return LiveFeed(label:label.trim(),uri:uri,protocol:protocol);
+    return LiveFeed(label:label.trim(),uri:uri,protocol:protocol,broadcasterKey:validBroadcasterKey(broadcasterKey));
   }
 }
 
@@ -70,6 +72,13 @@ class LiveSourceResolver {
     }
     return result.values.toList(growable:false);
   }
+  /// Metadata can rank explicitly authorized event candidates, never create them.
+  static List<LiveFeed> prioritizeBroadcasters(List<LiveFeed> candidates,Iterable<String> keys){
+    final known=keys.toSet();
+    bool listed(LiveFeed feed)=>feed.broadcasterKey!=null&&known.contains(feed.broadcasterKey);
+    return [...candidates.where(listed),...candidates.where((feed)=>!listed(feed))];
+  }
+
   /// Probe in priority order. No redirects, credentials, source extraction,
   /// or unbounded body reads. A valid manifest is not proof of decoder success.
   Future<LiveFeed?> firstAvailable(List<LiveFeed> candidates,{bool allowMappedAce=false})async{

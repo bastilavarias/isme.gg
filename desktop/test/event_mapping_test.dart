@@ -63,15 +63,17 @@ void main(){
   });
   test('matching works for all configured competitions and probes direct media',()async{
     for(final league in SportLeague.values){
+      final id=league.hasSportsDb?'123':league==SportLeague.pool?'wpa:${'a'*32}':'${league.espnKey}:123';
+      final key=league.hasSportsDb?'thesportsdb:$id':id;
       final registry=LiveDirectoryRegistry(defaults:'https://publisher.example/directory.json',
         factory:()=>PublisherDirectory(clock:()=>now,client:MockClient((_)async=>
           http.Response(jsonEncode({'version':2,'broadcasts':[
-            row(keys:['thesportsdb:123'],league:league.id)
+            row(keys:[key],league:league.id)
           ]}),200))));
       final resolver=LiveSourceResolver([registry],client:MockClient((_)async=>http.Response('#EXTM3U\n#EXT-X-VERSION:3',200)));
       try{
         await registry.refresh();
-        final feeds=await registry.eventSources(event(id:'123',league:league));
+        final feeds=await registry.eventSources(event(id:id,league:league));
         expect(await resolver.firstAvailable(feeds),isNotNull);
       }finally{resolver.close();registry.close();}
     }

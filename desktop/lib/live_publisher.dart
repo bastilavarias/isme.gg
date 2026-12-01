@@ -75,9 +75,8 @@ class PublisherDirectory implements LiveFeedProvider {
         if(rawKeys is! List||rawKeys.isEmpty||rawKeys.length>8||
           rawLeague is! String||!SportLeague.values.any((l)=>l.id==rawLeague)||
           start is! String||end is! String||!start.endsWith('Z')||!end.endsWith('Z'))continue;
-        final keyPattern=RegExp(r'^(?:thesportsdb|espn-nba):\d{1,20}$');
-        if(rawKeys.any((k)=>k is! String||!keyPattern.hasMatch(k)||
-          (k.startsWith('espn-nba:')&&rawLeague!='4387')))continue;
+        final competition=SportLeague.values.singleWhere((l)=>l.id==rawLeague);
+        if(rawKeys.any((k)=>k is! String||!competition.acceptsEventKey(k)))continue;
         keys.addAll(rawKeys.cast<String>().toSet());
         leagueId=rawLeague;
         startsAt=DateTime.tryParse(start);endsAt=DateTime.tryParse(end);
@@ -90,19 +89,20 @@ class PublisherDirectory implements LiveFeedProvider {
         if(source is! Map)continue;
         final label=source['label'],url=source['url'],protocol=source['protocol'];
         if(label is! String)continue;
+        final broadcasterKey=LiveFeed.validBroadcasterKey(source['broadcasterKey']);
         if(protocol=='ace'){
           // Only v2 event-specific publisher mappings with an explicit
           // declaration permitting peer redistribution can reach Ace.
           final hash=source['infohash'];
           if(version!=2||source['peerRedistribution']!=true||hash is! String)continue;
-          final feed=LiveFeed.parseAce(label,hash);
+          final feed=LiveFeed.parseAce(label,hash,broadcasterKey:broadcasterKey);
           if(feed!=null&&seen.add(feed.uri))feeds.add(feed);
           continue;
         }
         if(url is! String||url.length>4096)continue;
         final mode=protocol=='hls'?LiveProtocol.hls:protocol=='dash'?LiveProtocol.dash:null;
         if(mode==null)continue;
-        final feed=LiveFeed.parse(label,url,mode);
+        final feed=LiveFeed.parse(label,url,mode,broadcasterKey:broadcasterKey);
         if(feed!=null&&seen.add(feed.uri))feeds.add(feed);
       }
       if(feeds.isEmpty||!ids.add(id))continue;

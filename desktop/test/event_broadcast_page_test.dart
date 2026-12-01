@@ -51,7 +51,7 @@ void main(){
           queries.add(term);return term==league.sport?[channel]:[];
         })));
       await tester.pumpAndSettle();
-      expect(queries,[fixture.title,league.label,league.sport]);
+      expect(queries,[fixture.title,...EventBroadcastMatcher.fallbackQueries(fixture)]);
       expect(find.text(channel.name),findsNothing);
       await tester.ensureVisible(find.text('Browse other channels'));
     await tester.tap(find.text('Browse other channels'));

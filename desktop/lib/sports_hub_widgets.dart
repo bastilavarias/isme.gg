@@ -25,21 +25,30 @@ List<SportsEvent> filterSportsEvents(List<SportsEvent> events,SportsHubFilter fi
     SportsHubFilter.favorites=>favorites.contains(e.id),
   }).toList();
 
-IconData sportIcon(SportLeague league)=>switch(league){
-  SportLeague.nba=>Icons.sports_basketball,
-  SportLeague.football=>Icons.sports_soccer,
-  SportLeague.ufc=>Icons.sports_mma,
-  SportLeague.f1=>Icons.sports_motorsports,
+IconData sportIcon(SportLeague league)=>switch(league.sport){
+  'Basketball'=>Icons.sports_basketball,
+  'Football'=>Icons.sports_soccer,
+  'American football'=>Icons.sports_football,
+  'MMA'||'Boxing'=>Icons.sports_mma,
+  'Motorsport'=>Icons.sports_motorsports,
+  'Baseball'=>Icons.sports_baseball,
+  'Ice hockey'=>Icons.sports_hockey,
+  'Tennis'=>Icons.sports_tennis,
+  'Volleyball'=>Icons.sports_volleyball,
+  'Golf'=>Icons.sports_golf,
+  _=>Icons.sports,
 };
 
-Color sportTint(SportLeague league)=>switch(league){
-  SportLeague.nba=>const Color(0xFF9B542B),
-  SportLeague.football=>const Color(0xFF276B52),
-  SportLeague.ufc=>const Color(0xFF873E46),
-  SportLeague.f1=>const Color(0xFF544987),
+Color sportTint(SportLeague league)=>switch(league.sport){
+  'Basketball'=>const Color(0xFF9B542B),
+  'Football'||'Billiards'||'Snooker'=>const Color(0xFF276B52),
+  'MMA'||'Boxing'=>const Color(0xFF873E46),
+  _=>const Color(0xFF544987),
 };
 
 String sportsTime(BuildContext context,SportsEvent event){
+  final date=event.calendarDate;
+  if(date!=null)return '${MaterialLocalizations.of(context).formatMediumDate(date)} · Tournament date';
   final start=event.start;
   if(start==null)return 'Time to be confirmed';
   final local=MaterialLocalizations.of(context);
