@@ -9,8 +9,9 @@ import 'live_directory_registry.dart';
 import 'sports_hub_widgets.dart';
 
 class SportsBrowse extends StatefulWidget {
-  const SportsBrowse({super.key,this.catalog,this.onPlaySource,this.prefs,this.registry,this.onSearch});
+  const SportsBrowse({super.key,this.catalog,this.onPlaySource,this.prefs,this.registry,this.onSearch,this.onWatchEvent});
   final VoidCallback? onSearch;
+  final Future<void> Function(SportsEvent)? onWatchEvent;
   final SharedPreferences? prefs;
   final LiveDirectoryRegistry? registry;
   final SportsCatalog? catalog;
@@ -78,6 +79,10 @@ class _SportsBrowseState extends State<SportsBrowse>{
       }finally{if(mounted)setState(()=>_resolving=false);}
       if(!mounted)return;
       if(feed!=null){widget.onPlaySource?.call(feed);return;}
+    }
+    if(sportsIsLive(event)&&widget.onWatchEvent!=null){
+      await widget.onWatchEvent!(event);
+      return;
     }
     final action=await showDialog<String>(
       context:context,builder:(dialogContext)=>AlertDialog(

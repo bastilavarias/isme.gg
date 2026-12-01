@@ -51,9 +51,9 @@ void main(){
     addTearDown(catalog.close);
     await tester.binding.setSurfaceSize(const Size(1200,900));
     addTearDown(()=>tester.binding.setSurfaceSize(null));
-    var searchOpened=false;
+    SportsEvent? watchedEvent;
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
-      child:SportsBrowse(catalog:catalog,prefs:prefs,onPlaySource:(_)=>fail('No source configured'),onSearch:()=>searchOpened=true)))));
+      child:SportsBrowse(catalog:catalog,prefs:prefs,onPlaySource:(_)=>fail('No source configured'),onWatchEvent:(event)async{watchedEvent=event;})))));
     await tester.pumpAndSettle();
     expect(find.text('FEATURED LIVE EVENT'),findsOneWidget);
     expect(find.byKey(const ValueKey('sports-event-10')),findsOneWidget);
@@ -75,11 +75,9 @@ void main(){
     await tester.ensureVisible(watch);
     await tester.tap(watch);
     await tester.pumpAndSettle();
-    expect(find.textContaining('No playable event-specific broadcast'),findsOneWidget);
+    expect(watchedEvent?.id,'10');
+    expect(find.byType(AlertDialog),findsNothing);
     expect(find.text('Add source'),findsNothing);
-    await tester.tap(find.text('Browse live network'));
-    await tester.pumpAndSettle();
-    expect(searchOpened,isTrue);
     final liveFilter=find.text('Live now · 1');
     await tester.ensureVisible(liveFilter);
     await tester.tap(liveFilter);

@@ -13,6 +13,7 @@ import 'sports_catalog.dart';
 import 'live_sources.dart';
 import 'ace_live.dart';
 import 'ace_search_dialog.dart';
+import 'event_broadcast_page.dart';
 import 'ace_runtime.dart';
 
 /// Fixed, provider-published test feeds. No sports discovery.
@@ -39,6 +40,12 @@ class DesktopLivePage extends StatelessWidget {
     if(context.mounted&&result!=null)onAcePlay?.call(result);
   }
 
+  Future<void> _watchEvent(BuildContext context,SportsEvent event)async{
+    final result=await Navigator.of(context).push<AceLiveResult>(MaterialPageRoute(
+      builder:(_)=>EventBroadcastPage(event:event)));
+    if(context.mounted&&result!=null)onAcePlay?.call(result);
+  }
+
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
       padding: const EdgeInsets.all(DesktopStyle.gutter),
@@ -54,6 +61,7 @@ class DesktopLivePage extends StatelessWidget {
         ]),
         const SizedBox(height:28),
         SportsBrowse(catalog:catalog,prefs:prefs,onSearch:onAcePlay==null?null:()=>_searchNetwork(context),
+          onWatchEvent:onAcePlay==null?null:(event)=>_watchEvent(context,event),
           onPlaySource:onAuthorizedStream==null?null:(feed)=>
           onAuthorizedStream!(feed.protocol==LiveProtocol.hls?DesktopLiveDemo.hls:DesktopLiveDemo.dash,feed.uri)),
         const SizedBox(height:28),
