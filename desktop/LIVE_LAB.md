@@ -26,6 +26,16 @@ Reference: https://www.thesportsdb.com/docs/api and https://api.thesportsdb.com/
 
 Click any sports event to open its source picker. The `LiveFeedProvider` interface accepts event-specific source adapters; the current local provider stores explicitly supplied sources in memory while the Livestream page is open, including labels and engine compatibility. Add authorized direct HTTPS HLS or DASH manifests, then choose a source or use Auto select available source. The resolver probes configured manifests in insertion order, rejects redirects and non-manifest responses, and skips unavailable sources. This is pre-playback fallback, not seamless failover after video decoding begins. Signed URLs are not persisted. No site-specific extraction, broadcast rights, automatic sports feeds or peer redistribution for custom manifests are implemented.
 
+## Optional Ace Stream network discovery
+
+Livestream includes Search live network. It uses the official local Ace Stream HTTP API on 127.0.0.1:6878, not a scraper or a third-party playlist. Install and start the official engine separately; the app does not redistribute or automatically install it. No publisher URL is needed for this search. Search result availability is reported by the engine, not verified rights or proof of playback.
+
+The client reads grouped or flat results from /search, validates 40-character hexadecimal infohashes, and opens the selected permitted live broadcast through /ace/manifest.m3u8 with format=json. Only loopback session playback and control URLs are accepted, encrypted or non-live sessions are rejected, and the player attempts an explicit session stop on failure or exit. Existing media_kit playback is reused. No automatic sports event mapping, public channel list, broadcast subscriptions, or independent Ace-compatible engine is supplied. Use only broadcasts for which reception and peer redistribution are permitted.
+
+References: https://docs.acestream.net/developers/search/ and https://docs.acestream.media/developers/start-playback/.
+
+Mock tests cover grouped/flat search, deduplication, local session creation and stop, invalid or remote URLs, unsupported streams and unavailable engine. Real engine search and Windows playback require local integration testing.
+
 ## Independent publisher directories (v1)
 
 The directory is an opt-in HTTPS JSON document operated by a trusted content publisher. On Livestream, open the gear icon (Advanced livestream settings) to save up to eight trusted public HTTPS directory URLs. The app restores them automatically, refreshes them when entering Livestream and every minute while open, and attempts to select a compatible source when an event is clicked. The separate source-list button retains manual selection. Public directory URLs (no credentials or query strings) are stored in SharedPreferences; a deployment can set initial defaults with the Dart define `ISME_LIVE_DIRECTORIES` (comma-separated). No verified default sports provider is bundled, so an unconfigured app still lists schedules only. The event picker matches TheSportsDB event IDs to the publisher's entries. Open content ID also looks up an individual broadcast directly, including one that is absent from the current sports schedule. The IDs are publisher-scoped and are not Ace Stream identifiers.

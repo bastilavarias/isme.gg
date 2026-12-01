@@ -12,6 +12,8 @@ import 'playback_preferences.dart';
 import 'sports_browse.dart';
 import 'sports_catalog.dart';
 import 'live_sources.dart';
+import 'ace_live.dart';
+import 'ace_search_dialog.dart';
 
 /// Fixed, provider-published test feeds. No sports discovery.
 enum DesktopLiveDemo {
@@ -25,7 +27,8 @@ enum DesktopLiveDemo {
 }
 
 class DesktopLivePage extends StatelessWidget {
-  const DesktopLivePage({super.key, required this.onPlay, this.catalog, this.onAuthorizedStream,this.prefs});
+  const DesktopLivePage({super.key, required this.onPlay, this.catalog, this.onAuthorizedStream,this.prefs,this.onAcePlay});
+  final ValueChanged<AceLiveResult>? onAcePlay;
   final SharedPreferences? prefs;
   final ValueChanged<DesktopLiveDemo> onPlay;
   final SportsCatalog? catalog;
@@ -40,6 +43,15 @@ class DesktopLivePage extends StatelessWidget {
         const Text('Browse sports schedules and official viewing options.',
           style: TextStyle(color: DesktopStyle.muted)),
         const SizedBox(height: 24),
+        if(onAcePlay!=null)...[
+          FilledButton.icon(onPressed:()async{
+            final result=await showDialog<AceLiveResult>(context:context,builder:(_)=>const AceSearchDialog());
+            if(context.mounted&&result!=null)onAcePlay!(result);
+          },icon:const Icon(Icons.search),label:const Text('Search live network')),
+          const SizedBox(height:8),
+          const Text('Optional Ace Stream network · requires the local engine',style:TextStyle(color:DesktopStyle.muted)),
+          const SizedBox(height:24),
+        ],
         SportsBrowse(catalog:catalog,prefs:prefs,onPlaySource:onAuthorizedStream==null?null:(feed)=>
           onAuthorizedStream!(feed.protocol==LiveProtocol.hls?DesktopLiveDemo.hls:DesktopLiveDemo.dash,feed.uri)),
         const SizedBox(height:24),
@@ -123,7 +135,8 @@ class _AuthorizedStreamDialogState extends State<_AuthorizedStreamDialog>{
 }
 
 class DesktopLivePlayer extends StatefulWidget {
-  const DesktopLivePlayer({super.key, required this.demo, required this.prefs,this.authorizedManifest}) : assert(authorizedManifest==null||demo!=DesktopLiveDemo.peerHls);
+  const DesktopLivePlayer({super.key, required this.demo, required this.prefs,this.authorizedManifest,this.aceInfohash,this.aceTitle}) : assert(authorizedManifest==null||demo!=DesktopLiveDemo.peerHls),assert(aceInfohash==null||(authorizedManifest==null&&demo==DesktopLiveDemo.hls));
+  final String? aceInfohash,aceTitle;
   final Uri? authorizedManifest;
   final DesktopLiveDemo demo;
   final SharedPreferences prefs;
@@ -139,6 +152,8 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   StreamSubscription<bool>? _playing;
   Timer? _startupTimer, _pollTimer;
   LivePeerSession? _session;
+  AceLiveClient? _aceClient;
+  AceLiveSession? _aceSession;
   LiveTraffic? _traffic;
   DateTime? _lastSample;
   double? _downloadRate, _uploadRate;
@@ -163,7 +178,23 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
 
   Future<void> _open() async {
     var url = widget.authorizedManifest?.toString() ?? widget.demo.url;
-    if (widget.demo == DesktopLiveDemo.peerHls) {
+    if(widget.aceInfohash!=null){
+      final client=AceLiveClient();
+      try{
+        final session=await client.start(widget.aceInfohash!);
+        if(!mounted||_error!=null){
+          try{await client.stop(session.command);}finally{client.close();}
+          return;
+        }
+        _aceClient=client;
+        _aceSession=session;
+        url=session.playback.toString();
+      }catch(_){
+        client.close();
+        _fail();
+        return;
+      }
+    }else if (widget.demo == DesktopLiveDemo.peerHls) {
       try {
         final session = await LivePeerSession.start();
         if (!mounted || _error != null) { await session.close(); return; }
@@ -206,13 +237,23 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     _startupTimer?.cancel();
     setState(() {
       _opening = false;
-      _error = widget.authorizedManifest==null?'Could not play this test channel. Return to Livestream and try direct HLS.':'Could not play this source. Return to Livestream and select another source.';
+      _error = widget.aceInfohash!=null?'Could not start this broadcast. Check the local Ace Stream engine and source availability.':widget.authorizedManifest==null?'Could not play this test channel. Return to Livestream and try direct HLS.':'Could not play this source. Return to Livestream and select another source.';
     });
     unawaited(_stop());
   }
 
   Future<void> _stop() async {
     try { await _player.stop(); } catch (_) {}
+    await _closeAce();
+  }
+
+  Future<void> _closeAce()async{
+    final client=_aceClient,session=_aceSession;
+    _aceClient=null;
+    _aceSession=null;
+    if(client==null)return;
+    try{if(session!=null)await client.stop(session.command);}catch(_){}
+    finally{client.close();}
   }
 
   @override
@@ -227,12 +268,14 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     await _playing?.cancel();
     try { await _player.dispose().timeout(const Duration(seconds: 5)); } catch (_) {}
     await _session?.close();
+    await _closeAce();
   }
 
   String _mib(int? bytes) => bytes == null ? '—' : '${(bytes / 1048576).toStringAsFixed(2)} MiB';
   String _rate(double? rate) => rate == null || rate < 0 ? '—' : '${(rate / 1024).toStringAsFixed(1)} KiB/s';
 
   Widget _diagnostics() {
+    if(widget.aceInfohash!=null)return const Padding(padding:EdgeInsets.all(12),child:Text('Ace Stream network · engine-managed P2P session'));
     final stats = _traffic;
     final buffer = _player.state.buffer - _player.state.position;
     final bufferText = !_started || buffer.isNegative ? '—' : '${(buffer.inMilliseconds / 1000).toStringAsFixed(1)} s';
@@ -261,13 +304,13 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text('${widget.authorizedManifest==null?'Test channel':'Authorized stream'} — ${widget.demo.label}'), actions: [
+    appBar: AppBar(title: Text(widget.aceInfohash!=null?'${widget.aceTitle??'Live broadcast'} — Ace Stream':'${widget.authorizedManifest==null?'Test channel':'Authorized stream'} — ${widget.demo.label}'), actions: [
       if (_session != null) TextButton.icon(
         onPressed: _error != null ? null : () => showDialog<void>(context: context,
           builder: (_) => _PairDialog(session: _session!)),
         icon: const Icon(Icons.link), label: const Text('Pair peer')),
       Padding(padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Center(child: Text(_session == null ? 'Direct HTTP' : 'Peer lab / HTTP fallback'))),
+        child: Center(child: Text(widget.aceInfohash!=null?'Ace Stream P2P':_session == null ? 'Direct HTTP' : 'Peer lab / HTTP fallback'))),
     ]),
     body: Column(children: [
       Expanded(child: Stack(fit: StackFit.expand, children: [
