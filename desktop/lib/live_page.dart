@@ -16,6 +16,7 @@ import 'ace_search_dialog.dart';
 import 'event_broadcast_page.dart';
 import 'ace_runtime.dart';
 import 'live_p2p_notice.dart';
+import 'live_playback_failure.dart';
 
 /// Fixed, provider-published test feeds. No sports discovery.
 enum DesktopLiveDemo {
@@ -137,7 +138,9 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   late final Player _player;
   late final VideoController _controller;
   StreamSubscription<String>? _errors;
-  StreamSubscription<bool>? _playing;
+  StreamSubscription<Duration>? _position;
+  final _progress=LivePlaybackProgress();
+  bool _mediaRequested=false;
   Timer? _startupTimer, _pollTimer;
   LivePeerSession? _session;
   AceLiveClient? _aceClient;
@@ -160,14 +163,15 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     super.initState();
     _player = Player();
     _controller = VideoController(_player);
-    _errors = _player.stream.error.listen((_) {
-      if(!_opening&&!_started)return;
-      _fail(_started?'Playback was interrupted.':'The media player could not open the stream.');
+    _errors = _player.stream.error.listen((message) {
+      if(!_mediaRequested||(!_opening&&!_started))return;
+      _fail(describeLiveMediaError(message));
     });
-    _playing = _player.stream.playing.listen((playing) {
-      if (!mounted || !playing || _error != null || _started || !_opening || _choosing || _recovering) return;
+    _position = _player.stream.position.listen((position) {
+      if (!mounted || !_mediaRequested || _error != null || _started || !_opening || _choosing || _recovering) return;
+      if(!_progress.observe(position))return;
       _startupTimer?.cancel();
-      setState(() { _started = true; _opening = false; });
+      setState(() { _started = true; _opening = false; _playbackStage='Playback progressing'; });
     });
     _activeAceHash=widget.aceInfohash;
     _activeAceTitle=widget.aceTitle;
@@ -294,9 +298,11 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     }
     if (!mounted || _error != null) return;
     _playbackStage='Opening media stream';
+    _progress.reset();
+    _mediaRequested=true;
     try { await _player.open(Media(url)); }
     on TimeoutException { _fail('The media player timed out opening the stream.'); }
-    catch (_) { _fail('The media player could not open the stream.'); }
+    catch (error) { _fail(describeLiveMediaError(error.toString())); }
   }
 
   Future<void> _poll() async {
@@ -325,7 +331,8 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   void _fail([String? message]) {
     if (!mounted || _error != null || _choosing || _recovering) return;
     _startupTimer?.cancel();
-    final detail=message??'Playback startup timed out.';
+    final detail=message??(_mediaRequested?'No advancing playback position before the startup timeout.':'Playback startup timed out.');
+    _mediaRequested=false;
     debugPrint('Live playback: $_playbackStage — $detail');
     setState(() {
       _opening = false;
@@ -348,6 +355,8 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
       _activeAceHash=null;
       _activeAceTitle=null;
       _started=false;
+      _mediaRequested=false;
+      _progress.reset();
       _opening=false;
       _waitingP2p=false;
       _hasDiscovery=true;
@@ -380,7 +389,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
 
   Future<void> _disposePlayer() async {
     await _errors?.cancel();
-    await _playing?.cancel();
+    await _position?.cancel();
     try { await _player.dispose().timeout(const Duration(seconds: 5)); } catch (_) {}
     await _session?.close();
     await _closeAce();
