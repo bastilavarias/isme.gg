@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'live_p2p_notice.dart';
 import 'ace_live.dart';
 import 'ace_runtime.dart';
 import 'desktop_style.dart';
 import 'sports_catalog.dart';
-import 'sports_hub_widgets.dart';
 
 /// Match names conservatively. A title match is not proof of a live feed,
 /// event identity, or authorization. Never auto-play an unverified search hit.
@@ -65,14 +65,16 @@ class EventBroadcastMatcher {
   }
 }
 
-class EventBroadcastPage extends StatefulWidget{
-  const EventBroadcastPage({super.key,required this.event,this.search,this.ready});
+class EventBroadcastPanel extends StatefulWidget{
+  const EventBroadcastPanel({super.key,required this.event,required this.onSelected,this.search,this.ready,this.prefs});
+  final ValueChanged<AceLiveResult> onSelected;
+  final SharedPreferences? prefs;
   final SportsEvent event;
   final Future<List<AceLiveResult>> Function(String)? search;
   final Future<AceRuntimeStatus> Function()? ready;
-  @override State<EventBroadcastPage> createState()=>_EventBroadcastPageState();
+  @override State<EventBroadcastPanel> createState()=>_EventBroadcastPanelState();
 }
-class _EventBroadcastPageState extends State<EventBroadcastPage>{
+class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
   final _client=AceLiveClient();
   List<AceLiveResult> _results=[],_related=[];
   bool _loading=true,_selecting=false;
@@ -128,37 +130,24 @@ class _EventBroadcastPageState extends State<EventBroadcastPage>{
   Future<void> _play(AceLiveResult result)async{
     if(_selecting)return;
     setState(()=>_selecting=true);
-    final allowed=await showDialog<bool>(context:context,builder:(context)=>AlertDialog(
-      title:Text(result.name),
-      content:const Text('This peer-to-peer broadcast may upload media to other viewers. Continue only if you have permission to receive and redistribute it. The network title does not verify coverage or rights.'),
-      actions:[
-        TextButton(onPressed:()=>Navigator.pop(context,false),child:const Text('Cancel')),
-        FilledButton(onPressed:()=>Navigator.pop(context,true),child:const Text('Play')),
-      ],
-    ));
-    if(!mounted)return;
-    setState(()=>_selecting=false);
-    if(allowed==true)Navigator.pop(context,result);
+    await acknowledgeLiveP2p(widget.prefs);
+    if(mounted){widget.onSelected(result);if(mounted)setState(()=>_selecting=false);}
   }
-  Future<void> _official()async{
-    try{
-      if(await launchUrl(Uri.parse(widget.event.league.watchUrl),mode:LaunchMode.externalApplication))return;
-    }catch(_){}
-    if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open the official provider.')));
-  }
+  Widget _broadcast(AceLiveResult result,{bool related=false})=>Card(child:ListTile(
+    leading:const Icon(Icons.live_tv),title:Text(result.name),
+    subtitle:Text(related?'Coverage unconfirmed · ${result.statusLabel}':result.statusLabel),
+    trailing:liveP2pAcknowledged(widget.prefs)?const Icon(Icons.play_arrow):
+      TextButton.icon(onPressed:_selecting?null:()=>_play(result),
+        icon:const Icon(Icons.play_arrow),label:const Text('Play & enable P2P')),
+    onTap:_selecting||!liveP2pAcknowledged(widget.prefs)?null:()=>_play(result),
+  ));
   @override void dispose(){_client.close();super.dispose();}
-  @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const Text('Livestream')),
-    body:SafeArea(child:Center(child:SingleChildScrollView(
+  @override Widget build(BuildContext context)=>Material(color:Colors.black,child:SafeArea(child:Center(child:SingleChildScrollView(
       padding:const EdgeInsets.all(28),
       child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:760),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
-          SportsStatus(widget.event),
-          const SizedBox(height:12),
-          Text(widget.event.title,style:const TextStyle(fontSize:32,fontWeight:FontWeight.w700)),
-          const SizedBox(height:8),
-          Text('${widget.event.league.label} · ${sportsTime(context,widget.event)}',style:const TextStyle(color:DesktopStyle.muted)),
-          const SizedBox(height:28),
+
+          if(!_loading&&(_results.isNotEmpty||_related.isNotEmpty)&&!liveP2pAcknowledged(widget.prefs))const LiveP2pNotice(),
           if(_loading)...[
             const LinearProgressIndicator(),
             const SizedBox(height:16),
@@ -168,7 +157,7 @@ class _EventBroadcastPageState extends State<EventBroadcastPage>{
             const SizedBox(height:12),
             Text(_error??'No matching broadcast available right now.',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
             const SizedBox(height:10),
-            const Text('A live score does not guarantee a playable livestream.',style:TextStyle(color:DesktopStyle.muted)),
+            const Text('Try again in a moment.',style:TextStyle(color:DesktopStyle.muted)),
             const SizedBox(height:20),
             OutlinedButton.icon(onPressed:_discover,icon:const Icon(Icons.refresh),label:const Text('Retry')),
           ]else if(_results.isNotEmpty)...[
@@ -176,31 +165,20 @@ class _EventBroadcastPageState extends State<EventBroadcastPage>{
             const SizedBox(height:8),
             const Text('Matches are based on broadcast names. Coverage is not independently confirmed.',style:TextStyle(color:DesktopStyle.muted)),
             const SizedBox(height:12),
-            for(final result in _results)Card(child:ListTile(
-              leading:const Icon(Icons.live_tv),title:Text(result.name),
-              subtitle:Text(result.statusLabel),
-              trailing:const Icon(Icons.play_arrow),onTap:_selecting?null:()=>_play(result),
-            )),
+            for(final result in _results)_broadcast(result),
           ],
           if(!_loading&&_related.isNotEmpty)...[
             const SizedBox(height:24),
-            Text(_results.isEmpty?'No exact fixture match':'Other network results',
+            Text(_results.isEmpty?'Choose a channel':'Other channels',
               style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
             const SizedBox(height:8),
-            const Text('Related network search results. These channels are not confirmed to carry this event. Select only a broadcast you are permitted to receive and share.',style:TextStyle(color:DesktopStyle.muted)),
+            const Text('Event coverage unconfirmed.',style:TextStyle(color:DesktopStyle.muted)),
             const SizedBox(height:12),
-            for(final result in _related)Card(child:ListTile(
-              leading:const Icon(Icons.live_tv),title:Text(result.name),
-              subtitle:Text('Coverage unconfirmed · ${result.statusLabel}'),
-              trailing:const Icon(Icons.play_arrow),onTap:_selecting?null:()=>_play(result),
-            )),
+            for(final result in _related)_broadcast(result,related:true),
             const SizedBox(height:12),
             OutlinedButton.icon(onPressed:_discover,icon:const Icon(Icons.refresh),label:const Text('Retry')),
           ],
-          const SizedBox(height:24),
-          OutlinedButton.icon(onPressed:_official,icon:const Icon(Icons.open_in_new),label:Text(widget.event.league.watchLabel)),
         ],
       )),
-    ))),
-  );
+    ))));
 }

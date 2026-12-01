@@ -80,10 +80,10 @@ class SportsStatus extends StatelessWidget {
 }
 
 class SportsHero extends StatelessWidget {
-  const SportsHero({super.key,required this.event,required this.onOpen,required this.onOfficial,
+  const SportsHero({super.key,required this.event,required this.onOpen,
     required this.onFavorite,required this.favorite,required this.onSearch});
   final SportsEvent? event;
-  final VoidCallback? onOpen,onOfficial,onFavorite,onSearch;
+  final VoidCallback? onOpen,onFavorite,onSearch;
   final bool favorite;
   @override Widget build(BuildContext context){
     final e=event;
@@ -120,8 +120,7 @@ class SportsHero extends StatelessWidget {
                 maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white70,fontSize:14)),
               const SizedBox(height:20),
               Wrap(spacing:10,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
-                if(e!=null)FilledButton.icon(onPressed:onOpen,icon:Icon(sportsIsLive(e)?Icons.play_arrow:Icons.info_outline),label:Text(sportsIsLive(e)?'Viewing options':'Event details')),
-                if(e!=null)OutlinedButton.icon(onPressed:onOfficial,icon:const Icon(Icons.open_in_new),label:const Text('Official provider')),
+                if(e!=null)FilledButton.icon(onPressed:onOpen,icon:Icon(sportsIsLive(e)?Icons.play_arrow:Icons.info_outline),label:Text(sportsIsLive(e)?'Watch':'Event details')),
                 if(e!=null)IconButton.filledTonal(tooltip:favorite?'Remove favorite':'Add favorite',
                   onPressed:onFavorite,icon:Icon(favorite?Icons.bookmark:Icons.bookmark_border)),
                 if(e==null&&onSearch!=null)FilledButton.icon(onPressed:onSearch,icon:const Icon(Icons.search),label:const Text('Search live network')),
@@ -136,10 +135,10 @@ class SportsHero extends StatelessWidget {
 
 class SportsEventCard extends StatelessWidget {
   const SportsEventCard({super.key,required this.event,required this.favorite,required this.onOpen,
-    required this.onFavorite,required this.onSources,required this.onOfficial});
+    required this.onFavorite,required this.onSources});
   final SportsEvent event;
   final bool favorite;
-  final VoidCallback? onOpen,onFavorite,onSources,onOfficial;
+  final VoidCallback? onOpen,onFavorite,onSources;
   @override Widget build(BuildContext context)=>Material(
     color:DesktopStyle.panel,borderRadius:BorderRadius.circular(14),clipBehavior:Clip.antiAlias,
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -169,7 +168,6 @@ class SportsEventCard extends StatelessWidget {
         IconButton(tooltip:favorite?'Remove favorite':'Add favorite',onPressed:onFavorite,
           icon:Icon(favorite?Icons.bookmark:Icons.bookmark_border,size:20)),
         if(onSources!=null)IconButton(tooltip:'Choose stream source',onPressed:onSources,icon:const Icon(Icons.list,size:20)),
-        IconButton(tooltip:'Official viewing options',onPressed:onOfficial,icon:const Icon(Icons.open_in_new,size:18)),
       ])),
     ]),
   );

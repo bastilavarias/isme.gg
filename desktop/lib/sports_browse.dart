@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'desktop_style.dart';
 import 'sports_catalog.dart';
 import 'live_sources.dart';
@@ -11,7 +10,7 @@ import 'sports_hub_widgets.dart';
 class SportsBrowse extends StatefulWidget {
   const SportsBrowse({super.key,this.catalog,this.onPlaySource,this.prefs,this.registry,this.onSearch,this.onWatchEvent});
   final VoidCallback? onSearch;
-  final Future<void> Function(SportsEvent)? onWatchEvent;
+  final Future<void> Function(SportsEvent,Future<LiveFeed?> Function())? onWatchEvent;
   final SharedPreferences? prefs;
   final LiveDirectoryRegistry? registry;
   final SportsCatalog? catalog;
@@ -65,57 +64,45 @@ class _SportsBrowseState extends State<SportsBrowse>{
     try{await _registry.refresh();}
     finally{if(mounted)setState(()=>_loadingDirectory=false);}
   }
+  Future<LiveFeed?> _resolveEventFeed(SportsEvent event)async{
+    if(_registry.endpoints.isEmpty&&widget.registry==null)return null;
+    try{
+      await _registry.refresh();
+      final candidates=await _resolver.sources(event.id);
+      return await _resolver.firstAvailable(candidates);
+    }catch(_){return null;}
+  }
   Future<void> _openEvent(SportsEvent event)async{
     if(_resolving)return;
-    if(widget.onPlaySource!=null&&sportsIsLive(event)){
+    if(sportsIsLive(event)){
       setState(()=>_resolving=true);
-      LiveFeed? feed;
       try{
-        if(_registry.endpoints.isNotEmpty)await _registry.refresh();
+        if(widget.onWatchEvent!=null){
+          await widget.onWatchEvent!(event,()=>_resolveEventFeed(event));
+          return;
+        }
+        final feed=await _resolveEventFeed(event);
         if(!mounted)return;
-        final candidates=await _resolver.sources(event.id);
-        if(!mounted)return;
-        feed=await _resolver.firstAvailable(candidates);
+        if(feed!=null&&widget.onPlaySource!=null){widget.onPlaySource!(feed);return;}
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No broadcast available right now.')));
       }finally{if(mounted)setState(()=>_resolving=false);}
-      if(!mounted)return;
-      if(feed!=null){widget.onPlaySource?.call(feed);return;}
-    }
-    if(sportsIsLive(event)&&widget.onWatchEvent!=null){
-      await widget.onWatchEvent!(event);
       return;
     }
-    final action=await showDialog<String>(
-      context:context,builder:(dialogContext)=>AlertDialog(
-        title:Text(event.title),
-        content:SizedBox(width:520,child:SingleChildScrollView(child:Column(
-          mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-            Wrap(spacing:10,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
-              SportsStatus(event),Text(event.league.label),Text(event.statusSource,style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
-            ]),
-            const SizedBox(height:12),
-            Text(sportsTime(dialogContext,event),style:const TextStyle(color:DesktopStyle.muted)),
-            const SizedBox(height:20),
-            Text(event.statusLabel=='Finished'?'This event has ended. Check the official provider for highlights or replays.':
-              sportsIsUpcoming(event)?'This event has not started yet. Check the official provider for coverage.':
-              event.statusLabel=='Postponed / cancelled'?'This event is postponed or cancelled. Check the official provider for updates.':
-              'No playable event-specific broadcast has been confirmed. Browse viewing options below.'),
-            const SizedBox(height:16),
-            FilledButton.icon(onPressed:()=>Navigator.pop(dialogContext,'official'),
-              icon:const Icon(Icons.open_in_new),label:Text(event.league.watchLabel)),
-            if(event.statusLabel!='Finished'&&event.statusLabel!='Postponed / cancelled'&&widget.onSearch!=null)...[
-              const SizedBox(height:8),
-              OutlinedButton.icon(onPressed:()=>Navigator.pop(dialogContext,'search'),
-                icon:const Icon(Icons.search),label:const Text('Browse live network')),
-              const SizedBox(height:8),
-              const Text('Network broadcasts are not verified matches for this fixture.',style:TextStyle(color:DesktopStyle.muted,fontSize:12)),
-            ],
-          ],
-        ))),
-        actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Close'))],
-      ));
-    if(!mounted)return;
-    if(action=='official')await _watch(event.league.watchUrl);
-    if(action=='search')widget.onSearch?.call();
+    await showDialog<void>(context:context,builder:(dialogContext)=>AlertDialog(
+      title:Text(event.title),
+      content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Wrap(spacing:10,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+          SportsStatus(event),Text(event.league.label),
+        ]),
+        const SizedBox(height:12),
+        Text(sportsTime(dialogContext,event),style:const TextStyle(color:DesktopStyle.muted)),
+        const SizedBox(height:16),
+        Text(event.statusLabel=='Finished'?'This event has ended.':
+          sportsIsUpcoming(event)?'This event has not started yet.':
+          event.statusLabel=='Postponed / cancelled'?'This event is postponed or cancelled.':'Live status is not confirmed.'),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Close'))],
+    ));
   }
   Future<List<SportsEvent>> _loadEvents({bool refresh=false})async{
     final generation=++_loadGeneration;
@@ -162,10 +149,6 @@ class _SportsBrowseState extends State<SportsBrowse>{
       if(mounted&&generation==_loadGeneration)setState(()=>_scheduleStale=true);
     }finally{if(mounted)setState(()=>_scheduleRefreshing=false);}
   }
-  Future<void> _watch(String url)async{
-    try{if(await launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication))return;}catch(_){}
-    if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open the official viewing page.')));
-  }
   Widget _section(String title,List<SportsEvent> events){
     if(events.isEmpty)return const SizedBox.shrink();
     return Padding(padding:const EdgeInsets.only(bottom:28),child:Column(
@@ -184,8 +167,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
               key:ValueKey('sports-event-${event.id}'),event:event,favorite:_favorites.contains(event.id),
               onOpen:_resolving?null:()=>_openEvent(event),
               onFavorite:()=>unawaited(_toggleFavorite(event)),
-              onSources:null,
-              onOfficial:()=>_watch(event.league.watchUrl))),
+              onSources:null)),
           ]);
         }),
       ],
@@ -210,7 +192,6 @@ class _SportsBrowseState extends State<SportsBrowse>{
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       SportsHero(event:featured,favorite:featured!=null&&_favorites.contains(featured.id),
         onOpen:featured==null||_resolving?null:()=>_openEvent(featured),
-        onOfficial:featured==null?null:()=>_watch(featured.league.watchUrl),
         onFavorite:featured==null?null:()=>unawaited(_toggleFavorite(featured)),
         onSearch:widget.onSearch),
       const SizedBox(height:26),
@@ -263,16 +244,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
       ]);
       return _hub(snapshot.data??const <SportsEvent>[]);
     }),
-    const SizedBox(height:24),
-    const Text('Official viewing options',style:TextStyle(fontSize:19,fontWeight:FontWeight.w600)),
-    const SizedBox(height:12),
-    Wrap(spacing:8,runSpacing:8,children:[
-      for(final league in _league==null?SportLeague.values:[_league!])
-        OutlinedButton.icon(onPressed:()=>_watch(league.watchUrl),icon:const Icon(Icons.open_in_new),label:Text(league.watchLabel)),
-      OutlinedButton.icon(onPressed:()=>_watch('https://www.youtube.com/channel/UCXDG9ue-emCN8Ad3h7lERqQ/streams'),icon:const Icon(Icons.open_in_new),label:const Text('One Sports PH live channel')),
-      OutlinedButton.icon(onPressed:()=>_watch('https://www.redbull.com/ph-en/'),icon:const Icon(Icons.open_in_new),label:const Text('Red Bull TV')),
-    ]),
-    const SizedBox(height:10),
+    const SizedBox(height:16),
     Text('Schedules from TheSportsDB${_catalog.experimentalNbaScoreboard?' · NBA scoreboard: ESPN (experimental)':''} · local times · broadcast availability varies by provider and region.',
       style:TextStyle(color:DesktopStyle.muted,fontSize:12)),
   ]);

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ismegg_desktop/live_p2p_notice.dart';
 import 'package:ismegg_desktop/ace_live.dart';
 import 'package:ismegg_desktop/ace_runtime.dart';
 import 'package:ismegg_desktop/event_broadcast_page.dart';
@@ -44,7 +46,7 @@ void main(){
       final fixture=SportsEvent(id:'8',title:'Community event',league:league,start:null,status:'LIVE');
       final channel=AceLiveResult(name:'${league.sport} community channel',infohash:match.infohash,status:2);
       final queries=<String>[];
-      await tester.pumpWidget(MaterialApp(home:EventBroadcastPage(event:fixture,
+      await tester.pumpWidget(MaterialApp(home:EventBroadcastPanel(event:fixture,onSelected:(_){},
         ready:()async=>AceRuntimeStatus.ready,search:(term)async{
           queries.add(term);return term==league.sport?[channel]:[];
         })));
@@ -56,12 +58,14 @@ void main(){
     });
   }
   testWidgets('Watch discovers automatically with no input and returns selected broadcast after consent',(tester)async{
+    SharedPreferences.setMockInitialValues({});
+    final prefs=await SharedPreferences.getInstance();
     AceLiveResult? selected;
     var calls=0;
     await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>Scaffold(body:TextButton(
       onPressed:()async{
         selected=await Navigator.of(context).push<AceLiveResult>(MaterialPageRoute(
-          builder:(_)=>EventBroadcastPage(event:event,ready:()async=>AceRuntimeStatus.ready,
+          builder:(_)=>EventBroadcastPanel(event:event,prefs:prefs,onSelected:(result)=>Navigator.of(context).pop(result),ready:()async=>AceRuntimeStatus.ready,
             search:(query)async{calls++;expect(query,event.title);return [other,match,replay];})));
       },child:const Text('Watch'),
     )))));
@@ -73,29 +77,37 @@ void main(){
     expect(find.text(other.name),findsNothing);
     expect(find.text(replay.name),findsNothing);
     expect(selected,isNull);
-    await tester.tap(find.text(match.name));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Play'));
+    await tester.tap(find.text('Play & enable P2P'));
     await tester.pumpAndSettle();
     expect(selected,same(match));
+    expect(liveP2pAcknowledged(prefs),isTrue);
+    expect(find.byType(AlertDialog),findsNothing);
+    selected=null;
+    await tester.tap(find.text('Watch'));
+    await tester.pumpAndSettle();
+    expect(find.text('Play & enable P2P'),findsNothing);
+    await tester.tap(find.text(match.name));
+    await tester.pumpAndSettle();
+    expect(selected,same(match));
+    expect(find.byType(AlertDialog),findsNothing);
   });
   testWidgets('league fallback preserves general channel results without claiming coverage',(tester)async{
     const channel=AceLiveResult(name:'NBA community channel',infohash:'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',status:2);
     final queries=<String>[];
-    await tester.pumpWidget(MaterialApp(home:EventBroadcastPage(event:event,
+    await tester.pumpWidget(MaterialApp(home:EventBroadcastPanel(event:event,onSelected:(_){},
       ready:()async=>AceRuntimeStatus.ready,search:(query)async{
         queries.add(query);
         return query==event.title?[]:[channel];
       })));
     await tester.pumpAndSettle();
     expect(queries,[event.title,'NBA']);
-    expect(find.text('No exact fixture match'),findsOneWidget);
+    expect(find.text('Choose a channel'),findsOneWidget);
     expect(find.text(channel.name),findsOneWidget);
     expect(find.textContaining('Coverage unconfirmed'),findsOneWidget);
     expect(find.byType(TextField),findsNothing);
   });
   testWidgets('empty search gives unavailable state without manual configuration',(tester)async{
-    await tester.pumpWidget(MaterialApp(home:EventBroadcastPage(event:event,
+    await tester.pumpWidget(MaterialApp(home:EventBroadcastPanel(event:event,onSelected:(_){},
       ready:()async=>AceRuntimeStatus.ready,search:(_)async=>[])));
     await tester.pumpAndSettle();
     expect(find.text('No matching broadcast available right now.'),findsOneWidget);

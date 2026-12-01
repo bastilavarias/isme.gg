@@ -53,9 +53,12 @@ void main(){
     addTearDown(()=>tester.binding.setSurfaceSize(null));
     SportsEvent? watchedEvent;
     await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(
-      child:SportsBrowse(catalog:catalog,prefs:prefs,onPlaySource:(_)=>fail('No source configured'),onWatchEvent:(event)async{watchedEvent=event;})))));
+      child:SportsBrowse(catalog:catalog,prefs:prefs,onPlaySource:(_)=>fail('No source configured'),onWatchEvent:(event,resolve)async{watchedEvent=event;expect(await resolve(),isNull);})))));
     await tester.pumpAndSettle();
     expect(find.text('FEATURED LIVE EVENT'),findsOneWidget);
+    expect(find.text('NBA League Pass'),findsNothing);
+    expect(find.text('Official provider'),findsNothing);
+    expect(find.byTooltip('Official viewing options'),findsNothing);
     expect(find.byKey(const ValueKey('sports-event-10')),findsOneWidget);
     expect(find.byKey(const ValueKey('sports-event-11')),findsOneWidget);
     expect(find.byKey(const ValueKey('sports-event-12')),findsOneWidget);

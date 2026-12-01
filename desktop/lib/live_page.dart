@@ -36,14 +36,16 @@ class DesktopLivePage extends StatelessWidget {
   final void Function(DesktopLiveDemo, Uri)? onAuthorizedStream;
 
   Future<void> _searchNetwork(BuildContext context)async{
-    final result=await showDialog<AceLiveResult>(context:context,builder:(_)=>const AceSearchDialog());
+    final result=await showDialog<AceLiveResult>(context:context,builder:(_)=>AceSearchDialog(prefs:prefs));
     if(context.mounted&&result!=null)onAcePlay?.call(result);
   }
 
-  Future<void> _watchEvent(BuildContext context,SportsEvent event)async{
-    final result=await Navigator.of(context).push<AceLiveResult>(MaterialPageRoute(
-      builder:(_)=>EventBroadcastPage(event:event)));
-    if(context.mounted&&result!=null)onAcePlay?.call(result);
+  Future<void> _watchEvent(BuildContext context,SportsEvent event,Future<LiveFeed?> Function() resolveFeed)async{
+    final preferences=prefs??await SharedPreferences.getInstance();
+    if(!context.mounted)return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder:(_)=>DesktopLivePlayer(demo:DesktopLiveDemo.hls,prefs:preferences,
+        event:event,resolveEventFeed:resolveFeed)));
   }
 
   @override
@@ -61,7 +63,7 @@ class DesktopLivePage extends StatelessWidget {
         ]),
         const SizedBox(height:28),
         SportsBrowse(catalog:catalog,prefs:prefs,onSearch:onAcePlay==null?null:()=>_searchNetwork(context),
-          onWatchEvent:onAcePlay==null?null:(event)=>_watchEvent(context,event),
+          onWatchEvent:onAcePlay==null&&onAuthorizedStream==null?null:(event,resolve)=>_watchEvent(context,event,resolve),
           onPlaySource:onAuthorizedStream==null?null:(feed)=>
           onAuthorizedStream!(feed.protocol==LiveProtocol.hls?DesktopLiveDemo.hls:DesktopLiveDemo.dash,feed.uri)),
         const SizedBox(height:28),
@@ -118,8 +120,10 @@ Uri? parseAuthorizedLiveManifest(String raw,DesktopLiveDemo engine){
 }
 
 class DesktopLivePlayer extends StatefulWidget {
-  const DesktopLivePlayer({super.key, required this.demo, required this.prefs,this.authorizedManifest,this.aceInfohash,this.aceTitle}) : assert(authorizedManifest==null||demo!=DesktopLiveDemo.peerHls),assert(aceInfohash==null||(authorizedManifest==null&&demo==DesktopLiveDemo.hls));
+  const DesktopLivePlayer({super.key, required this.demo, required this.prefs,this.authorizedManifest,this.aceInfohash,this.aceTitle,this.event,this.resolveEventFeed}) : assert(authorizedManifest==null||demo!=DesktopLiveDemo.peerHls),assert(aceInfohash==null||(authorizedManifest==null&&demo==DesktopLiveDemo.hls));
   final String? aceInfohash,aceTitle;
+  final SportsEvent? event;
+  final Future<LiveFeed?> Function()? resolveEventFeed;
   final Uri? authorizedManifest;
   final DesktopLiveDemo demo;
   final SharedPreferences prefs;
@@ -142,6 +146,10 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   double? _downloadRate, _uploadRate;
   bool _polling = false, _opening = true, _started = false;
   String? _error, _transportNotice;
+  String? _activeAceHash,_activeAceTitle;
+  LiveFeed? _eventFeed;
+  bool _choosing=false;
+  int _eventAttempt=0;
 
   @override
   void initState() {
@@ -154,19 +162,51 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
       _startupTimer?.cancel();
       setState(() { _started = true; _opening = false; });
     });
-    _startupTimer = Timer(const Duration(seconds: 45), _fail);
+    _activeAceHash=widget.aceInfohash;
+    _activeAceTitle=widget.aceTitle;
+    if(widget.event==null)_startupTimer=Timer(const Duration(seconds:45),_fail);
     _pollTimer = Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_poll()));
+    if(widget.event!=null)unawaited(_resolveEvent());
+    else unawaited(_open());
+  }
+
+  Future<void> _resolveEvent()async{
+    final attempt=++_eventAttempt;
+    LiveFeed? feed;
+    try{
+      final resolve=widget.resolveEventFeed;
+      if(resolve!=null)feed=await resolve().timeout(const Duration(seconds:20));
+    }catch(_){}
+    if(!mounted||attempt!=_eventAttempt||_error!=null)return;
+    if(feed==null){
+      setState((){_opening=false;_choosing=true;});
+      return;
+    }
+    _eventFeed=feed;
+    _startupTimer=Timer(const Duration(seconds:45),_fail);
+    await _open();
+  }
+
+  void _selectEventBroadcast(AceLiveResult result){
+    if(!mounted||!_choosing)return;
+    setState((){
+      _activeAceHash=result.infohash;_activeAceTitle=result.name;
+      _choosing=false;_opening=true;
+    });
+    _startupTimer?.cancel();
+    _startupTimer=Timer(const Duration(seconds:45),_fail);
     unawaited(_open());
   }
 
   Future<void> _open() async {
-    var url = widget.authorizedManifest?.toString() ?? widget.demo.url;
-    if(widget.aceInfohash!=null){
+    if(widget.event!=null&&_eventFeed==null&&_activeAceHash==null){_fail();return;}
+    var url = _eventFeed?.uri.toString() ?? widget.authorizedManifest?.toString() ?? widget.demo.url;
+    if(_activeAceHash!=null){
       final client=AceLiveClient();
       try{
         if(await AceRuntime.ensureReady()!=AceRuntimeStatus.ready){throw StateError('Ace Stream engine unavailable');}
         if(!mounted||_error!=null){client.close();return;}
-        final session=await client.start(widget.aceInfohash!);
+        final session=await client.start(_activeAceHash!);
         if(!mounted||_error!=null){
           try{await client.stop(session.command);}finally{client.close();}
           return;
@@ -222,7 +262,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     _startupTimer?.cancel();
     setState(() {
       _opening = false;
-      _error = widget.aceInfohash!=null?'Could not start this broadcast. Check the local Ace Stream engine and source availability.':widget.authorizedManifest==null?'Could not play this test channel. Return to Livestream and try direct HLS.':'Could not play this source. Return to Livestream and select another source.';
+      _error = widget.event!=null?'Broadcast unavailable. Return to Livestream and retry.':_activeAceHash!=null?'Could not start this broadcast.':widget.authorizedManifest==null?'Could not play this test channel. Return to Livestream and try direct HLS.':'Could not play this source.';
     });
     unawaited(_stop());
   }
@@ -260,7 +300,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   String _rate(double? rate) => rate == null || rate < 0 ? '—' : '${(rate / 1024).toStringAsFixed(1)} KiB/s';
 
   Widget _diagnostics() {
-    if(widget.aceInfohash!=null)return const Padding(padding:EdgeInsets.all(12),child:Text('Ace Stream network · engine-managed P2P session'));
+    if(_activeAceHash!=null)return const Padding(padding:EdgeInsets.all(12),child:Text('Ace Stream network · engine-managed P2P session'));
     final stats = _traffic;
     final buffer = _player.state.buffer - _player.state.position;
     final bufferText = !_started || buffer.isNegative ? '—' : '${(buffer.inMilliseconds / 1000).toStringAsFixed(1)} s';
@@ -289,9 +329,11 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.aceInfohash!=null?'${widget.aceTitle??'Live broadcast'} — Ace Stream':'${widget.authorizedManifest==null?'Test channel':'Authorized stream'} — ${widget.demo.label}'), actions: [
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Center(child: Text(widget.aceInfohash!=null?'Ace Stream P2P':_session == null ? 'Direct HTTP' : 'Peer lab / HTTP fallback'))),
+    appBar: AppBar(title: Text(widget.event?.title??(_activeAceHash!=null?'${_activeAceTitle??'Live broadcast'} — Ace Stream':'${widget.authorizedManifest==null?'Test channel':'Authorized stream'} — ${widget.demo.label}')), actions: [
+      if(widget.event!=null&&_activeAceTitle!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:12),
+        child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:220),child:Text(_activeAceTitle!,overflow:TextOverflow.ellipsis)))),
+      if(widget.event==null)Padding(padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Center(child: Text(_activeAceHash!=null?'Ace Stream P2P':_session == null ? 'Direct HTTP' : 'Peer lab / HTTP fallback'))),
     ]),
     body: Column(children: [
       Expanded(child: Stack(fit: StackFit.expand, children: [
@@ -299,6 +341,8 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
           wakelock: DesktopPlaybackPreferences.awake(widget.prefs),
           subtitleViewConfiguration: DesktopPlaybackPreferences.subtitles(widget.prefs)),
         if (_opening && !_started) const Center(child: CircularProgressIndicator()),
+        if(_choosing&&widget.event!=null)EventBroadcastPanel(
+          event:widget.event!,prefs:widget.prefs,onSelected:_selectEventBroadcast),
         if (_error != null) Center(child: Card(child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -308,7 +352,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
           ]),
         ))),
       ])),
-      _diagnostics(),
+      if(widget.event==null)_diagnostics(),
     ]),
   );
 }

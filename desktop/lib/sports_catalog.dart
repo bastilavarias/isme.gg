@@ -2,12 +2,12 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 enum SportLeague {
-  nba('Basketball', 'NBA', '4387', 'NBA League Pass', 'https://www.nba.com/league-pass-purchase?localsite=philippines'),
-  football('Football', 'Premier League', '4328', 'Official broadcaster directory', 'https://www.premierleague.com/en/media/broadcasters'),
-  ufc('MMA', 'UFC', '4443', 'UFC viewing options', 'https://www.ufc.com/events'),
-  f1('Motorsport', 'Formula 1', '4370', 'F1 broadcast information', 'https://www.formula1.com/en/information/f1-broadcast-information.45y3LNsT1D6VoK0ZmX8ciJ');
-  const SportLeague(this.sport, this.label, this.id, this.watchLabel, this.watchUrl);
-  final String sport, label, id, watchLabel, watchUrl;
+  nba('Basketball', 'NBA', '4387'),
+  football('Football', 'Premier League', '4328'),
+  ufc('MMA', 'UFC', '4443'),
+  f1('Motorsport', 'Formula 1', '4370');
+  const SportLeague(this.sport, this.label, this.id);
+  final String sport,label,id;
 }
 
 class SportsEvent {
