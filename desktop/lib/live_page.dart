@@ -148,7 +148,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   String? _error, _transportNotice;
   String? _activeAceHash,_activeAceTitle;
   LiveFeed? _eventFeed;
-  bool _choosing=false;
+  bool _noEventFeed=false;
   int _eventAttempt=0;
 
   @override
@@ -172,6 +172,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
 
   Future<void> _resolveEvent()async{
     final attempt=++_eventAttempt;
+    setState((){_opening=true;_noEventFeed=false;});
     LiveFeed? feed;
     try{
       final resolve=widget.resolveEventFeed;
@@ -179,23 +180,12 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
     }catch(_){}
     if(!mounted||attempt!=_eventAttempt||_error!=null)return;
     if(feed==null){
-      setState((){_opening=false;_choosing=true;});
+      setState((){_opening=false;_noEventFeed=true;});
       return;
     }
     _eventFeed=feed;
     _startupTimer=Timer(const Duration(seconds:45),_fail);
     await _open();
-  }
-
-  void _selectEventBroadcast(AceLiveResult result){
-    if(!mounted||!_choosing)return;
-    setState((){
-      _activeAceHash=result.infohash;_activeAceTitle=result.name;
-      _choosing=false;_opening=true;
-    });
-    _startupTimer?.cancel();
-    _startupTimer=Timer(const Duration(seconds:45),_fail);
-    unawaited(_open());
   }
 
   Future<void> _open() async {
@@ -341,8 +331,8 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
           wakelock: DesktopPlaybackPreferences.awake(widget.prefs),
           subtitleViewConfiguration: DesktopPlaybackPreferences.subtitles(widget.prefs)),
         if (_opening && !_started) const Center(child: CircularProgressIndicator()),
-        if(_choosing&&widget.event!=null)EventBroadcastPanel(
-          event:widget.event!,prefs:widget.prefs,onSelected:_selectEventBroadcast),
+        if(_noEventFeed&&widget.event!=null)EventBroadcastUnavailable(
+          onRetry:()=>unawaited(_resolveEvent())),
         if (_error != null) Center(child: Card(child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [

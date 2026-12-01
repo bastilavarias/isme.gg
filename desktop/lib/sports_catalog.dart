@@ -12,7 +12,13 @@ enum SportLeague {
 
 class SportsEvent {
   const SportsEvent({required this.id, required this.title, required this.league,
-    required this.start, required this.status,this.artwork,this.homeTeam,this.awayTeam,this.statusSource='TheSportsDB'});
+    required this.start, required this.status,this.artwork,this.homeTeam,this.awayTeam,this.statusSource='TheSportsDB',this.providerAliases=const []});
+  final List<String> providerAliases;
+  Set<String> get broadcastKeys=>{
+    if(RegExp(r'^\d{1,20}$').hasMatch(id))'thesportsdb:$id',
+    if(league==SportLeague.nba&&RegExp(r'^espn-nba:\d{1,20}$').hasMatch(id))id,
+    ...providerAliases,
+  };
   final String statusSource;
   final String? artwork,homeTeam,awayTeam;
   final String id, title, status;
@@ -115,7 +121,10 @@ class NbaScoreboard {
       events[index]=SportsEvent(id:old.id,title:old.title,league:old.league,
         start:fresh.start,status:fresh.status.isEmpty?old.status:fresh.status,
         artwork:old.artwork,homeTeam:old.homeTeam??fresh.homeTeam,awayTeam:old.awayTeam??fresh.awayTeam,
-        statusSource:fresh.status.isEmpty?old.statusSource:fresh.statusSource);
+        statusSource:fresh.status.isEmpty?old.statusSource:fresh.statusSource,
+        providerAliases:{...old.providerAliases,
+          if(old.id==fresh.id||(old.start!=null&&fresh.start!=null&&old.start!.difference(fresh.start!).abs()<=const Duration(minutes:30)))...fresh.broadcastKeys,
+        }.toList(growable:false));
     }
     return events;
   }

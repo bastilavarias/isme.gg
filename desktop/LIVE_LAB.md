@@ -24,23 +24,43 @@ Reference: https://www.thesportsdb.com/docs/api and https://api.thesportsdb.com/
 
 ## Event source aggregation
 
-Clicking Watch immediately opens the native video player. It resolves and probes event-specific feeds from app-managed directories inside the player, and opens a playable direct feed automatically. If no direct feed is available, an inline player overlay discovers network candidates by event, competition and sport, and labels unconfirmed coverage. Selecting a permitted candidate starts playback in the same player without an intermediate route or subscription links. First-time P2P acknowledgment is inline and saved locally for both discovery paths. Subsequent selections need no confirmation dialog. No matches or engine failures offer retry or return to Livestream. Upcoming and finished fixtures show status details only. No manual configuration is exposed.
+Watch opens the native video player and automatically resolves publisher-mapped HLS/DASH feeds. Version 2 directories identify fixtures by namespaced provider event IDs, competition and an active UTC coverage window. The app preserves compatible provider IDs when merging scoreboard records, checks the publisher's native-playback declaration and expiry, and probes the media manifest before opening it. The legacy v1 contract remains supported for exact TheSportsDB IDs. No title or channel-name search is used to establish event coverage. If no mapping or playable manifest exists, the player shows only Broadcast unavailable and Retry. General Ace Search remains a separate feature for permitted broadcasts with its existing inline P2P acknowledgment. No channel picker, external viewing link or manual configuration is shown in the event Watch flow.
 
 ## Optional Ace Stream network discovery
 
 Livestream includes Search live network. It uses the official local Ace Stream HTTP API on 127.0.0.1:6878, not a scraper or a third-party playlist. The app checks the documented get_version API and reuses an already running official engine. The ordinary interactive development launcher (`setupdesktop.ps1`) now prepares an experimental private portable runtime, without executing the vendor installer. After one-time acceptance of the vendor terms, it downloads the official 3.2.8 archive (~176 MiB), checks the pinned SHA-256, expected length and valid Authenticode publisher, bootstraps checksum-pinned official 7-Zip 26.06 without installing it, and extracts the complete engine tree and license into `%LOCALAPPDATA%\ismegg\dependencies\ace\portable-3.2.8`. The local configuration disables the bundled remote node monitoring flag. The client launches the extracted console executable on demand with dedicated state/cache directories and a requested 1 GiB cache limit. If no private runtime is present, an existing official installation is reused. The launcher checks the runtime layout and version, but cannot prove all native dependencies are available or that the engine works without registry setup. The vendor's bundled VC redistributable is not executed. A failed portable startup is reported rather than silently installing software. The detached process may remain running after exit. Tests and build/CI jobs do not download or redistribute this runtime. A standalone build on the same PC can use the prepared local cache; distribution of the extracted engine in a public isme.gg package is not implemented pending vendor terms and Windows compatibility review. Official references: https://docs.acestream.net/products/ and https://docs.acestream.net/developers/running-engine-desktop/. No publisher URL is needed for this search. Search result availability is reported by the engine, not verified rights or proof of playback.
 
-The client reads grouped or flat results from /search, validates 40-character hexadecimal infohashes, and opens the selected permitted live broadcast through /ace/manifest.m3u8 with format=json. Only loopback session playback and control URLs are accepted, encrypted or non-live sessions are rejected, and the player attempts an explicit session stop on failure or exit. Existing media_kit playback is reused. Event-title discovery is integrated into Watch, but confirmed rights-cleared fixture-to-broadcast mapping, a public channel list, broadcast subscriptions and an independent Ace-compatible engine are not supplied. Use only broadcasts for which reception and peer redistribution are permitted.
+The client reads grouped or flat results from /search, validates 40-character hexadecimal infohashes, and opens the selected permitted live broadcast through /ace/manifest.m3u8 with format=json. Only loopback session playback and control URLs are accepted, encrypted or non-live sessions are rejected, and the player attempts an explicit session stop on failure or exit. Existing media_kit playback is reused. General network search remains separate from Watch. A search hit does not prove event coverage; no automatic Ace channel mapping or public channel list is supplied. Use only broadcasts for which reception and peer redistribution are permitted.
 
 References: https://docs.acestream.net/developers/search/ and https://docs.acestream.media/developers/start-playback/.
 
 Mock tests cover grouped/flat search, deduplication, local session creation and stop, invalid or remote URLs, unsupported streams and unavailable engine. Real engine search and Windows playback require local integration testing.
 
-## Independent publisher directories (v1)
+## Independent publisher directories (v1 and v2)
 
 The directory is a trusted publisher-operated HTTPS JSON document. The maintainer can provide up to eight public authorized endpoints with the build-time ISME_LIVE_DIRECTORIES value (comma-separated). The desktop UI does not read old manually saved publisher URLs, ask for content IDs or expose source configuration. Directories refresh automatically when Livestream opens and each minute while it is active. No verified default sports publisher is bundled; the schedule and general Ace Search still operate independently.
 
-Example contract (illustrative identifiers and URLs, not a working broadcast):
+Preferred v2 contract (illustrative identifiers and URLs, not a working broadcast):
+
+```json
+{
+  "version": 2,
+  "broadcasts": [{
+    "contentId": "community-match",
+    "eventKeys": ["thesportsdb:123", "espn-nba:456"],
+    "leagueId": "4387",
+    "startsAt": "2026-12-01T11:00:00Z",
+    "endsAt": "2026-12-01T14:00:00Z",
+    "expiresAt": "2026-12-01T15:00:00Z",
+    "nativePlayback": true,
+    "sources": [{"label": "Primary", "protocol": "hls", "url": "https://publisher.example/live.m3u8"}]
+  }]
+}
+```
+
+The v2 coverage window is limited to two days. The selected fixture must be reported live, match the competition and one provider-qualified ID, and have a scheduled start within 30 minutes of the declared start. ESPN aliases are currently NBA-only. This is a publisher-supplied assertion, not independent verification of the video contents or redistribution rights. No populated authorized directory is bundled.
+
+Legacy v1 contract (illustrative identifiers and URLs, not a working broadcast):
 
 ```json
 {

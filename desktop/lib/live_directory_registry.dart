@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'live_publisher.dart';
 import 'live_sources.dart';
+import 'sports_catalog.dart';
 
 const liveDirectoryPreferenceKey='desktop.live.publisherDirectories.v1';
 
@@ -82,6 +83,17 @@ class LiveDirectoryRegistry implements LiveFeedProvider {
     final feeds=<Uri,LiveFeed>{};
     for(final directory in [for(final uri in _endpoints) _directories[uri]!]){
       for(final feed in await directory.sources(eventId)){feeds.putIfAbsent(feed.uri,()=>feed);}
+    }
+    return feeds.values.toList(growable:false);
+  }
+
+  /// Exact provider IDs and valid publisher coverage windows only.
+  Future<List<LiveFeed>> eventSources(SportsEvent event)async{
+    final feeds=<Uri,LiveFeed>{};
+    for(final directory in _directories.values.toList()){
+      for(final feed in await directory.eventSources(event)){
+        feeds.putIfAbsent(feed.uri,()=>feed);
+      }
     }
     return feeds.values.toList(growable:false);
   }

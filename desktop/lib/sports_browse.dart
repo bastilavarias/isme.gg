@@ -68,7 +68,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
     if(_registry.endpoints.isEmpty&&widget.registry==null)return null;
     try{
       await _registry.refresh();
-      final candidates=await _resolver.sources(event.id);
+      final candidates=await _registry.eventSources(event);
       return await _resolver.firstAvailable(candidates);
     }catch(_){return null;}
   }

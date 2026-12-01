@@ -2,13 +2,27 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'live_sources.dart';
+import 'sports_catalog.dart';
 
 /// Publisher-owned directory, independent of the sports metadata service.
 /// IDs are scoped to a directory; a content ID is not an Ace Stream ID.
 class PublishedBroadcast {
   const PublishedBroadcast({required this.contentId,required this.eventId,
-    required this.expiresAt,required this.feeds});
+    required this.expiresAt,required this.feeds,this.eventKeys=const [],this.leagueId,this.startsAt,this.endsAt});
   final String contentId,eventId;
+  final List<String> eventKeys;
+  final String? leagueId;
+  final DateTime? startsAt,endsAt;
+
+  bool covers(SportsEvent event,DateTime now){
+    if(!expiresAt.isAfter(now)||event.statusLabel!='Live (reported)')return false;
+    if(eventKeys.isEmpty)return event.broadcastKeys.contains('thesportsdb:$eventId');
+    final start=event.start;
+    if(start==null||leagueId!=event.league.id||startsAt==null||endsAt==null)return false;
+    if(now.isBefore(startsAt!)||!now.isBefore(endsAt!))return false;
+    if(start.difference(startsAt!).abs()>const Duration(minutes:30))return false;
+    return eventKeys.any(event.broadcastKeys.contains);
+  }
   final DateTime expiresAt;
   final List<LiveFeed> feeds;
 }
@@ -31,9 +45,10 @@ class PublisherDirectory implements LiveFeedProvider {
   }
 
   static List<PublishedBroadcast> parse(Object? data,DateTime now){
-    if(data is! Map||data['version']!=1||data['broadcasts'] is! List){
+    if(data is! Map||![1,2].contains(data['version'])||data['broadcasts'] is! List){
       throw const FormatException('Invalid publisher directory');
     }
+    final version=data['version'];
     final rows=data['broadcasts'] as List;
     if(rows.length>500)throw const FormatException('Directory too large');
     final broadcasts=<PublishedBroadcast>[];
@@ -42,12 +57,31 @@ class PublisherDirectory implements LiveFeedProvider {
     for(final row in rows){
       if(row is! Map)continue;
       final id=row['contentId'],event=row['eventId'],expiry=row['expiresAt'],sources=row['sources'];
-      if(id is! String||!idPattern.hasMatch(id)||event is! String||
-        !RegExp(r'^\d{1,20}$').hasMatch(event)||expiry is! String||sources is! List||
+      if(id is! String||!idPattern.hasMatch(id)||expiry is! String||sources is! List||
         sources.length>12||row['nativePlayback']!=true)continue;
       if(!expiry.endsWith('Z'))continue;
       final expires=DateTime.tryParse(expiry);
       if(expires==null||!expires.isAfter(now)||expires.difference(now)>const Duration(days:7))continue;
+      final keys=<String>[];
+      String? leagueId;
+      DateTime? startsAt,endsAt;
+      if(version==1){
+        if(event is! String||!RegExp(r'^\d{1,20}$').hasMatch(event))continue;
+      }else{
+        final rawKeys=row['eventKeys'],rawLeague=row['leagueId'];
+        final start=row['startsAt'],end=row['endsAt'];
+        if(rawKeys is! List||rawKeys.isEmpty||rawKeys.length>8||
+          rawLeague is! String||!SportLeague.values.any((l)=>l.id==rawLeague)||
+          start is! String||end is! String||!start.endsWith('Z')||!end.endsWith('Z'))continue;
+        final keyPattern=RegExp(r'^(?:thesportsdb|espn-nba):\d{1,20}$');
+        if(rawKeys.any((k)=>k is! String||!keyPattern.hasMatch(k)||
+          (k.startsWith('espn-nba:')&&rawLeague!='4387')))continue;
+        keys.addAll(rawKeys.cast<String>().toSet());
+        leagueId=rawLeague;
+        startsAt=DateTime.tryParse(start);endsAt=DateTime.tryParse(end);
+        if(startsAt==null||endsAt==null||!endsAt.isAfter(startsAt)||
+          endsAt.difference(startsAt)>const Duration(days:2)||!endsAt.isAfter(now))continue;
+      }
       final feeds=<LiveFeed>[];
       final seen=<Uri>{};
       for(final source in sources){
@@ -60,8 +94,9 @@ class PublisherDirectory implements LiveFeedProvider {
         if(feed!=null&&seen.add(feed.uri))feeds.add(feed);
       }
       if(feeds.isEmpty||!ids.add(id))continue;
-      broadcasts.add(PublishedBroadcast(contentId:id,eventId:event,
-        expiresAt:expires,feeds:List.unmodifiable(feeds)));
+      broadcasts.add(PublishedBroadcast(contentId:id,eventId:version==1?event as String:'',
+        expiresAt:expires,feeds:List.unmodifiable(feeds),eventKeys:List.unmodifiable(keys),
+        leagueId:leagueId,startsAt:startsAt,endsAt:endsAt));
     }
     return List.unmodifiable(broadcasts);
   }
@@ -92,7 +127,11 @@ class PublisherDirectory implements LiveFeedProvider {
 
   @override Future<List<LiveFeed>> sources(String eventId)async=>[
     for(final b in _broadcasts)
-      if(b.eventId==eventId&&b.expiresAt.isAfter(_clock()))...b.feeds,
+      if(b.eventKeys.isEmpty&&eventId.isNotEmpty&&b.eventId==eventId&&b.expiresAt.isAfter(_clock()))...b.feeds,
+  ];
+
+  Future<List<LiveFeed>> eventSources(SportsEvent event)async=>[
+    for(final b in _broadcasts)if(b.covers(event,_clock()))...b.feeds,
   ];
 
   Future<List<LiveFeed>> content(String contentId)async=>[
