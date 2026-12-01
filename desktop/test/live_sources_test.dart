@@ -41,6 +41,21 @@ void main(){
     expect(await resolver.firstAvailable([]),isNull);
   });
 
+  test('publisher-mapped Ace sources never go through the HTTP probe',()async{
+    final ace=LiveFeed.parseAce('Community event','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')!;
+    final seen=<Uri>[];
+    final resolver=LiveSourceResolver([],client:MockClient((req)async{
+      seen.add(req.url);return http.Response('#EXTM3U',200);
+    }));
+    addTearDown(resolver.close);
+    expect(await resolver.firstAvailable([ace]),isNull);
+    expect(await resolver.firstAvailable([ace],allowMappedAce:true),same(ace));
+    expect(seen,isEmpty);
+    expect(await resolver.firstAvailable([ace,first],allowMappedAce:true),same(first));
+    expect(seen,[first.uri]);
+    expect(LiveFeed.parseAce('invalid','bad'),isNull);
+  });
+
   test('manifest parser rejects HTML, non-HTTPS, userinfo and mismatched protocols',(){
     expect(LiveFeed.parse('x','https://example.org/watch.html',LiveProtocol.hls),isNull);
     expect(LiveFeed.parse('x','http://example.org/live.m3u8',LiveProtocol.hls),isNull);

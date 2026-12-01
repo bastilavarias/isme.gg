@@ -69,7 +69,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
     try{
       await _registry.refresh();
       final candidates=await _registry.eventSources(event);
-      return await _resolver.firstAvailable(candidates);
+      return await _resolver.firstAvailable(candidates,allowMappedAce:widget.onWatchEvent!=null);
     }catch(_){return null;}
   }
   Future<void> _openEvent(SportsEvent event)async{

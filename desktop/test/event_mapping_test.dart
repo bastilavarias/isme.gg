@@ -44,6 +44,23 @@ void main(){
       row(keys:['456']),row(keys:['espn-nba:456'],league:'4328'),row(allowed:false),
     ]},now),isEmpty);
   });
+  test('Ace is accepted only for explicit v2 event mappings permitting peer redistribution',()async{
+    final source={'label':'Community broadcast','protocol':'ace',
+      'infohash':'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa','peerRedistribution':true};
+    final mapped={...row(),'sources':[source]};
+    final directory=PublisherDirectory(clock:()=>now,client:MockClient((_)async=>
+      http.Response(jsonEncode({'version':2,'broadcasts':[mapped]}),200)));
+    addTearDown(directory.close);
+    await directory.load(Uri.parse('https://publisher.example/directory.json'));
+    expect((await directory.eventSources(event())).single.aceInfohash,source['infohash']);
+    expect(await directory.eventSources(event(id:'espn-nba:999')),isEmpty);
+    final denied={...mapped,'sources':[{...source,'peerRedistribution':false}]};
+    expect(PublisherDirectory.parse({'version':2,'broadcasts':[denied]},now),isEmpty);
+    final legacy={...mapped,'eventId':'123'};
+    expect(PublisherDirectory.parse({'version':1,'broadcasts':[legacy]},now),isEmpty);
+    final malformed={...mapped,'sources':[{...source,'infohash':'invalid'}]};
+    expect(PublisherDirectory.parse({'version':2,'broadcasts':[malformed]},now),isEmpty);
+  });
   test('matching works for all configured competitions and probes direct media',()async{
     for(final league in SportLeague.values){
       final registry=LiveDirectoryRegistry(defaults:'https://publisher.example/directory.json',

@@ -15,6 +15,7 @@ import 'ace_live.dart';
 import 'ace_search_dialog.dart';
 import 'event_broadcast_page.dart';
 import 'ace_runtime.dart';
+import 'live_p2p_notice.dart';
 
 /// Fixed, provider-published test feeds. No sports discovery.
 enum DesktopLiveDemo {
@@ -148,7 +149,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   String? _error, _transportNotice;
   String? _activeAceHash,_activeAceTitle;
   LiveFeed? _eventFeed;
-  bool _noEventFeed=false;
+  bool _noEventFeed=false,_waitingP2p=false;
   int _eventAttempt=0;
 
   @override
@@ -172,7 +173,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
 
   Future<void> _resolveEvent()async{
     final attempt=++_eventAttempt;
-    setState((){_opening=true;_noEventFeed=false;});
+    setState((){_opening=true;_noEventFeed=false;_waitingP2p=false;});
     LiveFeed? feed;
     try{
       final resolve=widget.resolveEventFeed;
@@ -184,12 +185,35 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
       return;
     }
     _eventFeed=feed;
+    if(feed.protocol==LiveProtocol.ace&&!liveP2pAcknowledged(widget.prefs)){
+      setState((){_opening=false;_waitingP2p=true;});
+      return;
+    }
+    await _startMappedFeed(feed);
+  }
+
+  Future<void> _enableMappedP2p()async{
+    final feed=_eventFeed;
+    if(!_waitingP2p||feed==null)return;
+    setState((){_waitingP2p=false;_opening=true;});
+    await acknowledgeLiveP2p(widget.prefs);
+    if(!mounted||_error!=null)return;
+    await _startMappedFeed(feed);
+  }
+
+  Future<void> _startMappedFeed(LiveFeed feed)async{
+    if(feed.protocol==LiveProtocol.ace){
+      final hash=feed.aceInfohash;
+      if(hash==null){_fail();return;}
+      setState((){_activeAceHash=hash;_activeAceTitle=feed.label;});
+    }
+    _startupTimer?.cancel();
     _startupTimer=Timer(const Duration(seconds:45),_fail);
     await _open();
   }
 
   Future<void> _open() async {
-    if(widget.event!=null&&_eventFeed==null&&_activeAceHash==null){_fail();return;}
+    if(widget.event!=null&&(_eventFeed==null||(_eventFeed!.protocol==LiveProtocol.ace&&_activeAceHash==null))){_fail();return;}
     var url = _eventFeed?.uri.toString() ?? widget.authorizedManifest?.toString() ?? widget.demo.url;
     if(_activeAceHash!=null){
       final client=AceLiveClient();
@@ -331,6 +355,15 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
           wakelock: DesktopPlaybackPreferences.awake(widget.prefs),
           subtitleViewConfiguration: DesktopPlaybackPreferences.subtitles(widget.prefs)),
         if (_opening && !_started) const Center(child: CircularProgressIndicator()),
+        if(_waitingP2p)Material(color:Colors.black,child:Center(child:ConstrainedBox(
+          constraints:const BoxConstraints(maxWidth:460),
+          child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[
+            const LiveP2pNotice(),
+            const SizedBox(height:12),
+            FilledButton.icon(onPressed:()=>unawaited(_enableMappedP2p()),
+              icon:const Icon(Icons.play_arrow),label:const Text('Play & enable P2P')),
+          ])),
+        ))),
         if(_noEventFeed&&widget.event!=null)EventBroadcastUnavailable(
           onRetry:()=>unawaited(_resolveEvent())),
         if (_error != null) Center(child: Card(child: Padding(

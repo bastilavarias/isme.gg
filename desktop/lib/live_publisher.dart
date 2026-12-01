@@ -87,7 +87,17 @@ class PublisherDirectory implements LiveFeedProvider {
       for(final source in sources){
         if(source is! Map)continue;
         final label=source['label'],url=source['url'],protocol=source['protocol'];
-        if(label is! String||url is! String||url.length>4096)continue;
+        if(label is! String)continue;
+        if(protocol=='ace'){
+          // Only v2 event-specific publisher mappings with an explicit
+          // declaration permitting peer redistribution can reach Ace.
+          final hash=source['infohash'];
+          if(version!=2||source['peerRedistribution']!=true||hash is! String)continue;
+          final feed=LiveFeed.parseAce(label,hash);
+          if(feed!=null&&seen.add(feed.uri))feeds.add(feed);
+          continue;
+        }
+        if(url is! String||url.length>4096)continue;
         final mode=protocol=='hls'?LiveProtocol.hls:protocol=='dash'?LiveProtocol.dash:null;
         if(mode==null)continue;
         final feed=LiveFeed.parse(label,url,mode);

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
-enum LiveProtocol { hls, dash }
+enum LiveProtocol { hls, dash, ace }
 
 class LiveFeed {
   const LiveFeed({required this.label,required this.uri,required this.protocol});
@@ -10,7 +10,18 @@ class LiveFeed {
   final Uri uri;
   final LiveProtocol protocol;
 
+  String? get aceInfohash=>protocol==LiveProtocol.ace&&uri.scheme=='acestream'&&
+    RegExp(r'^[0-9a-f]{40}$').hasMatch(uri.host)?uri.host:null;
+
+  /// Only called for a trusted publisher's explicit event mapping.
+  static LiveFeed? parseAce(String label,String hash){
+    if(label.trim().isEmpty||label.trim().length>80||
+      !RegExp(r'^[0-9a-fA-F]{40}$').hasMatch(hash))return null;
+    return LiveFeed(label:label.trim(),uri:Uri(scheme:'acestream',host:hash.toLowerCase()),protocol:LiveProtocol.ace);
+  }
+
   static LiveFeed? parse(String label,String raw,LiveProtocol protocol){
+    if(protocol==LiveProtocol.ace)return null;
     final uri=Uri.tryParse(raw.trim());
     if(label.trim().isEmpty||label.trim().length>80||uri==null||
       uri.scheme!='https'||uri.host.isEmpty||uri.userInfo.isNotEmpty||uri.hasFragment)return null;
@@ -61,11 +72,16 @@ class LiveSourceResolver {
   }
   /// Probe in priority order. No redirects, credentials, source extraction,
   /// or unbounded body reads. A valid manifest is not proof of decoder success.
-  Future<LiveFeed?> firstAvailable(List<LiveFeed> candidates)async{
-    for(final feed in candidates.take(12)){
+  Future<LiveFeed?> firstAvailable(List<LiveFeed> candidates,{bool allowMappedAce=false})async{
+    // Prefer direct manifests. A publisher-mapped Ace ID is not an HTTP URL
+    // and is not proven playable until the local engine creates a session.
+    for(final feed in candidates.where((f)=>f.protocol!=LiveProtocol.ace).take(12)){
       try{
         if(await _probe(feed).timeout(const Duration(seconds:5)))return feed;
       }catch(_){/* Continue to next configured source. */}
+    }
+    if(allowMappedAce){
+      for(final feed in candidates){if(feed.aceInfohash!=null)return feed;}
     }
     return null;
   }
