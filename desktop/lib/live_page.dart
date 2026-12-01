@@ -431,7 +431,6 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
   String _rate(double? rate) => rate == null || rate < 0 ? '—' : '${(rate / 1024).toStringAsFixed(1)} KiB/s';
 
   Widget _diagnostics() {
-    if(_activeAceHash!=null)return const Padding(padding:EdgeInsets.all(12),child:Text('Ace Stream network · engine-managed P2P session'));
     final stats = _traffic;
     final buffer = _player.state.buffer - _player.state.position;
     final bufferText = !_started || buffer.isNegative ? '—' : '${(buffer.inMilliseconds / 1000).toStringAsFixed(1)} s';
@@ -464,8 +463,8 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
       widget.event?.title??(_activeAceHash!=null?'${_activeAceTitle??'Live broadcast'} — Ace Stream':'${widget.authorizedManifest==null?'Test channel':'Authorized stream'} — ${widget.demo.label}')), actions: [
       if(widget.event!=null&&_activeAceTitle!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:12),
         child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:220),child:Text(_eventFeed==null?'Event coverage unconfirmed':_activeAceTitle!,overflow:TextOverflow.ellipsis)))),
-      if(widget.event==null)Padding(padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Center(child: Text(_activeAceHash!=null?'Ace Stream P2P':_session == null ? 'Direct HTTP' : 'Peer lab / HTTP fallback'))),
+      if(widget.event==null&&_activeAceHash==null)Padding(padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Center(child: Text(_session == null ? 'Direct HTTP' : 'Peer lab / HTTP fallback'))),
     ]),
     body: Column(children: [
       Expanded(child: Stack(fit: StackFit.expand, children: [
@@ -505,7 +504,7 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
           ]),
         )))),
       ])),
-      if(widget.event==null)_diagnostics(),
+      if(widget.event==null&&_activeAceHash==null)_diagnostics(),
     ]),
   );
 }
