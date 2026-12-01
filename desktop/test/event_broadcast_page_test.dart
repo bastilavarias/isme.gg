@@ -52,6 +52,9 @@ void main(){
         })));
       await tester.pumpAndSettle();
       expect(queries,[fixture.title,league.label,league.sport]);
+      expect(find.text(channel.name),findsNothing);
+      await tester.tap(find.text('Browse other channels'));
+      await tester.pumpAndSettle();
       expect(find.text(channel.name),findsOneWidget);
       expect(find.textContaining('Coverage unconfirmed'),findsOneWidget);
       expect(find.byType(TextField),findsNothing);
@@ -100,8 +103,12 @@ void main(){
         return query==event.title?[]:[channel];
       })));
     await tester.pumpAndSettle();
-    expect(queries,[event.title,'NBA']);
-    expect(find.text('Choose a channel'),findsOneWidget);
+    expect(queries,[event.title,'NBA','Basketball']);
+    expect(find.text('Choose a channel'),findsNothing);
+    expect(find.text('No matching broadcast available right now.'),findsOneWidget);
+    expect(find.text(channel.name),findsNothing);
+    await tester.tap(find.text('Browse other channels'));
+    await tester.pumpAndSettle();
     expect(find.text(channel.name),findsOneWidget);
     expect(find.textContaining('Coverage unconfirmed'),findsOneWidget);
     expect(find.byType(TextField),findsNothing);

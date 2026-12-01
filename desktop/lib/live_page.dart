@@ -357,9 +357,10 @@ class _DesktopLivePlayerState extends State<DesktopLivePlayer> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.event?.title??(_activeAceHash!=null?'${_activeAceTitle??'Live broadcast'} — Ace Stream':'${widget.authorizedManifest==null?'Test channel':'Authorized stream'} — ${widget.demo.label}')), actions: [
+    appBar: AppBar(title: Text(widget.event!=null&&_eventFeed==null&&_activeAceTitle!=null?_activeAceTitle!:
+      widget.event?.title??(_activeAceHash!=null?'${_activeAceTitle??'Live broadcast'} — Ace Stream':'${widget.authorizedManifest==null?'Test channel':'Authorized stream'} — ${widget.demo.label}')), actions: [
       if(widget.event!=null&&_activeAceTitle!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:12),
-        child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:220),child:Text(_activeAceTitle!,overflow:TextOverflow.ellipsis)))),
+        child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:220),child:Text(_eventFeed==null?'Event coverage unconfirmed':_activeAceTitle!,overflow:TextOverflow.ellipsis)))),
       if(widget.event==null)Padding(padding: const EdgeInsets.symmetric(horizontal: 12),
         child: Center(child: Text(_activeAceHash!=null?'Ace Stream P2P':_session == null ? 'Direct HTTP' : 'Peer lab / HTTP fallback'))),
     ]),
