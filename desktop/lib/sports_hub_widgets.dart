@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'desktop_style.dart';
 import 'sports_catalog.dart';
+import 'sports_artwork.dart';
 
 enum SportsHubFilter {
-  all('All events'),live('Live now'),upcoming('Upcoming'),favorites('Favorites');
+  all('All events'),live('Live now'),upcoming('Upcoming');
   const SportsHubFilter(this.label);
   final String label;
 }
@@ -37,12 +38,11 @@ List<SportsEvent> featuredUpcoming(List<SportsEvent> events,{int limit=8}){
   return result..sort((a,b)=>(a.start??DateTime(9999)).compareTo(b.start??DateTime(9999)));
 }
 
-List<SportsEvent> filterSportsEvents(List<SportsEvent> events,SportsHubFilter filter,Set<String> favorites)=>
+List<SportsEvent> filterSportsEvents(List<SportsEvent> events,SportsHubFilter filter)=>
   events.where((e)=>switch(filter){
     SportsHubFilter.all=>true,
     SportsHubFilter.live=>sportsIsLive(e),
     SportsHubFilter.upcoming=>sportsIsUpcoming(e),
-    SportsHubFilter.favorites=>favorites.contains(e.id),
   }).toList();
 
 IconData sportIcon(SportLeague league)=>switch(league.sport){
@@ -79,16 +79,8 @@ class _EventArt extends StatelessWidget {
   const _EventArt({required this.event,this.featured=false});
   final SportsEvent event;
   final bool featured;
-  @override Widget build(BuildContext context)=>Stack(fit:StackFit.expand,children:[
-    DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
-      begin:Alignment.topRight,end:Alignment.bottomLeft,
-      colors:[sportTint(event.league),DesktopStyle.panel]))),
-    Align(alignment:Alignment.centerRight,child:Padding(
-      padding:EdgeInsets.only(right:featured?42:16),
-      child:Icon(sportIcon(event.league),size:featured?188:86,color:Colors.white.withValues(alpha:.15)))),
-    if(event.artwork!=null)Image.network(event.artwork!,fit:BoxFit.cover,
-      alignment:Alignment.centerRight,errorBuilder:(_,__,___)=>const SizedBox.shrink()),
-  ]);
+  @override Widget build(BuildContext context)=>SportsArtwork(sport:event.league.sport,
+    eventArtwork:event.artwork,hero:featured);
 }
 
 class SportsStatus extends StatelessWidget {
@@ -109,23 +101,18 @@ class SportsStatus extends StatelessWidget {
 }
 
 class SportsHero extends StatelessWidget {
-  const SportsHero({super.key,required this.event,required this.onOpen,
-    required this.onFavorite,required this.favorite,required this.onSearch});
+  const SportsHero({super.key,required this.event,required this.onOpen,required this.onSearch});
   final SportsEvent? event;
-  final VoidCallback? onOpen,onFavorite,onSearch;
-  final bool favorite;
+  final VoidCallback? onOpen,onSearch;
   @override Widget build(BuildContext context){
     final e=event;
     return LayoutBuilder(builder:(context,constraints){
       final compact=constraints.maxWidth<600;
       return ClipRRect(borderRadius:BorderRadius.circular(18),child:SizedBox(
-        height:constraints.maxWidth<420?420:compact?370:350,width:double.infinity,
+        height:e==null?(compact?280:260):(constraints.maxWidth<420?420:compact?370:350),width:double.infinity,
         child:Stack(fit:StackFit.expand,children:[
           if(e!=null)_EventArt(event:e,featured:true)
-          else const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
-            begin:Alignment.topRight,end:Alignment.bottomLeft,colors:[Color(0xFF573C2C),DesktopStyle.panel]))),
-          if(e==null)Align(alignment:Alignment.centerRight,child:Padding(padding:const EdgeInsets.only(right:42),
-            child:Icon(Icons.stadium_outlined,size:180,color:Colors.white.withValues(alpha:.10)))),
+          else const SportsArtwork(sport:'Basketball',hero:true),
           const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
             begin:Alignment.centerLeft,end:Alignment.centerRight,
             colors:[Color(0xF90D0D0F),Color(0xE50D0D0F),Color(0x180D0D0F)],stops:[0,.52,1]))),
@@ -141,18 +128,16 @@ class SportsHero extends StatelessWidget {
               ]),
               const SizedBox(height:10),
               ConstrainedBox(constraints:const BoxConstraints(maxWidth:640),child:Text(
-                e?.title??'Every game. One place.',
+                e?.title??'Your front row to the action.',
                 maxLines:3,overflow:TextOverflow.ellipsis,
                 style:TextStyle(fontSize:compact?26:36,height:1.12,fontWeight:FontWeight.w700,color:Colors.white))),
               const SizedBox(height:10),
-              Text(e==null?'Explore schedules and discover available broadcasts.':sportsTime(context,e),
+              Text(e==null?'Explore sports, schedules and broadcasts.':sportsTime(context,e),
                 maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white70,fontSize:14)),
               const SizedBox(height:20),
               Wrap(spacing:10,runSpacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
                 if(e!=null)FilledButton.icon(onPressed:onOpen,icon:Icon(sportsIsLive(e)?Icons.play_arrow:Icons.info_outline),label:Text(sportsIsLive(e)?'Watch':'Event details')),
-                if(e!=null)IconButton.filledTonal(tooltip:favorite?'Remove favorite':'Add favorite',
-                  onPressed:onFavorite,icon:Icon(favorite?Icons.bookmark:Icons.bookmark_border)),
-                if(e==null&&onSearch!=null)FilledButton.icon(onPressed:onSearch,icon:const Icon(Icons.search),label:const Text('Search live network')),
+                if(e==null&&onSearch!=null)FilledButton.icon(onPressed:onSearch,icon:const Icon(Icons.search),label:const Text('Discover sports')),
               ]),
             ],
           )),
@@ -163,15 +148,13 @@ class SportsHero extends StatelessWidget {
 }
 
 class SportsEventCard extends StatelessWidget {
-  const SportsEventCard({super.key,required this.event,required this.favorite,required this.onOpen,
-    required this.onFavorite,required this.onSources});
+  const SportsEventCard({super.key,required this.event,required this.onOpen, this.onSources});
   final SportsEvent event;
-  final bool favorite;
-  final VoidCallback? onOpen,onFavorite,onSources;
+  final VoidCallback? onOpen,onSources;
   @override Widget build(BuildContext context)=>Material(
     color:DesktopStyle.panel,borderRadius:BorderRadius.circular(14),clipBehavior:Clip.antiAlias,
     child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      SizedBox(height:122,width:double.infinity,child:Stack(fit:StackFit.expand,children:[
+      Expanded(flex:5,child:SizedBox(width:double.infinity,child:Stack(fit:StackFit.expand,children:[
         _EventArt(event:event),
         const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
           begin:Alignment.bottomCenter,end:Alignment.topCenter,colors:[Color(0xB30D0D0F),Colors.transparent]))),
@@ -181,8 +164,8 @@ class SportsEventCard extends StatelessWidget {
           style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w600,fontSize:12))),
         Material(color:Colors.transparent,child:InkWell(onTap:onOpen,
           focusColor:DesktopStyle.accent.withValues(alpha:.24),hoverColor:Colors.white.withValues(alpha:.08))),
-      ])),
-      Expanded(child:Padding(padding:const EdgeInsets.fromLTRB(14,12,14,0),child:Column(
+      ]))),
+      Expanded(flex:3,child:Padding(padding:const EdgeInsets.fromLTRB(14,12,14,0),child:Column(
         crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(event.title,maxLines:2,overflow:TextOverflow.ellipsis,
             style:const TextStyle(fontWeight:FontWeight.w600,fontSize:15,height:1.25)),
@@ -194,8 +177,6 @@ class SportsEventCard extends StatelessWidget {
       Padding(padding:const EdgeInsets.fromLTRB(8,0,8,7),child:Row(children:[
         Expanded(child:TextButton.icon(onPressed:onOpen,icon:Icon(sportsIsLive(event)?Icons.play_arrow:Icons.info_outline,size:18),
           label:Text(sportsIsLive(event)?'Watch':'Details',overflow:TextOverflow.ellipsis))),
-        IconButton(tooltip:favorite?'Remove favorite':'Add favorite',onPressed:onFavorite,
-          icon:Icon(favorite?Icons.bookmark:Icons.bookmark_border,size:20)),
         if(onSources!=null)IconButton(tooltip:'Choose stream source',onPressed:onSources,icon:const Icon(Icons.list,size:20)),
       ])),
     ]),

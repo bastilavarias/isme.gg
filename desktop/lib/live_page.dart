@@ -12,7 +12,6 @@ import 'sports_browse.dart';
 import 'sports_catalog.dart';
 import 'live_sources.dart';
 import 'ace_live.dart';
-import 'ace_search_dialog.dart';
 import 'event_broadcast_page.dart';
 import 'ace_runtime.dart';
 import 'live_p2p_notice.dart';
@@ -38,11 +37,6 @@ class DesktopLivePage extends StatelessWidget {
   final SportsCatalog? catalog;
   final void Function(DesktopLiveDemo, Uri)? onAuthorizedStream;
 
-  Future<void> _searchNetwork(BuildContext context)async{
-    final result=await showDialog<AceLiveResult>(context:context,builder:(_)=>AceSearchDialog(prefs:prefs));
-    if(context.mounted&&result!=null)onAcePlay?.call(result);
-  }
-
   Future<void> _watchEvent(BuildContext context,SportsEvent event,Future<LiveFeed?> Function() resolveFeed)async{
     final preferences=prefs??await SharedPreferences.getInstance();
     if(!context.mounted)return;
@@ -61,11 +55,9 @@ class DesktopLivePage extends StatelessWidget {
             SizedBox(height:4),
             Text('Your front row to the world of sports.',style:TextStyle(color:DesktopStyle.muted)),
           ])),
-          if(onAcePlay!=null)FilledButton.icon(onPressed:()=>_searchNetwork(context),
-            icon:const Icon(Icons.search),label:const Text('Search live network')),
         ]),
         const SizedBox(height:28),
-        SportsBrowse(catalog:catalog,prefs:prefs,onSearch:onAcePlay==null?null:()=>_searchNetwork(context),
+        SportsBrowse(catalog:catalog,prefs:prefs,onAcePlay:onAcePlay,
           onWatchEvent:onAcePlay==null&&onAuthorizedStream==null?null:(event,resolve)=>_watchEvent(context,event,resolve),
           onPlaySource:onAuthorizedStream==null?null:(feed)=>
           onAuthorizedStream!(feed.protocol==LiveProtocol.hls?DesktopLiveDemo.hls:DesktopLiveDemo.dash,feed.uri)),

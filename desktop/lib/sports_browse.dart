@@ -6,10 +6,13 @@ import 'sports_catalog.dart';
 import 'live_sources.dart';
 import 'live_directory_registry.dart';
 import 'sports_hub_widgets.dart';
+import 'sports_artwork.dart';
+import 'ace_live.dart';
+import 'ace_search_dialog.dart';
 
 class SportsBrowse extends StatefulWidget {
-  const SportsBrowse({super.key,this.catalog,this.onPlaySource,this.prefs,this.registry,this.onSearch,this.onWatchEvent});
-  final VoidCallback? onSearch;
+  const SportsBrowse({super.key,this.catalog,this.onPlaySource,this.prefs,this.registry,this.onAcePlay,this.onWatchEvent});
+  final ValueChanged<AceLiveResult>? onAcePlay;
   final Future<void> Function(SportsEvent,Future<LiveFeed?> Function())? onWatchEvent;
   final SharedPreferences? prefs;
   final LiveDirectoryRegistry? registry;
@@ -26,26 +29,23 @@ class _SportsBrowseState extends State<SportsBrowse>{
   bool _loadingDirectory=false,_resolving=false;
   Timer? _directoryTimer,_scheduleTimer;
   bool _scheduleRefreshing=false,_scheduleStale=false;
-  String? _sport;
+  bool _discover=false,_channels=false;
+  String _sport='',_competition='',_date='any';
   SportsHubFilter _filter=SportsHubFilter.all;
+  final _query=TextEditingController();
   int _visibleLimit=12;
   static const _featured=<String,List<SportLeague>>{
-    'Basketball':[SportLeague.nba,SportLeague.ncaaMen,SportLeague.ncaaWomen,SportLeague.wnba],
+    'NBA':[SportLeague.nba],
+    'UFC':[SportLeague.ufc],
     'Football':[SportLeague.football,SportLeague.championsLeague,SportLeague.laLiga],
-    'Combat sports':[SportLeague.ufc,SportLeague.one,SportLeague.pfl,SportLeague.boxing],
     'Billiards':[SportLeague.pool],
-    'Motorsport':[SportLeague.f1,SportLeague.motoGp],
-    'American football':[SportLeague.nfl,SportLeague.collegeFootball],
+    'Formula 1':[SportLeague.f1],
   };
   late Future<List<SportsEvent>> _events;
-  final _favorites=<String>{};
-  int _failedLeagues=0;
-  int _loadGeneration=0;
-  static const _favoritesKey='desktop.live.eventFavorites.v1';
+  int _failedLeagues=0,_loadGeneration=0;
   DateTime? _lastRefresh;
   @override void initState(){
     super.initState();
-    _favorites.addAll(widget.prefs?.getStringList(_favoritesKey)??const <String>[]);
     _events=_loadEvents();
     _scheduleTimer=Timer.periodic(const Duration(minutes:1),(_)=>_refresh());
     if(widget.onPlaySource!=null&&_registry.endpoints.isNotEmpty){
@@ -56,6 +56,7 @@ class _SportsBrowseState extends State<SportsBrowse>{
   @override void dispose(){
     _directoryTimer?.cancel();
     _scheduleTimer?.cancel();
+    _query.dispose();
     if(widget.catalog==null)_catalog.close();
     if(widget.registry==null)_registry.close();
     _resolver.close();
@@ -123,17 +124,22 @@ class _SportsBrowseState extends State<SportsBrowse>{
       actions:[TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Close'))],
     ));
   }
+  List<SportLeague> get _eligible {
+    final all=_catalog.competitions;
+    if(!_discover)return _featured.values.expand((rows)=>rows).where(all.contains).toList();
+    return all.where((league)=>(_sport.isEmpty||league.sport==_sport)&&
+      (_competition.isEmpty||league.id==_competition)).toList();
+  }
+  bool get _hasFilters=>_query.text.trim().isNotEmpty||_sport.isNotEmpty||
+    _competition.isNotEmpty||_date!='any'||_filter!=SportsHubFilter.all;
   Future<List<SportsEvent>> _loadEvents({bool refresh=false})async{
     final generation=++_loadGeneration;
-    final available=_catalog.competitions.toSet();
-    final leagues=(_sport==null?_featured.values.expand((items)=>items):_featured[_sport]!)
-      .where(available.contains).toList(growable:false);
+    if(_discover&&(_channels||!_hasFilters))return [];
+    final leagues=_eligible;
     final results=<List<SportsEvent>?>[];
-    // Bound competition-level concurrency as the catalog grows.
     for(var i=0;i<leagues.length;i+=4){
       results.addAll(await Future.wait(leagues.skip(i).take(4).map((league)async{
-        try{return await _catalog.load(league,refresh:refresh);}
-        catch(_){return null;}
+        try{return await _catalog.load(league,refresh:refresh);}catch(_){return null;}
       })));
       if(!mounted||generation!=_loadGeneration)return [];
     }
@@ -142,28 +148,24 @@ class _SportsBrowseState extends State<SportsBrowse>{
     if(generation==_loadGeneration)_failedLeagues=failures;
     if(failures==leagues.length)throw StateError('Schedule unavailable');
     final events=results.whereType<List<SportsEvent>>().expand((rows)=>rows).toList();
-    events.sort((a,b)=>(a.start??DateTime(9999)).compareTo(b.start??DateTime(9999)));
-    return events;
+    return events..sort((a,b)=>(a.start??DateTime(9999)).compareTo(b.start??DateTime(9999)));
   }
-  void _select(String? sport){
-    if(sport==_sport)return;
-    setState((){_sport=sport;_visibleLimit=12;_failedLeagues=0;_scheduleStale=false;_events=_loadEvents();});
+  void _reload(){
+    _failedLeagues=0;_scheduleStale=false;_visibleLimit=12;
+    _searchLoaded=_discover&&_hasFilters;
+    _events=_loadEvents();
   }
-  void _setFilter(SportsHubFilter filter){
-    setState((){_filter=filter;_visibleLimit=12;});
-  }
-  Future<void> _toggleFavorite(SportsEvent event)async{
-    final id=event.id;
-    setState((){
-      if(!_favorites.remove(id))_favorites.add(id);
-    });
-    try{await widget.prefs?.setStringList(_favoritesKey,_favorites.toList());}catch(_){
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save favorite.')));
-    }
-  }
+  void _goHome()=>setState((){
+    _discover=false;_channels=false;_sport='';_competition='';_date='any';
+    _query.clear();_filter=SportsHubFilter.all;_reload();
+  });
+  void _goDiscover({String sport='',String competition='',SportsHubFilter filter=SportsHubFilter.all,bool channels=false})=>setState((){
+    _discover=true;_channels=channels;_sport=sport;_competition=competition;_date='any';
+    _query.clear();_filter=filter;_reload();
+  });
   void _refresh()async{
     final now=DateTime.now();
-    if(!mounted||_scheduleRefreshing||_resolving||
+    if(!mounted||_scheduleRefreshing||_resolving||(_discover&&(_channels||!_hasFilters))||
       (_lastRefresh!=null&&now.difference(_lastRefresh!)<const Duration(seconds:15)))return;
     _lastRefresh=now;
     setState(()=>_scheduleRefreshing=true);
@@ -179,170 +181,192 @@ class _SportsBrowseState extends State<SportsBrowse>{
       if(mounted&&generation==_loadGeneration)setState(()=>_scheduleStale=true);
     }finally{if(mounted)setState(()=>_scheduleRefreshing=false);}
   }
-  Widget _section(String title,List<SportsEvent> events,{int? limit,VoidCallback? more}){
+  Widget _section(String title,List<SportsEvent> events,{int limit=12,VoidCallback? more}){
     if(events.isEmpty)return const SizedBox.shrink();
-    final visible=limit==null?events:events.take(limit).toList(growable:false);
-    return Padding(padding:const EdgeInsets.only(bottom:28),child:Column(
-      crossAxisAlignment:CrossAxisAlignment.start,children:[
-        Row(children:[
-          Expanded(child:Text(title,style:const TextStyle(fontSize:21,fontWeight:FontWeight.w600))),
-          if(more!=null&&visible.length<events.length)
-            TextButton(onPressed:more,child:const Text('See more'))
-          else Text('${events.length} events',style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
-        ]),
-        const SizedBox(height:14),
-        LayoutBuilder(builder:(context,box){
-          final columns=box.maxWidth>=1200?4:box.maxWidth>=860?3:box.maxWidth>=540?2:1;
-          const gap=14.0;
-          final width=(box.maxWidth-gap*(columns-1))/columns;
-          return Wrap(spacing:gap,runSpacing:gap,children:[
-            for(final event in visible)SizedBox(width:width,height:276,child:SportsEventCard(
-              key:ValueKey('sports-event-${event.id}'),event:event,favorite:_favorites.contains(event.id),
-              onOpen:_resolving?null:()=>_openEvent(event),
-              onFavorite:()=>unawaited(_toggleFavorite(event)),
-              onSources:null)),
-          ]);
-        }),
-      ],
-    ));
+    final visible=events.take(limit).toList();
+    return Padding(padding:const EdgeInsets.only(bottom:24),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[
+        Expanded(child:Text(title,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w600))),
+        if(more!=null&&events.length>visible.length)TextButton(onPressed:more,child:const Text('View all')),
+      ]),
+      const SizedBox(height:12),
+      LayoutBuilder(builder:(context,box){
+        final columns=box.maxWidth>=1200?4:box.maxWidth>=760?3:box.maxWidth>=480?2:1;
+        const gap=14.0;
+        final width=(box.maxWidth-gap*(columns-1))/columns;
+        return Wrap(spacing:gap,runSpacing:gap,children:[
+          for(final event in visible)SizedBox(width:width,height:276,child:SportsEventCard(
+            key:ValueKey('sports-event-${event.id}'),event:event,onOpen:_resolving?null:()=>_openEvent(event))),
+        ]);
+      }),
+    ]));
   }
-  Widget _empty(String title,String message,IconData icon)=>Container(
-    width:double.infinity,padding:const EdgeInsets.symmetric(horizontal:24,vertical:34),
-    decoration:BoxDecoration(color:DesktopStyle.panel,borderRadius:BorderRadius.circular(14)),
-    child:Column(children:[
-      Icon(icon,size:34,color:DesktopStyle.muted),const SizedBox(height:12),
-      Text(title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w600)),
-      const SizedBox(height:6),Text(message,textAlign:TextAlign.center,style:const TextStyle(color:DesktopStyle.muted)),
+
+  Widget _empty(String title,String message)=>Container(
+    width:double.infinity,padding:const EdgeInsets.all(22),
+    decoration:BoxDecoration(color:DesktopStyle.panel,borderRadius:BorderRadius.circular(12)),
+    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(title,style:const TextStyle(fontSize:18,fontWeight:FontWeight.w600)),
+      const SizedBox(height:8),Text(message,style:const TextStyle(color:DesktopStyle.muted)),
     ]),
   );
-  Widget _sportNavigation()=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    const Text('Featured sports',style:TextStyle(fontSize:19,fontWeight:FontWeight.w600)),
-    const SizedBox(height:12),
-    LayoutBuilder(builder:(context,box){
-      final categories=_featured.entries.where((entry)=>entry.value.any(_catalog.competitions.contains)).toList();
-      const gap=10.0;
-      final columns=box.maxWidth>=850?categories.length+1:box.maxWidth>=500?4:2;
-      final width=(box.maxWidth-gap*(columns-1))/columns;
-      Widget tile(String title,IconData icon,String? value){
-        final selected=_sport==value;
-        return SizedBox(width:width,height:82,child:Material(
-          color:selected?DesktopStyle.accent.withValues(alpha:.12):DesktopStyle.panel,
-          borderRadius:BorderRadius.circular(12),clipBehavior:Clip.antiAlias,
-          child:InkWell(onTap:()=>_select(value),child:Padding(
-            padding:const EdgeInsets.symmetric(horizontal:8,vertical:10),
-            child:Column(mainAxisAlignment:MainAxisAlignment.center,children:[
-              Icon(icon,size:25,color:selected?DesktopStyle.accent:Colors.white70),
-              const SizedBox(height:7),
-              Text(title,maxLines:1,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,
-                style:TextStyle(fontSize:12,fontWeight:FontWeight.w600,color:selected?DesktopStyle.accent:Colors.white)),
-            ]),
-          )),
-        ));
-      }
-      return Wrap(spacing:gap,runSpacing:gap,children:[
-        tile('Featured',Icons.star_outline,null),
-        for(final entry in categories)tile(entry.key,sportIcon(entry.value.first),entry.key),
-      ]);
-    }),
-  ]);
 
-  Widget _filterNavigation(List<SportsEvent> events)=>Row(children:[
-    Expanded(child:SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[
-      for(final filter in SportsHubFilter.values)
-        Padding(padding:const EdgeInsets.only(right:18),child:InkWell(
-          onTap:()=>_setFilter(filter),
-          child:Container(padding:const EdgeInsets.symmetric(vertical:12,horizontal:3),
-            decoration:BoxDecoration(border:Border(bottom:BorderSide(
-              width:2,color:_filter==filter?DesktopStyle.accent:Colors.transparent))),
-            child:Text(switch(filter){
-              SportsHubFilter.all=>'Overview',
-              SportsHubFilter.live=>'Live now · ${events.where(sportsIsLive).length}',
-              SportsHubFilter.upcoming=>'Schedule',
-              SportsHubFilter.favorites=>'Favorites',
-            },style:TextStyle(fontWeight:FontWeight.w600,
-              color:_filter==filter?DesktopStyle.accent:DesktopStyle.muted)),
-          ),
-        )),
-    ]))),
+  Widget _navigation()=>Row(children:[
+    TextButton(onPressed:_goHome,child:Text('Home',style:TextStyle(fontSize:16,
+      fontWeight:FontWeight.w600,color:!_discover?DesktopStyle.accent:DesktopStyle.muted))),
+    const SizedBox(width:12),
+    TextButton.icon(onPressed:()=>_goDiscover(),icon:const Icon(Icons.search,size:19),
+      label:const Text('Search & Discover'),style:TextButton.styleFrom(
+        foregroundColor:_discover?DesktopStyle.accent:DesktopStyle.muted)),
+    const Spacer(),
     IconButton(onPressed:_refresh,tooltip:'Refresh schedule',icon:const Icon(Icons.refresh)),
   ]);
 
-  Widget _noLive()=>Container(
-    width:double.infinity,
-    padding:const EdgeInsets.all(22),
-    decoration:BoxDecoration(color:DesktopStyle.panel,borderRadius:BorderRadius.circular(14)),
-    child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Row(children:[Icon(Icons.live_tv_outlined,size:22,color:DesktopStyle.muted),
-        SizedBox(width:10),Expanded(child:Text('No live events reported',style:TextStyle(fontSize:19,fontWeight:FontWeight.w600)))]),
-      const SizedBox(height:8),
-      Text(_failedLeagues>0?'Some schedules could not be loaded. Check again or browse the upcoming schedule.':'No events are currently reported live in this selection. Check back for the next event.',
-        style:const TextStyle(color:DesktopStyle.muted)),
-      const SizedBox(height:12),
-      Wrap(spacing:10,runSpacing:8,children:[
-        OutlinedButton.icon(onPressed:_refresh,icon:const Icon(Icons.refresh),label:const Text('Refresh')),
-        TextButton(onPressed:()=>_setFilter(SportsHubFilter.upcoming),child:const Text('Upcoming schedule')),
-        if(widget.onSearch!=null)TextButton(onPressed:widget.onSearch,child:const Text('Browse live channels')),
-      ]),
-    ]),
-  );
+  Widget _posters(List<({String title,String sport,VoidCallback action})> entries,{required bool portrait})=>
+    LayoutBuilder(builder:(context,box){
+      final columns=portrait?(box.maxWidth>=850?5:box.maxWidth>=520?3:2):
+        (box.maxWidth>=1000?4:box.maxWidth>=650?3:2);
+      const gap=14.0;
+      final width=(box.maxWidth-gap*(columns-1))/columns;
+      return Wrap(spacing:gap,runSpacing:gap,children:[
+        for(final entry in entries)SizedBox(width:width,child:SportPoster(
+          title:entry.title,sport:entry.sport,onTap:entry.action,portrait:portrait)),
+      ]);
+    });
 
-  Widget _hub(List<SportsEvent> events){
-    final filtered=filterSportsEvents(events,_filter,_favorites);
-    final live=filtered.where(sportsIsLive).toList();
-    final upcoming=filtered.where(sportsIsUpcoming).toList();
-    final finished=events.where((e)=>e.statusLabel=='Finished').toList();
-    final isOverview=_filter==SportsHubFilter.all;
-    final isLive=_filter==SportsHubFilter.live;
-    final featured=live.isEmpty?null:live.first;
+  Widget _featuredPosters()=>_posters([
+    for(final entry in _featured.entries)(
+      title:entry.key,sport:entry.value.first.sport,
+      action:()=>_goDiscover(sport:entry.value.first.sport,
+        competition:entry.value.length==1?entry.value.first.id:'')),
+  ],portrait:true);
+
+  Widget _home(List<SportsEvent> events){
+    final live=events.where(sportsIsLive).toList();
+    final upcoming=events.where(sportsIsUpcoming).toList();
+    final hero=live.isEmpty?null:live.first;
     return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      _filterNavigation(events),
-      const SizedBox(height:20),
-      if(_scheduleStale)const Padding(padding:EdgeInsets.only(bottom:14),child:Text('Refresh unavailable. Showing last loaded schedule.',style:TextStyle(color:DesktopStyle.muted))),
-      if(_failedLeagues>0)const Padding(padding:EdgeInsets.only(bottom:14),
-        child:Text('Some league schedules are temporarily unavailable.',style:TextStyle(color:DesktopStyle.muted))),
-      if((isOverview||isLive)&&featured!=null)...[
-        SportsHero(event:featured,favorite:_favorites.contains(featured.id),
-          onOpen:_resolving?null:()=>_openEvent(featured),
-          onFavorite:()=>unawaited(_toggleFavorite(featured)),onSearch:null),
-        const SizedBox(height:24),
-      ]else if(isOverview||isLive)...[
-        _noLive(),
-        const SizedBox(height:24),
-      ],
-      if(isOverview||isLive)
-        _section('Live now',live,limit:_visibleLimit,more:()=>setState(()=>_visibleLimit+=12)),
-      if(isOverview)
-        _section('Coming up',featuredUpcoming(upcoming,limit:8),limit:8,more:null),
-      if(isOverview&&upcoming.length>8)
-        Align(alignment:Alignment.centerLeft,child:TextButton(onPressed:()=>_setFilter(SportsHubFilter.upcoming),child:const Text('View upcoming schedule'))),
-      if(_filter==SportsHubFilter.upcoming)...[
-        if(upcoming.isEmpty)_empty('No upcoming events returned','Refresh the schedule to check for new events.',Icons.event_busy),
-        _section('Upcoming events',upcoming,limit:_visibleLimit,more:()=>setState(()=>_visibleLimit+=12)),
-      ],
-      if(_filter==SportsHubFilter.favorites)...[
-        if(filtered.isEmpty)_empty('No saved events in this view','Bookmark an event to find it here.',Icons.bookmark_border),
-        _section('Saved events',filtered,limit:_visibleLimit,more:()=>setState(()=>_visibleLimit+=12)),
-      ],
-      if(isOverview&&finished.isNotEmpty)
-        _section('Recent results',finished.reversed.take(4).toList(),limit:4),
+      SportsHero(event:hero,onOpen:hero==null||_resolving?null:()=>_openEvent(hero),
+        onSearch:()=>_goDiscover()),
+      const SizedBox(height:26),
+      const Text('Featured sports',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600)),
+      const SizedBox(height:12),_featuredPosters(),const SizedBox(height:28),
+      if(live.isEmpty)...[
+        const Text('Live now',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600)),
+        const SizedBox(height:10),
+        _empty('No live events reported',_failedLeagues>0?
+          'Some schedules could not be loaded. Explore the schedule or live channels.':
+          'Explore the upcoming schedule or browse live channels.'),
+        if(widget.onAcePlay!=null)TextButton(onPressed:()=>_goDiscover(channels:true),child:const Text('Browse live channels')),
+        const SizedBox(height:20),
+      ]else _section('Live now',live,limit:8,more:()=>_goDiscover(filter:SportsHubFilter.live)),
+      _section('Coming up',featuredUpcoming(upcoming,limit:8),limit:8),
+      if(upcoming.isNotEmpty)TextButton(onPressed:()=>_goDiscover(filter:SportsHubFilter.upcoming),
+        child:const Text('View upcoming schedule')),
     ]);
   }
+
+  Widget _dropdown(String title,String value,List<DropdownMenuItem<String>> items,ValueChanged<String> changed)=>
+    SizedBox(width:210,child:InputDecorator(
+      decoration:InputDecoration(labelText:title,contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:6)),
+      child:DropdownButtonHideUnderline(child:DropdownButton<String>(
+        isExpanded:true,value:value,items:items,onChanged:(value){if(value!=null)changed(value);},
+      )),
+    ));
+
+  DropdownMenuItem<String> _option(String value,String title)=>DropdownMenuItem(value:value,
+    child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis));
+
+  Widget _discoverControls(){
+    final sports=_catalog.competitions.map((l)=>l.sport).toSet().toList()..sort();
+    final leagues=_catalog.competitions.where((l)=>_sport.isEmpty||l.sport==_sport).toList();
+    return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[
+        TextButton(onPressed:()=>_goDiscover(),child:Text('Events',
+          style:TextStyle(color:!_channels?DesktopStyle.accent:DesktopStyle.muted))),
+        if(widget.onAcePlay!=null)TextButton(onPressed:()=>_goDiscover(channels:true),
+          child:Text('Live channels',style:TextStyle(color:_channels?DesktopStyle.accent:DesktopStyle.muted))),
+      ]),
+      if(!_channels)...[
+        const SizedBox(height:8),
+        TextField(key:const ValueKey('sports-event-search'),controller:_query,maxLength:120,
+          decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:'Search teams, athletes, events or competitions',
+            counterText:'',suffixIcon:IconButton(tooltip:'Clear search',onPressed:()=>setState((){
+              _query.clear();if(!_hasFilters)_reload();_visibleLimit=12;
+            }),icon:const Icon(Icons.close))),
+          onChanged:(_)=>setState((){
+            _visibleLimit=12;
+            // Start the schedule query once, then filter loaded events locally.
+            if(!_hasFilters||!_searchLoaded){_reload();_searchLoaded=_hasFilters;}
+          })),
+        const SizedBox(height:16),
+        Wrap(spacing:12,runSpacing:12,children:[
+          _dropdown('Sport',_sport,[_option('','All sports'),for(final sport in sports)_option(sport,sport)],
+            (value)=>setState((){_sport=value;_competition='';_searchLoaded=_hasFilters;_reload();})),
+          _dropdown('Competition',_competition,[_option('','All competitions'),for(final league in leagues)_option(league.id,league.label)],
+            (value)=>setState((){_competition=value;_searchLoaded=_hasFilters;_reload();})),
+          _dropdown('Date',_date,[_option('any','Any date'),_option('today','Today'),_option('week','Next 7 days')],
+            (value)=>setState((){_date=value;_searchLoaded=_hasFilters;_reload();})),
+          _dropdown('Status',_filter.name,[for(final f in SportsHubFilter.values)_option(f.name,f.label)],
+            (value)=>setState((){_filter=SportsHubFilter.values.byName(value);_searchLoaded=_hasFilters;_reload();})),
+        ]),
+        const SizedBox(height:24),
+      ],
+    ]);
+  }
+  bool _searchLoaded=false;
+
+  Widget _discoverEvents(List<SportsEvent> events){
+    if(!_hasFilters){
+      final sports=_catalog.competitions.map((l)=>l.sport).toSet().toList()..sort();
+      return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        const Text('Browse by sport',style:TextStyle(fontSize:22,fontWeight:FontWeight.w600)),
+        const SizedBox(height:12),
+        _posters([for(final sport in sports)(title:sport,sport:sport,action:()=>_goDiscover(sport:sport))],portrait:false),
+      ]);
+    }
+    final now=DateTime.now();
+    final today=DateTime(now.year,now.month,now.day);
+    final words=_query.text.toLowerCase().trim().split(RegExp(r'\s+')).where((w)=>w.isNotEmpty);
+    final filtered=filterSportsEvents(events,_filter).where((event){
+      final haystack=[event.title,event.league.label,event.league.sport,event.homeTeam??'',event.awayTeam??''].join(' ').toLowerCase();
+      if(!words.every(haystack.contains))return false;
+      if(_date=='any')return true;
+      final date=event.calendarDate??event.start?.toLocal();
+      if(date==null)return false;
+      final day=DateTime(date.year,date.month,date.day);
+      return !day.isBefore(today)&&day.isBefore(today.add(Duration(days:_date=='today'?1:7)));
+    }).toList();
+    final live=filtered.where(sportsIsLive).toList();
+    final other=filtered.where((e)=>!sportsIsLive(e)).toList();
+    if(filtered.isEmpty)return _empty('No matching events','Try a different keyword or filter. Schedule coverage varies by provider.');
+    final ordered=[...live,...other];
+    return _section('Events · ${ordered.length}',ordered,limit:_visibleLimit,
+      more:()=>setState(()=>_visibleLimit+=12));
+  }
+
   @override Widget build(BuildContext context)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    _sportNavigation(),
+    _navigation(),
     const SizedBox(height:20),
+    if(_discover)_discoverControls(),
     if(_loadingDirectory||_resolving||_scheduleRefreshing)const LinearProgressIndicator(minHeight:2),
-    FutureBuilder<List<SportsEvent>>(future:_events,builder:(context,snapshot){
+    if(_discover&&_channels&&widget.onAcePlay!=null)
+      AceSearchPanel(prefs:widget.prefs,onSelected:widget.onAcePlay!)
+    else FutureBuilder<List<SportsEvent>>(future:_events,builder:(context,snapshot){
       if(snapshot.connectionState!=ConnectionState.done)return const Column(children:[
-        DesktopSkeleton(height:330),SizedBox(height:20),DesktopSkeleton(height:170),
+        DesktopSkeleton(height:280),SizedBox(height:20),DesktopSkeleton(height:150),
       ]);
-      if(snapshot.hasError)return Column(children:[
-        _empty('Schedule unavailable','Refresh to retry the sports schedule.',Icons.cloud_off),
-        const SizedBox(height:12),OutlinedButton.icon(onPressed:_refresh,icon:const Icon(Icons.refresh),label:const Text('Retry')),
+      final data=snapshot.data??const <SportsEvent>[];
+      return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        if(_scheduleStale||_failedLeagues>0||snapshot.hasError)
+          const Padding(padding:EdgeInsets.only(bottom:12),child:Text('Some schedules could not be refreshed.',style:TextStyle(color:DesktopStyle.muted))),
+        if(snapshot.hasError)TextButton(onPressed:_refresh,child:const Text('Retry schedule')),
+        if(_discover)_discoverEvents(data)else _home(data),
       ]);
-      return _hub(snapshot.data??const <SportsEvent>[]);
     }),
     const SizedBox(height:16),
-    Text('Schedules from TheSportsDB · WPA calendar${_catalog.experimentalNbaScoreboard?' · ESPN scoreboards (experimental)':''} · local times · broadcast availability varies by provider and region.',
-      style:TextStyle(color:DesktopStyle.muted,fontSize:12)),
+    TextButton(onPressed:()=>showSportsPhotoCredits(context),child:const Text('Photo credits')),
+    Text('Schedules from TheSportsDB · WPA calendar${_catalog.experimentalNbaScoreboard?' · ESPN scoreboards (experimental)':''} · local times · broadcast availability varies.',
+      style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
   ]);
 }
