@@ -43,9 +43,12 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
         }catch(_){}
         if(!mounted)return;
         final names=EventBroadcastDiscovery.queries(listings);
+        // The display field retains known schedule metadata even when the
+        // broadcaster is not eligible for automatic linear channel lookup.
+        final labels=listings.map((r)=>r.name.trim()).where((name)=>name.isNotEmpty&&name.length<=120);
         setState((){
           _listings=listings;
-          _query.text=names.isEmpty?'':names.first;
+          _query.text=names.isNotEmpty?names.first:labels.isNotEmpty?labels.first:'';
           _loadingSchedule=false;
         });
         // No guessed match title or generic sport query when metadata is absent.
@@ -90,10 +93,11 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
         const SizedBox(height:12),
         Row(children:[
           Expanded(child:TextField(controller:_query,enabled:!_loading&&!_selecting,maxLength:120,
+            onChanged:(_)=>setState((){}),
             onSubmitted:(_)=>unawaited(_discover(manual:true)),
             decoration:const InputDecoration(labelText:'Broadcast name',counterText:'',prefixIcon:Icon(Icons.search)))),
           const SizedBox(width:10),
-          FilledButton(onPressed:_loading||_selecting?null:()=>unawaited(_discover(manual:true)),child:const Text('Search')),
+          FilledButton(onPressed:_loading||_selecting||_query.text.trim().isEmpty?null:()=>unawaited(_discover(manual:true)),child:const Text('Search')),
         ]),
         if(_listings.isNotEmpty)...[
           const SizedBox(height:12),
@@ -114,8 +118,10 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
             EventBroadcastDiscovery.queries(_listings).isEmpty?'No scheduled TV channels listed.':'No matching channel in the search results.'),
             style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
           const SizedBox(height:10),
-          const Text('You can search by broadcast name. Results do not confirm event coverage.',
-            style:TextStyle(color:DesktopStyle.muted)),
+          Text(!_manual&&_listings.isNotEmpty&&EventBroadcastDiscovery.queries(_listings).isEmpty?
+            'The scheduled broadcaster is shown above. Automatic TV lookup was skipped. You can search manually; coverage is unconfirmed.':
+            'You can search by broadcast name. Results do not confirm event coverage.',
+            style:const TextStyle(color:DesktopStyle.muted)),
         ]else...[
           Text(_manual?'Search results':'Scheduled channel search results',
             style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
@@ -128,7 +134,7 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
         ],
         if(!_loading)...[
           const SizedBox(height:16),
-          OutlinedButton.icon(onPressed:()=>unawaited(_discover(manual:_manual)),
+          OutlinedButton.icon(onPressed:_manual&&_query.text.trim().isEmpty?null:()=>unawaited(_discover(manual:_manual)),
             icon:const Icon(Icons.refresh),label:const Text('Retry')),
         ],
       ],

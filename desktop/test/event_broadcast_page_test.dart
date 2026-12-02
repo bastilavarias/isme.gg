@@ -34,18 +34,21 @@ void main(){
     expect(find.textContaining('Coverage unconfirmed'),findsOneWidget);
   });
 
-  testWidgets('streaming-only schedule does not search invented linear channels',(tester)async{
-    var calls=0;
+  testWidgets('streaming-only schedule prefills metadata without inventing a TV channel',(tester)async{
+    final queries=<String>[];
     await tester.pumpWidget(MaterialApp(home:EventBroadcastPanel(event:event,onSelected:(_){},
       loadBroadcasters:()async=>const [
         BroadcasterListing(name:'Community Streaming CLE',provider:'Example',medium:'Streaming'),
       ],
-      ready:()async=>AceRuntimeStatus.ready,search:(_)async{calls++;return [];})));
+      ready:()async=>AceRuntimeStatus.ready,search:(term)async{queries.add(term);return [];})));
     await tester.pumpAndSettle();
-    expect(calls,0);
-    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,isEmpty);
+    expect(queries,isEmpty);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text,'Community Streaming CLE');
     expect(find.text('No scheduled TV channels listed.'),findsOneWidget);
-    expect(find.textContaining('Community Streaming CLE'),findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton,'Search'));
+    await tester.pumpAndSettle();
+    expect(queries,['Community Streaming CLE']);
+    expect(find.text('No broadcasts returned for this search.'),findsOneWidget);
   });
   testWidgets('missing broadcaster metadata leaves manual input blank',(tester)async{
     var calls=0;
