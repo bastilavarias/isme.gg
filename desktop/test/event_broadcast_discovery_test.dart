@@ -4,36 +4,40 @@ import 'package:ismegg_desktop/event_broadcast_discovery.dart';
 import 'package:ismegg_desktop/sports_catalog.dart';
 
 void main(){
-  const game=SportsEvent(id:'123',title:'Community Blue vs Community Gold',
-    league:SportLeague.nba,start:null,status:'LIVE');
-  const channel=AceLiveResult(name:'Community Basketball TV',
-    infohash:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',status:2);
-  const fixture=AceLiveResult(name:'Community Blue vs Community Gold',
-    infohash:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',status:2);
+  const listings=[
+    BroadcasterListing(name:'Community Sports',provider:'Example',country:'US'),
+    BroadcasterListing(name:'Community Sports',provider:'Other',market:'home'),
+    BroadcasterListing(name:'Community Regional',provider:'Example',country:'Canada'),
+  ];
+  const channel=AceLiveResult(name:'Community Sports',infohash:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',status:2);
+  const regional=AceLiveResult(name:'Community Regional',infohash:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',status:2);
 
-  test('generic league channel is not a fixture and cannot end discovery early',()async{
+  test('queries use channel names, not display labels or event titles',(){
+    expect(EventBroadcastDiscovery.queries(listings),['Community Sports','Community Regional']);
+  });
+  test('all scheduled names are checked and duplicate results removed',()async{
     final queries=<String>[];
-    final discovery=EventBroadcastDiscovery((term)async{
+    final result=await EventBroadcastDiscovery((term)async{
       queries.add(term);
-      if(term==game.league.label)return [channel];
-      if(term==game.league.sport)return [fixture];
-      return [];
-    });
-    final result=await discovery.discover(game);
-    expect(queries,[game.title,game.league.label,game.league.sport]);
-    expect(result.matches,[fixture]);
-    expect(result.channels,[channel]);
+      return term=='Community Sports'?[channel]:[channel,regional];
+    }).discover(listings);
+    expect(queries,['Community Sports','Community Regional']);
+    expect(result,[channel,regional]);
   });
-
-  test('generic-only results are never promoted to event matches',()async{
-    final result=await EventBroadcastDiscovery((_)async=>[channel]).discover(game);
-    expect(result.matches,isEmpty);
-    expect(result.channels,[channel]);
+  test('no metadata means no automatic query',()async{
+    final result=await EventBroadcastDiscovery((_)async=>throw StateError('unexpected query')).discover([]);
+    expect(result,isEmpty);
   });
-
-  test('exact name search remains available independently of widgets',()async{
-    final result=await EventBroadcastDiscovery((_)async=>[fixture,channel]).discover(game);
-    expect(result.matches,[fixture]);
-    expect(result.channels,[channel]);
+  test('partial failures do not discard successful results',()async{
+    final result=await EventBroadcastDiscovery((term)async{
+      if(term=='Community Sports')throw StateError('unavailable');
+      return [regional];
+    }).discover(listings);
+    expect(result,[regional]);
+  });
+  test('invalid identifiers are discarded',(){
+    expect(EventBroadcastDiscovery.uniqueResults([
+      channel,const AceLiveResult(name:'Invalid',infohash:'bad',status:2),channel,
+    ]),[channel]);
   });
 }
