@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "channels": [
+    {
+      "id": "demo-ph",
+      "name": "Community Sports PH",
+      "territory": "PH",
+      "evidence": "Synthetic test channel"
+    },
+    {
+      "id": "demo-other",
+      "name": "Community Sports Extra PH",
+      "territory": "PH",
+      "evidence": "Synthetic test channel"
+    }
+  ],
+  "channel_aliases": [
+    {
+      "provider": "demo-epg",
+      "external_id": "community.ph",
+      "channel_id": "demo-ph",
+      "evidence": "Synthetic reviewed crosswalk"
+    },
+    {
+      "provider": "demo-epg",
+      "external_id": "extra.ph",
+      "channel_id": "demo-other",
+      "evidence": "Synthetic reviewed crosswalk"
+    }
+  ],
+  "sports_events": [
+    {
+      "id": "demo:1",
+      "home": "Community Blue",
+      "away": "Community Gold",
+      "starts": "2026-12-02T01:00:00Z",
+      "ends": "2026-12-02T03:00:00Z",
+      "evidence": "Synthetic event"
+    }
+  ],
+  "event_broadcasts": [
+    {
+      "event_id": "demo:1",
+      "channel_id": "demo-ph",
+      "evidence": "Synthetic published assignment"
+    },
+    {
+      "event_id": "demo:1",
+      "channel_id": "demo-other",
+      "evidence": "Synthetic published assignment"
+    }
+  ]
+}

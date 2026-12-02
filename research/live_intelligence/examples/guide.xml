@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+  <channel id="community.ph"><display-name>Community Sports PH</display-name></channel>
+  <channel id="extra.ph"><display-name>Community Sports Extra PH</display-name></channel>
+  <programme channel="community.ph" start="20261202090000 +0800" stop="20261202110000 +0800"><title>Community Blue vs Community Gold</title></programme>
+  <programme channel="extra.ph" start="20261202090000 +0800" stop="20261202110000 +0800"><title>Community Sports News</title></programme>
+</tv>
