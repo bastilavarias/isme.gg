@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg_desktop/catalog.dart';
 import 'package:ismegg_desktop/main.dart';
-import 'package:ismegg_desktop/live_page.dart';
 import 'package:ismegg_desktop/cinema_scene.dart';
 import 'package:ismegg_desktop/title_page.dart';
 import 'package:ismegg_desktop/search_filters.dart';
@@ -53,7 +52,7 @@ void main(){
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(DesktopApp(prefs:prefs,catalog:FakeCatalog()));
     await tester.pumpAndSettle();
-    for(final label in ['Home','Search','Movies','TV Series','Anime','K-Drama','Pinoy','Livestream','My List']){
+    for(final label in ['Home','Search','Movies','TV Series','Anime','K-Drama','Pinoy','My List']){
       expect(find.byTooltip(label),findsWidgets);
     }
     expect(find.byTooltip('Open file'),findsNothing);
@@ -71,24 +70,13 @@ void main(){
       expect(find.text(label),findsWidgets);
       expect(find.text('Example film'),findsNothing);
     }
-    await tester.tap(find.byTooltip('Livestream').first);
-    await tester.pumpAndSettle();
-    expect(find.byType(DesktopLivePage),findsOneWidget);
-    expect(find.byKey(const ValueKey('desktop-sidebar')),findsOneWidget);
-    expect(find.text('Advanced playback & diagnostics'),findsNothing);
-    expect(find.text('Play Peer-assisted HLS'),findsNothing);
-    expect(find.byTooltip('Advanced livestream settings'),findsNothing);
-    expect(find.byTooltip('Open content ID'),findsNothing);
+    expect(find.byTooltip('Livestream'),findsNothing);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    expect(find.byType(DesktopLivePage),findsNothing);
     await tester.tap(find.text('Playback').first);
     await tester.pumpAndSettle();
     expect(find.text('Open local video'),findsNothing);
-    expect(find.text('Advanced playback & diagnostics'),findsOneWidget);
-    await tester.tap(find.text('About & Support').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Sports photo credits'),findsOneWidget);
+    expect(find.text('Advanced playback & diagnostics'),findsNothing);
     expect(tester.takeException(),isNull);
   });
   testWidgets('fresh install opens home without setup or credential input',(tester)async{

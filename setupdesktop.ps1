@@ -62,7 +62,6 @@ try {
         $defineFile = Join-Path ([IO.Path]::GetTempPath()) ('isme-client-' + [Guid]::NewGuid().ToString('N') + '.json')
         $config = @{
             ISME_TMDB_CLIENT_CREDENTIAL = $credential
-            ISME_LIVE_DIRECTORIES = [string]$env:ISME_LIVE_DIRECTORIES
         } | ConvertTo-Json -Compress
         [IO.File]::WriteAllText($defineFile,$config,(New-Object System.Text.UTF8Encoding($false)))
         $clientDefines = @("--dart-define-from-file=$defineFile")
@@ -73,25 +72,6 @@ try {
     & (Join-Path $root 'desktop\prepare-engine.ps1') -BundleRuntime -Force:$Engine -ValidateOnly:$PreparedEngine
     $engineTarget = Join-Path $root 'desktop\native-engine\target'
     $env:ISME_DESKTOP_ENGINE = $engineTarget
-    # Provision Ace only for interactive development launches, never on CI or
-    # packaging jobs. Movie playback remains usable if portable preparation fails.
-    if (!$Test -and !$Build) {
-        try { & (Join-Path $root 'desktop\prepare-ace.ps1') }
-        catch { Write-Warning "Live network dependency unavailable: $($_.Exception.Message)" }
-    }
-    . (Join-Path $root 'desktop\engine-tools.ps1')
-    $go = Get-LiveEngineGo
-    Push-Location (Join-Path $root 'desktop\live-engine')
-    try {
-        if ($Test -or $Build) {
-            & $go test -mod=readonly ./...
-            if ($LASTEXITCODE -ne 0) { throw 'Live engine tests failed.' }
-        }
-        New-Item -ItemType Directory -Force bin | Out-Null
-        & $go build -mod=readonly -trimpath -o bin/isme-live-engine.exe .
-        if ($LASTEXITCODE -ne 0) { throw 'Live engine build failed.' }
-        $env:ISME_LIVE_ENGINE = (Resolve-Path bin/isme-live-engine.exe).Path
-    } finally { Pop-Location }
     Push-Location (Join-Path $root 'desktop')
     try {
         if (-not (Test-Path 'windows/CMakeLists.txt')) {
@@ -116,7 +96,6 @@ try {
             Copy-Item 'native-engine\target\native' $engineDir -Recurse -Force
             if (!(Test-Path 'native-engine\target\runtime\bin\java.exe')) { throw 'Prepared engine runtime missing.' }
             Copy-Item 'native-engine\target\runtime' $engineDir -Recurse -Force
-            Copy-Item $env:ISME_LIVE_ENGINE (Join-Path $release 'isme-live-engine.exe') -Force
         } elseif (-not $Test) {
             Invoke-Flutter run -d windows --no-pub @clientDefines
         }

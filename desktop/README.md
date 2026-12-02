@@ -1,6 +1,6 @@
 # isme.gg Desktop — cinematic milestone
 
-Windows desktop source is integrated in main as a separate Flutter package; released Android TV and mobile clients remain untouched. Livestream is part of the regular desktop navigation; see [Live transport and testing](LIVE_LAB.md). This change is not a new verified release.
+Windows desktop source is integrated in main as a separate Flutter package; released Android TV and mobile clients remain untouched. Experimental Livestream work is isolated on the desktop/livestream-experiment branch. This change is not a new verified release.
 
 ## Design
 
@@ -8,7 +8,7 @@ The desktop home prioritizes real, large-format artwork: a manually browsable fe
 
 ## Zero-configuration experience
 
-Desktop opens directly into Home. No onboarding form, metadata token input, or manual source configuration is exposed. Optional accessibility, subtitle, region and playback preferences remain. The Windows launcher reuses the existing ignored Android metadata properties or CI-provided TMDB read credential, passes app-managed client configuration to the build via a temporary JSON file, and removes that file when the launcher exits. Public Windows builds require a distributable read-only client credential; compiled values are recoverable from client binaries and must not be private/admin secrets. Without metadata configuration, development previews still browse Cinemeta and bundled catalogs; regional subscription availability is omitted rather than fabricated. Trusted authorized broadcast directories may be set by the maintainer through ISME_LIVE_DIRECTORIES; users never enter them. The live runtime still needs separate production packaging verification. Genuine vendor terms and P2P consent remain.
+Desktop opens directly into Home. No onboarding form, metadata token input, or manual source configuration is exposed. Optional accessibility, subtitle, region and playback preferences remain. The Windows launcher reuses the existing ignored Android metadata properties or CI-provided TMDB read credential, passes app-managed client configuration to the build via a temporary JSON file, and removes that file when the launcher exits. Public Windows builds require a distributable read-only client credential; compiled values are recoverable from client binaries and must not be private/admin secrets. Without metadata configuration, development previews still browse Cinemeta and bundled catalogs; regional subscription availability is omitted rather than fabricated.
 
 ## Playback
 
@@ -20,11 +20,11 @@ The sidecar is stopped when the player closes; the parent removes only its own s
 
 From the repository root, with pinned Flutter/Dart, Visual Studio C++ toolchain, JDK 21 and Maven:
 
-- `.\setupdesktop.ps1` automatically prepares or validates the native torrent engine, builds the live engine using existing or checksum-verified portable Go, then launches the complete desktop app. No manual engine ZIP, Java, Maven or Go installation, or engine environment variable is required. The first run needs network access for any missing portable build tools and Maven dependencies; existing Flutter and Visual Studio prerequisites still apply.
+- `.\setupdesktop.ps1` automatically prepares or validates the native torrent engine, then launches the complete desktop app. No manual engine ZIP, Java installation, Maven installation, or engine environment variable is required. The first run needs network access for any missing portable build tools and Maven dependencies; existing Flutter and Visual Studio prerequisites still apply.
 - `.\setupdesktop.ps1 -Engine` forces a native-engine rebuild, then launches. Normally the launcher rebuilds only if engine source or preparation scripts changed, required files are missing, or the runtime handshake fails.
 - `.\setupdesktop.ps1 -EngineOnly` prepares or validates the engine without launching Flutter (optional diagnostic/CI mode).
 - `.\setupdesktop.ps1 -Test` runs Flutter analysis and widget tests; no public distribution.
-- `.\setupdesktop.ps1 -Build` compiles/tests native and Flutter code, then copies native dependencies, the live engine and a jlink runtime into the release bundle.
+- `.\setupdesktop.ps1 -Build` compiles/tests native and Flutter code, then copies native dependencies and a jlink runtime into the release bundle.
 
 Release directory: desktop/build/windows/x64/runner/Release/. Keep the entire folder together. The optional Inno Setup recipe in packaging/windows.iss is for a later explicitly authorized installer build; it has not been compiled or signed. The user should not need Flutter, Maven or Visual Studio to run a validated packaged bundle.
 

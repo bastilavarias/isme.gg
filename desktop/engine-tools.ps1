@@ -66,15 +66,3 @@ function Get-EngineMaven {
     $homePath = Get-PortableTool -Name 'maven-3.9.11' -Uri 'https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.zip' -Algorithm SHA512 -Hash '03e2d65d4483a3396980629f260e25cac0d8b6f7f2791e4dc20bc83f9514db8d0f05b0479e699a5f34679250c49c8e52e961262ded468a20de0be254d8207076' -Folder 'apache-maven-3.9.11' -Executable 'bin\mvn.cmd'
     return Join-Path $homePath 'bin\mvn.cmd'
 }
-
-function Get-LiveEngineGo {
-    $existing = Get-Command go.exe -ErrorAction SilentlyContinue
-    if ($existing) {
-        $version = & $existing.Source version
-        if ($LASTEXITCODE -eq 0 -and $version -match '^go version go1\.(\d+)\.\d+ windows/amd64$' -and [int]$Matches[1] -ge 24) {
-            return $existing.Source
-        }
-    }
-    $homePath = Get-PortableTool -Name 'go-1.26.5-windows-amd64' -Uri 'https://go.dev/dl/go1.26.5.windows-amd64.zip' -Algorithm SHA256 -Hash '97e6b2a833b6d89f9ff17d25419ac0a7e3b482a044e9ab18cdef834bd834fd38' -Folder 'go' -Executable 'bin\go.exe'
-    return Join-Path $homePath 'bin\go.exe'
-}
