@@ -86,7 +86,7 @@ class SportsStatus extends StatelessWidget {
       child:Padding(padding:const EdgeInsets.symmetric(horizontal:9,vertical:5),
         child:Row(mainAxisSize:MainAxisSize.min,children:[
           if(live)...[Icon(Icons.circle,size:7,color:color),const SizedBox(width:6)],
-          Text(live?'LIVE · REPORTED':event.statusLabel.toUpperCase(),
+          Text(live?'Live':event.statusLabel.toUpperCase(),
             style:TextStyle(color:color,fontSize:10,fontWeight:FontWeight.w700,letterSpacing:.5)),
         ])));
   }
@@ -100,18 +100,20 @@ class SportsHero extends StatelessWidget {
     final e=event;
     return LayoutBuilder(builder:(context,constraints){
       final compact=constraints.maxWidth<600;
-      return ClipRRect(borderRadius:BorderRadius.circular(18),child:SizedBox(
-        height:e==null?(compact?280:300):(compact?300:260),width:double.infinity,
-        child:Stack(fit:StackFit.expand,children:[
-          if(e!=null)const ColoredBox(color:DesktopStyle.panel)
-          else const SportsArtwork(sport:'Basketball',hero:true),
-          const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
+      // Content determines the actual height; backgrounds fill the resulting
+      // bounds. A minimum height preserves the hero without clipping wrapped titles.
+      return ClipRRect(borderRadius:BorderRadius.circular(18),child:ConstrainedBox(
+        constraints:BoxConstraints(minHeight:compact?240:260),
+        child:Stack(alignment:Alignment.bottomLeft,children:[
+          Positioned.fill(child:e!=null?const ColoredBox(color:DesktopStyle.panel):
+            const SportsArtwork(sport:'Basketball',hero:true)),
+          const Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
             begin:Alignment.centerLeft,end:Alignment.centerRight,
-            colors:[Color(0xF90D0D0F),Color(0xE50D0D0F),Color(0x180D0D0F)],stops:[0,.52,1]))),
-          const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
-            begin:Alignment.bottomCenter,end:Alignment.topCenter,colors:[Color(0xBB0D0D0F),Colors.transparent]))),
-          Padding(padding:EdgeInsets.all(compact?20:32),child:Column(
-            crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.end,children:[
+            colors:[Color(0xF90D0D0F),Color(0xE50D0D0F),Color(0x180D0D0F)],stops:[0,.52,1])))),
+          const Positioned.fill(child:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
+            begin:Alignment.bottomCenter,end:Alignment.topCenter,colors:[Color(0xBB0D0D0F),Colors.transparent])))),
+          SizedBox(width:double.infinity,child:Padding(padding:EdgeInsets.all(compact?20:32),child:Column(
+            crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
               Text(e==null?'SPORTS HUB':sportsIsLive(e)?'FEATURED LIVE EVENT':'NEXT UP',
                 style:const TextStyle(color:DesktopStyle.accent,fontSize:12,fontWeight:FontWeight.w700,letterSpacing:2)),
               const SizedBox(height:10),
@@ -132,7 +134,7 @@ class SportsHero extends StatelessWidget {
                 if(e==null&&onSearch!=null)FilledButton.icon(onPressed:onSearch,icon:const Icon(Icons.search),label:const Text('Discover sports')),
               ]),
             ],
-          )),
+          ))),
         ]),
       ));
     });

@@ -56,6 +56,28 @@ void main(){
       ]:[]}),200);
     }));
   }
+  testWidgets('hero grows with wrapped titles and keeps Watch visible',(tester)async{
+    final fixture=event('10','Philadelphia 76ers vs Memphis Grizzlies','LIVE');
+    var opened=0;
+    await tester.binding.setSurfaceSize(const Size(1280,900));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    for(final width in [1200.0,550.0,360.0]){
+      await tester.pumpWidget(MaterialApp(home:Scaffold(body:SingleChildScrollView(child:
+        Align(alignment:Alignment.topLeft,child:SizedBox(width:width,child:SportsHero(
+          event:fixture,onOpen:()=>opened++,onSearch:null)))))));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(),isNull);
+      expect(find.text('Live'),findsOneWidget);
+      expect(find.textContaining('REPORTED'),findsNothing);
+      final hero=tester.getRect(find.byType(SportsHero));
+      final button=find.text('Watch');
+      expect(tester.getRect(button).bottom,lessThanOrEqualTo(hero.bottom));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+    expect(opened,3);
+  });
+
   testWidgets('home uses exactly five featured posters and bounded preview, discover opens event filters',(tester)async{
     final data=catalog();
     addTearDown(data.close);
