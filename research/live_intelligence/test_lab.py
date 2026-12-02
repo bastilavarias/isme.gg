@@ -1,7 +1,7 @@
 import copy
 import sqlite3
 import unittest
-from lab import connect, import_registry, import_xmltv, report, stamp
+from lab import audit_guide, benchmark, connect, import_registry, import_xmltv, report, stamp
 
 
 START = "2026-12-02T01:00:00Z"
@@ -137,6 +137,44 @@ class ResearchTests(unittest.TestCase):
             import_registry(self.db, {"version": 1, "channels": [{
                 "id": "test", "name": "https://example.invalid/live.m3u8", "territory": "PH", "evidence": "test"
             }]})
+
+    def test_empty_benchmark_has_no_accuracy_estimate(self):
+        result = benchmark(self.db)
+        self.assertEqual(result["evaluated_observations"], 0)
+        self.assertIsNone(result["precision_among_viewable_consistent_samples"])
+        self.assertIsNone(result["recall_among_observed_correct_programmes"])
+
+    def test_benchmark_uses_manual_outcomes_and_separates_unavailable(self):
+        self.load("Community Blue vs Community Gold")
+        def sample(channel, time, outcome):
+            return {"event_id": "fixture:1", "channel_id": channel,
+                    "observed": time, "outcome": outcome, "evidence": "Synthetic review"}
+        import_registry(self.db, {"version": 1, "validation_results": [
+            sample("community-ph", "2026-12-02T01:10:00Z", "correct"),
+            sample("community-ph", "2026-12-02T01:20:00Z", "wrong"),
+            sample("community-ph", "2026-12-02T01:30:00Z", "unavailable"),
+            sample("community-gb", "2026-12-02T01:10:00Z", "correct"),
+            sample("community-ph", END, "correct"),
+        ]})
+        result = benchmark(self.db)
+        self.assertEqual(result["manual_observations"], 5)
+        self.assertEqual(result["evaluated_observations"], 4)
+        self.assertEqual(result["excluded_observations"]["outside_event_window"], 1)
+        self.assertEqual(result["unavailable_observations"], 1)
+        self.assertEqual(result["precision_among_viewable_consistent_samples"], 0.5)
+        self.assertEqual(result["recall_among_observed_correct_programmes"], 0.5)
+
+    def test_guide_audit_counts_overlap_and_internal_gap(self):
+        self.load("Community Blue vs Community Gold", "Community Sports News")
+        self.db.execute("INSERT INTO programmes VALUES (?,?,?,?,?,?)",
+                        ("fixture-guide", "community.ph", stamp(END)+60,
+                         stamp(END)+120, "Later programme", "Synthetic test"))
+        result = audit_guide(self.db, "fixture-guide")
+        self.assertEqual(result["programme_count"], 3)
+        self.assertEqual(result["channels_with_programmes"], 1)
+        self.assertEqual(result["overlapping_records"], 1)
+        self.assertEqual(result["internal_gap_count"], 1)
+        self.assertEqual(result["internal_gap_seconds"], 60)
 
     def test_missing_channel_foreign_key(self):
         with self.assertRaises(sqlite3.IntegrityError):

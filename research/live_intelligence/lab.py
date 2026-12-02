@@ -156,6 +156,18 @@ def import_xmltv(db, payload, provider, evidence):
     return count
 
 
+def guide_state(db, event, channel_id, at):
+    programmes = db.execute("""SELECT p.title,p.evidence FROM programmes p
+        JOIN channel_aliases a ON a.provider=p.provider AND a.external_id=p.external_channel
+        WHERE a.channel_id=? AND p.starts<=? AND p.ends>?""", (channel_id, at, at)).fetchall()
+    matches = [p for p in programmes if team_match(p["title"], event["home"])
+               and team_match(p["title"], event["away"])
+               and not re.search(r"\b(replay|highlights|recap|classic|repeat)\b", norm(p["title"]))]
+    status = ("guide_consistent" if len(programmes) == 1 and len(matches) == 1
+              else "guide_conflict" if programmes else "guide_missing")
+    return status, programmes
+
+
 def report(db, event_id, at, territory):
     """Compare an explicit, reviewed event/channel relationship with EPG evidence.
 
@@ -171,14 +183,7 @@ def report(db, event_id, at, territory):
         ORDER BY c.id""", (event_id, territory)).fetchall()
     result = []
     for row in rows:
-        programmes = db.execute("""SELECT p.title,p.evidence FROM programmes p
-            JOIN channel_aliases a ON a.provider=p.provider AND a.external_id=p.external_channel
-            WHERE a.channel_id=? AND p.starts<=? AND p.ends>?""", (row["id"], at, at)).fetchall()
-        matches = [p for p in programmes if team_match(p["title"], event["home"])
-                   and team_match(p["title"], event["away"])
-                   and not re.search(r"\b(replay|highlights|recap|classic|repeat)\b", norm(p["title"]))]
-        status = ("guide_consistent" if len(programmes) == 1 and len(matches) == 1
-                  else "guide_conflict" if programmes else "guide_missing")
+        status, programmes = guide_state(db, event, row["id"], at)
         validation = db.execute("""SELECT outcome,observed FROM validation_results
             WHERE event_id=? AND channel_id=? AND observed BETWEEN ? AND ?
             ORDER BY observed DESC LIMIT 1""",
@@ -190,6 +195,80 @@ def report(db, event_id, at, territory):
                        "manual_validation": dict(validation) if validation else None})
     return {"event": event_id, "territory": territory, "results": result,
             "note": "Guide consistency only; no live playback or current network availability inferred."}
+
+
+def audit_guide(db, provider):
+    """Aggregate quality statistics for an imported guide, not a channel catalog."""
+    provider = field(provider)
+    rows = db.execute("""SELECT external_channel,starts,ends FROM programmes
+        WHERE provider=? ORDER BY external_channel,starts,ends""", (provider,)).fetchall()
+    channels, active_end = set(), None
+    previous = None
+    overlap_count = gap_count = gap_seconds = 0
+    for row in rows:
+        channel, start, end = row
+        channels.add(channel)
+        if channel != previous:
+            previous, active_end = channel, end
+            continue
+        if start < active_end:
+            overlap_count += 1
+        elif start > active_end:
+            gap_count += 1
+            gap_seconds += start - active_end
+        active_end = max(active_end, end)
+    return {
+        "provider": provider, "programme_count": len(rows),
+        "channels_with_programmes": len(channels),
+        "first_start": dt.datetime.fromtimestamp(min(r["starts"] for r in rows), UTC).isoformat() if rows else None,
+        "last_end": dt.datetime.fromtimestamp(max(r["ends"] for r in rows), UTC).isoformat() if rows else None,
+        "overlapping_records": overlap_count, "internal_gap_count": gap_count,
+        "internal_gap_seconds": gap_seconds,
+        "note": "Internal gaps exclude the time before a channel's first slot and after its last slot. Overlaps and gaps may be legitimate; neither proves actual broadcast health.",
+    }
+
+
+def benchmark(db):
+    """Evaluate guide predictions against explicitly supplied observations.
+
+    Each manually reviewed observation is one sample. Unavailable video is
+    counted separately and never mislabeled as the wrong programme.
+    Results use the currently imported guide, so retrospective schedule
+    revisions are possible. This is not a prospective accuracy estimate.
+    """
+    rows = db.execute("""SELECT v.event_id,v.channel_id,v.observed,v.outcome,c.territory,c.name,
+        e.starts,e.ends, EXISTS(SELECT 1 FROM event_broadcasts b
+            WHERE b.event_id=v.event_id AND b.channel_id=v.channel_id) AS assigned
+        FROM validation_results v JOIN channels c ON c.id=v.channel_id
+        JOIN sports_events e ON e.id=v.event_id
+        ORDER BY v.observed,v.event_id,v.channel_id""").fetchall()
+    matrix = {status: {outcome: 0 for outcome in ("correct", "wrong", "unavailable")}
+              for status in ("guide_consistent", "guide_conflict", "guide_missing")}
+    skipped = {"outside_event_window": 0, "unassigned_channel": 0}
+    # Use canonical IDs, never ambiguous presentation names, internally.
+    for row in rows:
+        if not row["starts"] <= row["observed"] < row["ends"]:
+            skipped["outside_event_window"] += 1
+            continue
+        if not row["assigned"]:
+            skipped["unassigned_channel"] += 1
+            continue
+        event = db.execute("SELECT * FROM sports_events WHERE id=?", (row["event_id"],)).fetchone()
+        status, _ = guide_state(db, event, row["channel_id"], row["observed"])
+        matrix[status][row["outcome"]] += 1
+    tp = matrix["guide_consistent"]["correct"]
+    fp = matrix["guide_consistent"]["wrong"]
+    fn = matrix["guide_conflict"]["correct"] + matrix["guide_missing"]["correct"]
+    total = sum(sum(counts.values()) for counts in matrix.values())
+    unavailable = sum(counts["unavailable"] for counts in matrix.values())
+    def ratio(a, b):
+        return a / b if b else None
+    return {"manual_observations": len(rows), "evaluated_observations": total,
+            "excluded_observations": skipped, "unavailable_observations": unavailable,
+            "matrix": matrix,
+            "precision_among_viewable_consistent_samples": ratio(tp, tp + fp),
+            "recall_among_observed_correct_programmes": ratio(tp, tp + fn),
+            "note": "Descriptive retrospective metrics for manually observed samples only. No sample means no accuracy estimate. Missing guides are abstentions; unavailable video is excluded from precision/recall. Repeated observations are not necessarily independent. No playback inferred."}
 
 
 def main():
@@ -206,6 +285,9 @@ def main():
     check.add_argument("event")
     check.add_argument("--at", required=True)
     check.add_argument("--territory", required=True)
+    audit = sub.add_parser("audit-guide")
+    audit.add_argument("--provider", required=True)
+    sub.add_parser("benchmark")
     args = parser.parse_args()
     try:
         with connect(args.db) as db:
@@ -214,6 +296,10 @@ def main():
                 print("Registry imported.")
             elif args.command == "import-xmltv":
                 print("Programme records processed:", import_xmltv(db, read_bounded(args.file), args.provider, args.evidence))
+            elif args.command == "audit-guide":
+                print(json.dumps(audit_guide(db, args.provider), indent=2))
+            elif args.command == "benchmark":
+                print(json.dumps(benchmark(db), indent=2))
             else:
                 print(json.dumps(report(db, args.event, stamp(args.at), args.territory), indent=2))
     except (ValueError, KeyError, TypeError, OSError, ET.ParseError, sqlite3.Error) as exc:
