@@ -15,6 +15,22 @@ void main(){
   test('queries use channel names, not display labels or event titles',(){
     expect(EventBroadcastDiscovery.queries(listings),['Community Sports','Community Regional']);
   });
+  test('streaming and radio service labels are never automatic TV queries',(){
+    expect(EventBroadcastDiscovery.queries([
+      const BroadcasterListing(name:'Community Streaming CLE',provider:'Example',medium:'Streaming'),
+      const BroadcasterListing(name:'Community Radio',provider:'Example',medium:'Radio'),
+      const BroadcasterListing(name:'Community TV',provider:'Example',medium:'TV'),
+    ]),['Community TV']);
+  });
+  test('channel matching rejects unrelated names and conflicting territories',()async{
+    const listing=BroadcasterListing(name:'Community Sports',provider:'Example',country:'US',medium:'TV');
+    const wrongRegion=AceLiveResult(name:'Community Sports',infohash:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',status:2,countries:['gb']);
+    const unrelated=AceLiveResult(name:'Community Sports News',infohash:'cccccccccccccccccccccccccccccccccccccccc',status:2);
+    expect(EventBroadcastDiscovery.matchesIdentity(listing,wrongRegion),isFalse);
+    expect(EventBroadcastDiscovery.matchesIdentity(listing,unrelated),isFalse);
+    final rows=await EventBroadcastDiscovery((_)async=>[wrongRegion,unrelated,channel]).discover([listing]);
+    expect(rows,[channel]);
+  });
   test('all scheduled names are checked and duplicate results removed',()async{
     final queries=<String>[];
     final result=await EventBroadcastDiscovery((term)async{

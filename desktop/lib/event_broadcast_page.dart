@@ -75,7 +75,7 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
   }
   Widget _broadcast(AceLiveResult result)=>Card(child:ListTile(
     leading:const Icon(Icons.live_tv),title:Text(result.name),
-    subtitle:Text('Coverage unconfirmed · ${result.statusLabel}'),
+    subtitle:Text(['Coverage unconfirmed',result.statusLabel,if(result.identityLabel.isNotEmpty)result.identityLabel].join(' · ')),
     trailing:liveP2pAcknowledged(widget.prefs)?const Icon(Icons.play_arrow):
       TextButton.icon(onPressed:_selecting?null:()=>_play(result),
         icon:const Icon(Icons.play_arrow),label:const Text('Play & enable P2P')),
@@ -97,7 +97,7 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
         ]),
         if(_listings.isNotEmpty)...[
           const SizedBox(height:12),
-          Text('Scheduled broadcasters: ${_listings.map((r)=>r.label).toSet().join(' · ')}',
+          Text('Scheduled broadcasters: ${_listings.map((r)=>r.medium==null?r.label:'${r.label} · ${r.medium}').toSet().join(' · ')}',
             style:const TextStyle(color:DesktopStyle.muted,fontSize:12)),
           const Text('Schedule metadata only; availability varies by region.',style:TextStyle(color:DesktopStyle.muted,fontSize:11)),
         ],
@@ -110,7 +110,8 @@ class _EventBroadcastPanelState extends State<EventBroadcastPanel>{
           const Icon(Icons.live_tv_outlined,size:48,color:DesktopStyle.muted),
           const SizedBox(height:12),
           Text(_error??(_manual?'No broadcasts returned for this search.':
-            _listings.isEmpty?'No scheduled broadcasters available.':'No matching broadcast available right now.'),
+            _listings.isEmpty?'No scheduled broadcasters available.':
+            EventBroadcastDiscovery.queries(_listings).isEmpty?'No scheduled TV channels listed.':'No matching channel in the search results.'),
             style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600)),
           const SizedBox(height:10),
           const Text('You can search by broadcast name. Results do not confirm event coverage.',

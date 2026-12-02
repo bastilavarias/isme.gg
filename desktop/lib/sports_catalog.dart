@@ -42,14 +42,16 @@ enum SportLeague {
 
 /// Schedule metadata only. Market (e.g. home/away) is not a territory.
 class BroadcasterListing {
-  const BroadcasterListing({required this.name,required this.provider,this.country,this.market,this.channelKey});
+  const BroadcasterListing({required this.name,required this.provider,this.country,this.market,this.channelKey,this.medium,this.language});
   final String name,provider;
-  final String? country,market,channelKey;
+  final String? country,market,channelKey,medium,language;
+  // A provider's streaming or radio label is not a linear TV channel identity.
+  bool get isLinearCandidate=>medium==null||medium!.toLowerCase()=='tv';
   String get label=>country!=null?'$name ($country)':market!=null?'$name ($market)':name;
   static List<BroadcasterListing> unique(Iterable<BroadcasterListing> rows){
     final distinct=<String,BroadcasterListing>{};
     for(final row in rows){
-      final key=[row.provider,row.channelKey??row.name,row.country??'',row.market??''].join('|').toLowerCase();
+      final key=[row.provider,row.channelKey??row.name,row.country??'',row.market??'',row.medium??''].join('|').toLowerCase();
       distinct.putIfAbsent(key,()=>row);
     }
     return distinct.values.take(40).toList(growable:false);
@@ -136,6 +138,25 @@ class NbaScoreboard {
       final competitions=row['competitions'];
       if(competitions is List&&competitions.isNotEmpty&&competitions.first is Map){
         final competition=competitions.first as Map;
+        // geoBroadcasts includes the medium and territory that the simpler
+        // broadcasts array omits. Prefer structured records for the same label.
+        final geo=competition['geoBroadcasts'];
+        final structured=<String>{};
+        if(geo is List){
+          for(final entry in geo.whereType<Map>().take(40)){
+            final media=entry['media'],type=entry['type'],market=entry['market'];
+            final channel=media is Map?SportsEvent.teamName(media['shortName']):null;
+            if(channel==null)continue;
+            final marketName=market is Map?SportsEvent.teamName(market['type'])?.toLowerCase():null;
+            final medium=type is Map?SportsEvent.teamName(type['shortName']):null;
+            final territory=SportsEvent.teamName(entry['region']);
+            final language=SportsEvent.teamName(entry['lang']);
+            structured.add(channel.toLowerCase());
+            broadcasters.add(marketName==null?channel:'$channel ($marketName)');
+            broadcastListings.add(BroadcasterListing(name:channel,provider:'ESPN',
+              market:marketName,country:territory,medium:medium,language:language));
+          }
+        }
         final listings=competition['broadcasts'];
         if(listings is List){
           for(final listing in listings.whereType<Map>().take(20)){
@@ -144,7 +165,7 @@ class NbaScoreboard {
             if(names is! List)continue;
             for(final raw in names.take(10)){
               final name=SportsEvent.teamName(raw);
-              if(name!=null){
+              if(name!=null&&!structured.contains(name.toLowerCase())){
                 broadcasters.add(market==null?name:'$name ($market)');
                 broadcastListings.add(BroadcasterListing(name:name,provider:'ESPN',market:market));
               }

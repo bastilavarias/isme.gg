@@ -36,6 +36,29 @@ void main(){
     await catalog.load(SportLeague.ncaaMen,refresh:true);
     expect(requests.length,count);
   });
+  test('structured ESPN broadcast medium prevents streaming labels becoming TV channels',(){
+    final row=fixture('123');
+    row['competitions']=[{
+      'broadcasts':[
+        {'market':'home','names':['Community Streaming CLE']},
+        {'market':'national','names':['Community TV']},
+      ],
+      'geoBroadcasts':[
+        {'type':{'id':'4','shortName':'Streaming'},'market':{'type':'Home'},
+          'media':{'shortName':'Community Streaming CLE'},'lang':'en','region':'us'},
+        {'type':{'id':'1','shortName':'TV'},'market':{'type':'National'},
+          'media':{'shortName':'Community TV'},'lang':'en','region':'us'},
+      ],
+    }];
+    final event=NbaScoreboard.parse({'events':[row]}).single;
+    expect(event.broadcastListings,hasLength(2));
+    final streaming=event.broadcastListings.first;
+    expect(streaming.medium,'Streaming');
+    expect(streaming.country,'us');
+    expect(streaming.language,'en');
+    expect(streaming.isLinearCandidate,isFalse);
+    expect(event.broadcastListings.last.isLinearCandidate,isTrue);
+  });
   test('disabled experimental provider hides unsupported competitions',()async{
     final catalog=SportsCatalog(experimentalNbaScoreboard:false,client:MockClient((_)async=>throw StateError('Unexpected request')));
     addTearDown(catalog.close);

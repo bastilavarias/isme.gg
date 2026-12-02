@@ -11,7 +11,7 @@ class EventBroadcastDiscovery {
     final seen=<String>{};
     return [
       for(final listing in listings)
-        if(listing.name.trim().isNotEmpty&&listing.name.trim().length<=120&&
+        if(listing.isLinearCandidate&&listing.name.trim().isNotEmpty&&listing.name.trim().length<=120&&
           seen.add(listing.name.trim().toLowerCase()))listing.name.trim(),
     ];
   }
@@ -23,6 +23,18 @@ class EventBroadcastDiscovery {
       rows.update(row.infohash.toLowerCase(),(old)=>row.status==2?row:old,ifAbsent:()=>row);
     }
     return rows.values.take(100).toList(growable:false);
+  }
+
+  static String _name(String value)=>value.toLowerCase().trim().replaceAll(RegExp(r'\s+'),' ');
+  static bool matchesIdentity(BroadcasterListing listing,AceLiveResult result){
+    if(!listing.isLinearCandidate||_name(listing.name)!=_name(result.name))return false;
+    // Compare ISO-style territory codes only when both providers supply them.
+    // A missing region cannot establish a match; keep results unverified.
+    final country=listing.country?.trim().toLowerCase();
+    if(country!=null&&RegExp(r'^[a-z]{2}$').hasMatch(country)&&result.countries.isNotEmpty){
+      if(!result.countries.contains(country))return false;
+    }
+    return true;
   }
 
   /// Use listed channel names exactly as supplied. Do not infer aliases,
@@ -38,7 +50,7 @@ class EventBroadcastDiscovery {
         try{
           final found=await search(term);
           completed++;
-          return found;
+          return found.where((row)=>listings.any((listing)=>matchesIdentity(listing,row))).toList(growable:false);
         }catch(_){return <AceLiveResult>[];}
       }));
       if(cancelled?.call()==true)return [];

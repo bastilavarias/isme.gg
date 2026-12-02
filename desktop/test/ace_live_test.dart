@@ -31,6 +31,26 @@ void main(){
     expect(results.map((r)=>r.infohash),[hash,other]);
     expect(results.first.statusLabel,'Listed by engine · playback unverified');
   });
+  test('parses documented channel identity and availability metadata safely',(){
+    final result=AceLiveClient.parseSearch({'result':{'results':[
+      {'items':[{
+        ...item(hash,'Community TV',2),'channel_id':123,'countries':['US','us','CA'],
+        'languages':['eng'],'categories':['tv'],'availability':0.75,
+        'availability_updated_at':1796169600,
+      }]},
+      {...item(other,'Other',1),'channel_id':-1,'availability':4,'availability_updated_at':-1,'countries':'bad'},
+    ]}});
+    expect(result.first.channelId,123);
+    expect(result.first.countries,['us','ca']);
+    expect(result.first.languages,['eng']);
+    expect(result.first.categories,['tv']);
+    expect(result.first.availability,0.75);
+    expect(result.first.availabilityUpdatedAt,isNotNull);
+    expect(result.last.channelId,isNull);
+    expect(result.last.availability,isNull);
+    expect(result.last.availabilityUpdatedAt,isNull);
+    expect(result.last.countries,isEmpty);
+  });
   test('starts and explicitly stops a local live playback session',()async{
     final paths=<String>[];
     final client=AceLiveClient(client:MockClient((req)async{

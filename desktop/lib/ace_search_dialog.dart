@@ -70,7 +70,7 @@ class _AceSearchPanelState extends State<AceSearchPanel>{
       if(_error!=null)Text(_error!),
       if(_searched&&!_busy&&_error==null&&_results.isEmpty)const Text('No matching broadcasts returned.'),
       if(_results.isNotEmpty&&!liveP2pAcknowledged(widget.prefs))const LiveP2pNotice(),
-      for(final result in _results)ListTile(title:Text(result.name),subtitle:Text(result.statusLabel),
+      for(final result in _results)ListTile(title:Text(result.name),subtitle:Text([result.statusLabel,if(result.identityLabel.isNotEmpty)result.identityLabel].join(' · ')),
         leading:const Icon(Icons.live_tv),
         trailing:liveP2pAcknowledged(widget.prefs)?const Icon(Icons.play_arrow):
           TextButton.icon(onPressed:_selecting?null:()=>_select(result),
