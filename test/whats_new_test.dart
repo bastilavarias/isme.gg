@@ -220,6 +220,35 @@ void main(){
     expect(p.getInt(WhatsNewController.acknowledgedKey),23);
     expect(AppPreferences.decoder(p),'cinema');
   });
+  testWidgets('v0.3.2 mobile shows approved content and acknowledges without changing preferences',(t)async{
+    final p=await open(t,version:'0.3.2',code:24,saved:{
+      WhatsNewController.acknowledgedKey:23,AppPreferences.decoderKey:'compatibility',
+      AppPreferences.nativeDirectKey:false,AppPreferences.fastStartupKey:false,
+    });
+    for(final text in ["Know what you're watching.","WHAT'S NEW · v0.3.2",
+      'More visibility. Less guesswork.','Active subtitles','Playback source details','Better desktop discovery']){
+      expect(find.text(text),findsOneWidget);
+    }
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.tap(find.text('Awesome!'));await t.pumpAndSettle();
+    expect(p.getInt(WhatsNewController.acknowledgedKey),24);
+    expect(AppPreferences.decoder(p),'compatibility');
+    expect(AppPreferences.nativeDirect(p),isFalse);
+    expect(AppPreferences.fastStartup(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.3.2 TV remote acknowledges approved modal',(t)async{
+    final p=await open(t,version:'0.3.2',code:24,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),24);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);
