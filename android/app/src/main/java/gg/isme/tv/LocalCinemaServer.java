@@ -34,6 +34,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 final class LocalCinemaServer {
     private final Context context;
+    private final boolean directPlayback;
     private final TorrentEngine torrents;
     private final CatalogCache metadata;
     private final WatchProviders providers;
@@ -52,8 +53,12 @@ final class LocalCinemaServer {
     private final Thread acceptThread;
 
     LocalCinemaServer(Context context, boolean devMode) throws Exception {
+        this(context,devMode,context.getCacheDir(),true);
+    }
+    LocalCinemaServer(Context context, boolean devMode, java.io.File cache, boolean directPlayback) throws Exception {
         this.context = context.getApplicationContext();
-        this.torrents = new TorrentEngine(context.getCacheDir());
+        this.directPlayback=directPlayback;
+        this.torrents = new TorrentEngine(cache);
         this.metadata = new CatalogCache(this.context);
         this.providers = new WatchProviders(metadata);
         this.series = new SeriesCatalog(metadata);
@@ -66,7 +71,7 @@ final class LocalCinemaServer {
         acceptThread = new Thread(this::serve, "isme-local-http");
         acceptThread.setDaemon(true);
         acceptThread.start();
-        DirectMediaProvider.bind(torrents);
+        if(directPlayback)DirectMediaProvider.bind(torrents);
     }
 
     String url() { return "http://127.0.0.1:" + listener.getLocalPort() + "/"; }
@@ -192,7 +197,7 @@ final class LocalCinemaServer {
             }
             if (path.equals("/api/status") && method.equals("GET")) {
                 JSONObject state = torrents.state();
-                if ("ready".equals(state.optString("status"))) {
+                if (directPlayback && "ready".equals(state.optString("status"))) {
                     String stream = state.optString("streamUrl");
                     if (stream.startsWith("/stream/video?session=")) {
                         long generation = Long.parseLong(stream.substring("/stream/video?session=".length()));
@@ -236,7 +241,7 @@ final class LocalCinemaServer {
                 subtitles.reset();
                 torrents.start(id, body.optString("title", id), body.optInt("sourceIndex", 0), magnet,episodeKey,
                     body.optBoolean("fastStartup", false),
-                    body.optBoolean("adaptiveBuffering", false));
+                    body.optBoolean("adaptiveBuffering", false),body.optString("year",""));
                 sendJson(out, 202, new JSONObject().put("status", "loading")); return;
             }
             if (path.equals("/api/stop") && method.equals("POST")) {
@@ -363,9 +368,19 @@ final class LocalCinemaServer {
         out.write(value.getBytes(StandardCharsets.US_ASCII));
     }
 
+    void startOffline(JSONObject body) throws Exception {
+        if(directPlayback)throw new IllegalStateException("Not an offline worker");
+        String id=body.optString("id", "");
+        java.util.regex.Matcher episode=java.util.regex.Pattern.compile("^(imdb:tt[0-9]{7,10}|tmdb:tv:[1-9][0-9]{0,8}):s([0-9]{1,5}):e([0-9]{1,5})$").matcher(id);
+        String episodeKey="";
+        if(episode.matches())episodeKey=series.imdbId(episode.group(1),body.optString("tmdbToken",""))+":"+episode.group(2)+":"+episode.group(3);
+        else if(!id.matches("imdb:tt[0-9]{7,10}"))throw new IllegalArgumentException("Unsupported media ID");
+        torrents.start(id,body.optString("title",id),0,"",episodeKey,false,false,body.optString("year",""));
+    }
+    void stopTransfer(){torrents.stop();}
     void close() {
         running = false;
-        DirectMediaProvider.unbind(torrents);
+        if(directPlayback)DirectMediaProvider.unbind(torrents);
         torrents.stop();
         try { listener.close(); } catch (IOException ignored) {}
         workers.shutdownNow();

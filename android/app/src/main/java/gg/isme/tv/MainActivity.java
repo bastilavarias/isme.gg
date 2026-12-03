@@ -20,6 +20,32 @@ import io.flutter.plugin.common.MethodChannel;
 
 public final class MainActivity extends FlutterActivity {
     private LocalCinemaServer cinema;
+    private LocalCinemaServer offlineCinema;
+    private volatile boolean destroying;
+    private synchronized Map<String,Object> offlineConnect() throws Exception {
+        if(destroying||(getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION)
+            throw new IllegalStateException("Offline mode unavailable");
+        if(offlineCinema==null)offlineCinema=new LocalCinemaServer(this,false,new java.io.File(getCacheDir(),"offline-worker"),false);
+        Map<String,Object> info=new HashMap<>();
+        info.put("origin",offlineCinema.url());info.put("token",offlineCinema.token());
+        return info;
+    }
+    private synchronized void offlineStart(Map<?,?> args) throws Exception {
+        if(!offlineAllowed()||offlineCinema==null)throw new IllegalStateException("Offline engine unavailable");
+        offlineCinema.startOffline(new org.json.JSONObject(args));
+    }
+    private synchronized void offlineStop(){if(offlineCinema!=null)offlineCinema.stopTransfer();}
+    private synchronized void offlineClose(){destroying=true;if(offlineCinema!=null){offlineCinema.close();offlineCinema=null;}}
+    private boolean offlineAllowed(){return !destroying&&(getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)!=Configuration.UI_MODE_TYPE_TELEVISION;}
+    private Map<String,Object> offlineInfo(){
+        if(!offlineAllowed())throw new IllegalStateException("Offline mode unavailable");
+        java.io.File path=new java.io.File(getFilesDir(),"offline-v1");
+        android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
+        android.net.NetworkCapabilities cap=cm==null?null:cm.getNetworkCapabilities(cm.getActiveNetwork());
+        Map<String,Object> info=new HashMap<>();info.put("path",path.getAbsolutePath());
+        info.put("availableBytes",StorageBudget.available(getFilesDir().getUsableSpace(),getFilesDir().getTotalSpace()));
+        info.put("wifi",cap!=null&&cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI));return info;
+    }
     private UpdateFlow updater;
     private boolean tv;
     private static final String SCREEN_TAG = "IsmeScreenAwake";
@@ -101,6 +127,19 @@ public final class MainActivity extends FlutterActivity {
                 } catch (Exception e) {
                     result.error("LIBRARY", "Could not access local library database", null);
                 }
+            });
+        new MethodChannel(messenger,"gg.isme/offline",io.flutter.plugin.common.StandardMethodCodec.INSTANCE,messenger.makeBackgroundTaskQueue())
+            .setMethodCallHandler((call,result)->{
+                try{
+                    if(!offlineAllowed())throw new IllegalStateException("Offline mode unavailable");
+                    switch(call.method){
+                        case "info": result.success(offlineInfo());break;
+                        case "connect": result.success(offlineConnect());break;
+                        case "start": offlineStart((Map<?,?>)call.arguments);result.success(null);break;
+                        case "stop": offlineStop();result.success(null);break;
+                        default: result.notImplemented();
+                    }
+                }catch(Exception e){result.error("OFFLINE","Offline transfer unavailable",null);}
             });
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "gg.isme/native")
             .setMethodCallHandler((call, result) -> {
@@ -186,6 +225,7 @@ public final class MainActivity extends FlutterActivity {
         applyPlaybackScreenFlag();
         screenHandler.removeCallbacks(screenCheck);
         if (updater != null) updater.close();
+        offlineClose();
         if (cinema != null) cinema.close();
         super.onDestroy();
     }

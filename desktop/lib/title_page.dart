@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:ismegg/design.dart';
 import 'package:ismegg/engine.dart';
+import 'package:ismegg/offline_downloads.dart';
+import 'package:ismegg/offline_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'catalog.dart';
 import 'cinema_scene.dart';
@@ -15,6 +17,7 @@ class DesktopTitlePage extends StatefulWidget {
   final Movie movie;
   final SharedPreferences prefs;
   final DesktopLibrary? library;
+  final OfflineDownloads? downloads;
   final bool initialSaved,playbackAvailable;
   final DesktopCatalog catalog;
   final Future<bool> Function() onSave;
@@ -23,7 +26,7 @@ class DesktopTitlePage extends StatefulWidget {
   final List<Movie> related;
   final String relatedHeading;
   final Widget Function(Movie) relatedPoster;
-  const DesktopTitlePage({super.key,required this.movie,required this.prefs,this.library,
+  const DesktopTitlePage({super.key,required this.movie,required this.prefs,this.library,this.downloads,
     required this.initialSaved,required this.playbackAvailable,required this.catalog,
     required this.onSave,required this.onPlay,required this.onBack,
     required this.related,required this.relatedPoster,this.relatedHeading='More like this'});
@@ -157,6 +160,10 @@ class _DesktopTitlePageState extends State<DesktopTitlePage> {
           onPressed:isSeries&&selected==null?browseEpisodes:canPlay?()=>unawaited(play(selected?.id??'')):null,
           icon:Icon(isSeries&&selected==null?Icons.list:Icons.play_arrow_rounded,size:26),
           label:Text(actionLabel)),
+        if(widget.downloads!=null)OutlinedButton.icon(
+          style:OutlinedButton.styleFrom(minimumSize:const Size(0,54)),
+          onPressed:canPlay&&(!isSeries||selected!=null)?()=>unawaited(confirmOfflineDownload(context,widget.downloads!,m,episode:selected?.id??'')):null,
+          icon:const Icon(Icons.download_outlined),label:const Text('Download')),
         OutlinedButton.icon(
           style:OutlinedButton.styleFrom(minimumSize:const Size(0,54),
             backgroundColor:DesktopStyle.scrim,side:const BorderSide(color:DesktopStyle.muted)),

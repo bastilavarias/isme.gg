@@ -101,7 +101,7 @@ final class MediaCatalog {
             // For episodic content the resolver key includes exact season and
             // episode; translated and alternate titles need not match the display title.
             if (!episodic&&!containsTitle(shortName, title)) continue;
-            int fileIndex=episodic?stream.optInt("fileIdx",-1):-1;
+            int fileIndex=stream.optInt("fileIdx",-1);
             if(fileIndex < -1)continue;
             long bytes = hints == null ? -1 : hints.optLong("videoSize", -1);
             if (bytes <= 0) bytes = parseSize(release);

@@ -104,8 +104,9 @@ final class PlatformCatalog {
         String key="movie:"+tmdb;
         CatalogCache.Entry saved=cache.read("external_ids",key);
         String imdb=saved==null?"":saved.data.optString("imdb","");
-        if(imdb.matches("tt[0-9]{7,10}"))return imdb;
+        if(saved!=null&&saved.fresh(7*CatalogCache.DAY)&&imdb.matches("tt[0-9]{7,10}"))return imdb;
         JSONObject data=WatchProviders.get("/movie/"+tmdb+"/external_ids",token);
+        if(data.optInt("id",0)!=tmdb)throw new IOException("Movie metadata identity mismatch");
         imdb=data.optString("imdb_id","");
         if(!imdb.matches("tt[0-9]{7,10}"))throw new IOException("No IMDb mapping for this movie");
         cache.write("external_ids",key,new JSONObject().put("imdb",imdb));return imdb;

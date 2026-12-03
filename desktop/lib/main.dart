@@ -4,6 +4,10 @@ import 'dart:io' show File,exit;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ismegg/engine.dart';
+import 'package:ismegg/offline_downloads.dart';
+import 'package:ismegg/offline_ui.dart';
+import 'offline_transport.dart';
+import 'local_player.dart';
 import 'package:ismegg/whats_new/releases/v0_3_0.dart';
 import 'package:ismegg/whats_new/releases/v0_3_2.dart';
 import 'package:media_kit/media_kit.dart';
@@ -62,6 +66,21 @@ class DesktopHome extends StatefulWidget{
   @override State<DesktopHome> createState()=>_DesktopHomeState();
 }
 class _DesktopHomeState extends State<DesktopHome>{
+  OfflineDownloads? downloads;
+  Future<void> loadDownloads()async{
+    try{
+      final manager=await DesktopOfflineTransfer.create();
+      if(!mounted){manager?.dispose();return;}
+      setState(()=>downloads=manager);
+    }catch(_){/* Offline storage must not block the desktop catalog. */}
+  }
+  Future<void> playOffline(BuildContext context,String path)async{
+    await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>DesktopLocalPlayer(path:path,prefs:widget.prefs)));
+  }
+  void openDownloads(){
+    final manager=downloads;
+    if(manager!=null)unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>OfflinePage(manager:manager,play:playOffline))));
+  }
   static const storageKey='desktop.saved.v1';
   final search=TextEditingController(),searchFocus=FocusNode();
   final scroll=ScrollController();
@@ -255,7 +274,7 @@ class _DesktopHomeState extends State<DesktopHome>{
   };
 
   @override void initState(){
-    super.initState();
+    super.initState();unawaited(loadDownloads());
     for(final row in library.getStringList(storageKey)??[]){
       try{final m=Movie.fromJson(jsonDecode(row) as Map<String,dynamic>);
         if(m.id.isNotEmpty&&m.title.isNotEmpty)saved[m.id]=m;}catch(_){}
@@ -291,7 +310,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     }
   }
   @override void dispose(){
-    DesktopPoster.dismissPreview();debounce?.cancel();
+    downloads?.dispose();DesktopPoster.dismissPreview();debounce?.cancel();
     search.dispose();searchFocus.dispose();scroll.dispose();metadata.close();widget.catalog.close();super.dispose();
   }
   Future<void> loadHome()async{
@@ -613,6 +632,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         if(!compact)const Padding(padding:EdgeInsets.fromLTRB(28,8,12,8),
           child:Text('LIBRARY',style:TextStyle(fontSize:11,letterSpacing:1.5,fontWeight:FontWeight.w600,color:DesktopStyle.muted))),
         railButton(DesktopPage.saved.label,navIcons[DesktopPage.saved]!,!settings&&page==DesktopPage.saved,()=>navigate(DesktopPage.saved),compact),
+        if(downloads!=null)railButton('Downloads',Icons.download_outlined,false,openDownloads,compact),
       ])),
       railButton('Settings',Icons.settings_outlined,settings,openSettings,compact),
       if(!compact)const Padding(padding:EdgeInsets.fromLTRB(28,12,14,20),
@@ -753,7 +773,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     if(m!=null){
       final matches=related(m);
       final fallback=catalogRows.where((other)=>other.id!=m.id&&other.episodic==m.episodic).toList();
-      return DesktopTitlePage(key:ValueKey(m.id),movie:m,prefs:widget.prefs,library:library,
+      return DesktopTitlePage(key:ValueKey(m.id),movie:m,prefs:widget.prefs,library:library,downloads:downloads,
         initialSaved:saved.containsKey(m.id),playbackAvailable:DesktopNativeEngine.available,
         catalog:widget.catalog,onSave:()=>toggleSaved(m),onPlay:(episode)=>play(m,episode:episode),
         onBack:back,related:matches.isNotEmpty?matches:fallback,
@@ -773,9 +793,13 @@ class _DesktopHomeState extends State<DesktopHome>{
       final compact=narrow||sidebarCollapsed;
       return Row(children:[
         rail(compact,narrow),
-        Expanded(child:NotificationListener<ScrollNotification>(
-          onNotification:(notification){if(notification is ScrollStartNotification)DesktopPoster.dismissPreview();return false;},
-          child:content())),
+        Expanded(child:Column(children:[
+          Expanded(child:NotificationListener<ScrollNotification>(
+            onNotification:(notification){if(notification is ScrollStartNotification)DesktopPoster.dismissPreview();return false;},
+            child:content())),
+          if(downloads!=null)Align(alignment:Alignment.bottomRight,child:ConstrainedBox(
+            constraints:const BoxConstraints(maxWidth:420),child:OfflineTray(manager:downloads!,onOpen:openDownloads))),
+        ])),
       ]);
     }))))));
 }

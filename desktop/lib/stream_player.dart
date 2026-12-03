@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:ismegg/design.dart';
 import 'package:ismegg/engine.dart';
+import 'package:ismegg/media_identity.dart';
 import 'package:ismegg/playback_mascot.dart';
 import 'package:ismegg/playback_selection.dart';
 import 'package:media_kit/media_kit.dart';
@@ -35,6 +36,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   Timer? poll,countdown;
   int countdownSeconds=0;
   Map<String,dynamic> latestMetrics={};
+  int? nativeReadyMs,decoderOpenMs,playRequestMs;
   ActivePlaybackSource? activePlaybackSource;
   StreamSubscription<Duration>? progress;
   StreamSubscription<String>? errors;
@@ -209,7 +211,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     setState((){source=index;activePlaybackSource=null;ready=false;opening=true;status='resolving';
       preparedEpisode='';
       if(episode!=null&&episode!=activeEpisode){activeEpisode=episode;sources=[];lastSaved=0;}
-      message='Finding a compatible source';peers=0;percent=0;countdownSeconds=0;latestMetrics={};});
+      message='Finding a compatible source';peers=0;percent=0;countdownSeconds=0;latestMetrics={};nativeReadyMs=null;decoderOpenMs=null;playRequestMs=null;});
     try{
       await saved;
       await subtitleStop.timeout(const Duration(seconds:3));
@@ -226,7 +228,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       }
       if(!mounted||gen!=generation)return;
       final current=engine!;
-      await current.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,
+      await current.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,'year':widget.movie.year,
         'source':index,'episode':activeEpisode});
       if(!mounted||gen!=generation)return;
       final started=Stopwatch()..start();
@@ -251,17 +253,25 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           return;
         }
         if(phase=='ready'&&state['streamUrl'] is String){
+          if(!MediaIdentity.readyFor(state,widget.movie.id,expectedEpisode:activeEpisode)){
+            await fail(gen,'Playback identity mismatch. Retry this title.');return;
+          }
+          nativeReadyMs=started.elapsedMilliseconds;
+          final decoderClock=Stopwatch()..start();
           final uri=current.streamUri(state['streamUrl'] as String);
           await player.open(Media(uri.toString(),httpHeaders:current.headers),play:false)
             .timeout(const Duration(seconds:45));
           if(!mounted||gen!=generation)return;
+          decoderOpenMs=decoderClock.elapsedMilliseconds;
           final language=DesktopPlaybackPreferences.language(widget.prefs);
           subtitles.start(language:language);
           final resume=library.getInt(resumeKey)??0;
           if(resume>0)await player.seek(Duration(seconds:resume)).timeout(const Duration(seconds:15));
           if(!mounted||gen!=generation)return;
           lastSaved=resume;
+          final playClock=Stopwatch()..start();
           await player.play().timeout(const Duration(seconds:10));
+          playRequestMs=playClock.elapsedMilliseconds;
           if(!mounted||gen!=generation)return;
           setState((){activePlaybackSource=ActivePlaybackSource.fromState(state);
             source=activePlaybackSource?.index??index;ready=true;opening=false;});
@@ -315,7 +325,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   }
   Future<void> showDiagnostics()async{
     final data=latestMetrics;
-    final metrics=data['timings'];
+    final metrics=data['timing'];
     final details=<String,String>{
       'Playback status':status,
       'Decoder':'media_kit / libmpv',
@@ -324,7 +334,10 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       'Position':'${player.state.position.inSeconds}s',
       'Duration':'${player.state.duration.inSeconds}s',
       if(data['downloadSpeed'] is num)'Download speed':'${((data['downloadSpeed'] as num)/1024).toStringAsFixed(1)} KiB/s',
-      if(metrics is Map)for(final key in ['resolveMs','metadataMs','readyMs'])
+      if(nativeReadyMs!=null)'Native ready (poll)':'$nativeReadyMs ms',
+       if(decoderOpenMs!=null)'Decoder open':'$decoderOpenMs ms',
+       if(playRequestMs!=null)'Play request':'$playRequestMs ms',
+       if(metrics is Map)for(final key in ['resolvedMs','metadataMs','readyMs'])
         if(metrics[key] is num&&metrics[key]>=0)key:'${metrics[key]} ms',
     };
     await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(

@@ -37,6 +37,16 @@ Available on Android phones/tablets and Windows desktop only; Android TV remains
 
 Live TV remains experimental and isolated on its existing branch. No merge of the live streaming experiment, public version bump, release workflow dispatch, deployment or publication as part of this roadmap.
 
+## Development implementation checkpoint
+
+- Media identity: qualified IDs, type/year checks, external metadata validation, stale playback session rejection and explicit file-index handling are implemented. Ambiguous multi-video packages and explicit release-year contradictions are rejected rather than silently playing an arbitrary file. These checks cannot establish the content of a mislabeled file solely from its name.
+- Offline Mode: Android mobile and Windows have an independent transfer session, download manager and tray, persisted queue, pause/resume/delete, local playback, storage limits and completed-file SHA-256 verification. Transfer uses existing authorized media workflow with explicit permission confirmation. TV has no offline UI and the native offline channel rejects TV.
+- Current implementation limits: downloads continue while browsing within the app, not as an OS-level Android background service. Mobile suspends on backgrounding; restart requires manual resume. Wi-Fi-only checks occur during transfer, not via a verified native network binding. Windows requires the temporary cache and offline library to be on the same drive. Resume refuses a changed file fingerprint. The storage caps are 7 GiB per file and 20 GiB per library.
+- Desktop playback diagnostics now read the native timing fields and report readiness, decoder-open and play-request durations. Comparative startup benchmarking remains unverified.
+- Website copy and layout are implemented; genuine new device captures and visual testing remain pending on the Windows capture workstation. One universal Android APK avoids filename collisions.
+- Infinix installation investigation is deferred at owner request.
+- Local Python tests pass; Flutter/native compilation and device playback validation require the development toolchain and CI. No public version bump or release is authorized by this checkpoint.
+
 ## Release gates
 
 1. Root-cause and regression tests for P0 issues; measure playback reliability on authorized test fixtures.

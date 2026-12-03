@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show FontFeature;
 import 'package:flutter/foundation.dart';
 import 'playback_recovery.dart';
+import 'media_identity.dart';
 import 'cinema_decoder.dart';
 import 'decoder_policy.dart';
 import 'playback_screen_guard.dart';
@@ -488,6 +489,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       if(state['sources'] is List && (state['sources'] as List).isNotEmpty) sources=(state['sources'] as List).whereType<Map<String,dynamic>>().toList();
       if(status=='error')throw StateError(state['error']?.toString()??'Could not open media');
       if(status=='ready'){
+        if(!MediaIdentity.readyFor(state,_movie.id,manual:widget.magnet.isNotEmpty)){
+          throw const PlaybackFailure(PlaybackFault.internal,'Playback identity mismatch');
+        }
         nativeReadyMs=startupClock.elapsedMilliseconds;
         setState(()=>phase='Validating stream');
         final path=state['streamUrl'] as String?;

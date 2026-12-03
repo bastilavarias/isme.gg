@@ -109,12 +109,15 @@ final class SeriesCatalog {
     private JSONObject cinemeta(String id)throws Exception{
         if(!id.startsWith("imdb:"))id="imdb:"+imdbId(id,"");
         CatalogCache.Entry entry=cache.read("episodes",id+":meta");
-        if(entry!=null&&entry.fresh(7*CatalogCache.DAY))return entry.data;
+        if(entry!=null&&entry.fresh(7*CatalogCache.DAY)&&validMeta(entry.data,id.substring(5)))return entry.data;
         try{
             JSONObject meta=MediaCatalog.getJson(MediaCatalog.CINEMETA+"/meta/series/"+id.substring(5)+".json",2*1024*1024).optJSONObject("meta");
-            if(meta==null||meta.optJSONArray("videos")==null)throw new IOException("Episode metadata unavailable");
+            if(!validMeta(meta,id.substring(5)))throw new IOException("Episode metadata identity mismatch");
             cache.write("episodes",id+":meta",meta);return meta;
-        }catch(Exception e){if(entry!=null&&entry.fresh(30*CatalogCache.DAY))return entry.data;throw e;}
+        }catch(Exception e){if(entry!=null&&entry.fresh(30*CatalogCache.DAY)&&validMeta(entry.data,id.substring(5)))return entry.data;throw e;}
+    }
+    static boolean validMeta(JSONObject meta,String imdb){
+        return meta!=null&&imdb.equals(meta.optString("id"))&&"series".equals(meta.optString("type"))&&meta.optJSONArray("videos")!=null;
     }
     private int tmdbId(String id,String token)throws Exception{
         if(id.startsWith("tmdb:tv:"))return Integer.parseInt(id.substring(8));
@@ -128,9 +131,10 @@ final class SeriesCatalog {
         if(id.startsWith("imdb:"))return id.substring(5);
         CatalogCache.Entry saved=cache.read("episodes",id+":external");
         String imdb=saved==null?"":saved.data.optString("imdb","");
-        if(imdb.matches("tt[0-9]{7,10}"))return imdb;
+        if(saved!=null&&saved.fresh(7*CatalogCache.DAY)&&imdb.matches("tt[0-9]{7,10}"))return imdb;
         if(token.isEmpty())throw new IOException("TMDB connection required to identify this series");
         JSONObject ids=WatchProviders.get("/tv/"+tmdbId(id,token)+"/external_ids",token);
+        if(ids.optInt("id",0)!=tmdbId(id,token))throw new IOException("Series metadata identity mismatch");
         imdb=ids.optString("imdb_id","");
         if(!imdb.matches("tt[0-9]{7,10}"))throw new IOException("No IMDb mapping for this series");
         cache.write("episodes",id+":external",new JSONObject().put("imdb",imdb));

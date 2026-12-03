@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:ismegg/engine.dart';
+import 'package:ismegg/media_identity.dart';
 import 'episode_model.dart';
 import 'library_store.dart';
 
@@ -123,7 +124,8 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
   }
   List<Movie> _parseRows(List rows,String type){
     for(final row in rows.whereType<Map>()){
-      final logo=logoFromMeta(row);
+      if(row['type']!=type)continue;
+      final logo=MediaIdentity.artwork('imdb:${row['id']}',logoFromMeta(row));
       if(logo.isNotEmpty){
         _logos['imdb:${row['id']}']=logo;
         if(_logos.length>500)_logos.remove(_logos.keys.first);
@@ -170,13 +172,18 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
     if(response.statusCode!=200||response.bodyBytes.length>4*1024*1024)throw StateError('Episode list unavailable');
     final data=jsonDecode(response.body);
     final meta=data is Map?data['meta']:null;
-    final rows=meta is Map?meta['videos']:null;
+    if(meta is! Map||meta['id']!=id||meta['type']!='series'){
+      throw const FormatException('Episode metadata identity mismatch');
+    }
+    final rows=meta['videos'];
     if(rows is! List)return [];
     final result=<DesktopEpisode>[];
     for(final row in rows){
       if(row is! Map)continue;
       final season=row['season'],number=row['episode'];
       if(season is! int||number is! int||season<0||number<1)continue;
+      final expected='$id:$season:$number';
+      if(row['id']!=null&&row['id']!=expected)continue;
       final thumbnail=Uri.tryParse(row['thumbnail']?.toString()??'');
       result.add(DesktopEpisode(season,number,row['title']?.toString()??'Episode $number','$id:$season:$number',
         thumbnail:thumbnail!=null&&thumbnail.scheme=='https'&&thumbnail.host.isNotEmpty?thumbnail.toString():'',

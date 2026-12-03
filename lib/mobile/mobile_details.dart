@@ -5,6 +5,8 @@ import '../engine.dart';
 import '../next_episode.dart';
 import '../series_page.dart' show distinctEpisodeTitle, episodeDateLabel;
 import '../player.dart';
+import '../offline_downloads.dart';
+import '../offline_ui.dart';
 import '../back_navigation.dart';
 import 'mobile_library.dart';
 
@@ -12,7 +14,8 @@ class MobileDetails extends StatefulWidget {
   final Movie movie;
   final NativeEngine engine;
   final MobileLibrary library;
-  const MobileDetails({super.key,required this.movie,required this.engine,required this.library});
+  final OfflineDownloads? downloads;
+  const MobileDetails({super.key,required this.movie,required this.engine,required this.library,this.downloads});
   @override State<MobileDetails> createState()=>_MobileDetailsState();
 }
 class _MobileDetailsState extends State<MobileDetails>{
@@ -66,6 +69,16 @@ class _MobileDetailsState extends State<MobileDetails>{
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Playback information is unavailable.')));
     }finally{if(mounted)setState(()=>opening=false);}
   }
+  Future<void> download(Movie item)async{
+    final manager=widget.downloads;
+    if(manager==null||widget.engine.tv||opening)return;
+    setState(()=>opening=true);
+    try{
+      final resolved=await widget.engine.identifyMovie(item);
+      if(mounted)await confirmOfflineDownload(context,manager,resolved);
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Media identity unavailable.')));}
+    finally{if(mounted)setState(()=>opening=false);}
+  }
   @override Widget build(BuildContext context){
     final resumed=widget.library.resumeFor(movie);
     final resumedId=resumed==null?null:EpisodeIdentity.parse(resumed);
@@ -90,6 +103,10 @@ class _MobileDetailsState extends State<MobileDetails>{
             label:Text(playLabel,maxLines:1,overflow:TextOverflow.ellipsis),
             style:FilledButton.styleFrom(minimumSize:const Size(0,48)))),
           const SizedBox(width:8),
+          if(widget.downloads!=null&&!widget.engine.tv)...[
+            IconButton.filledTonal(tooltip:'Download',onPressed:playable==null||opening?null:()=>download(playable),icon:const Icon(Icons.download_outlined)),
+            const SizedBox(width:8),
+          ],
           BookmarkButton(movie:movie,store:widget.library.history.bookmarks),
         ]),
         const SizedBox(height:12),

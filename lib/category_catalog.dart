@@ -71,8 +71,5 @@ bool belongsToCategory(Movie movie,String value,Iterable<Movie> known){
   }
 }
 bool sameMedia(Movie a,Movie b){
-  if(a.episodic!=b.episodic)return false;
-  final parent=a.id.replaceFirst(RegExp(r':s\d+:e\d+$'),'');
-  return parent==b.id.replaceFirst(RegExp(r':s\d+:e\d+$'),'')||
-    (a.tmdbId>0&&a.tmdbId==b.tmdbId);
+  return BookmarkStore.same(a,b);
 }

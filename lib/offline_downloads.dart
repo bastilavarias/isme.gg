@@ -1,0 +1,259 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
+import 'package:crypto/crypto.dart';
+import 'engine.dart';
+
+enum OfflineStatus { queued, resolving, downloading, paused, failed, complete }
+
+class OfflineReady {
+  final String identity, extension;
+  final int bytes, availableBytes;
+  const OfflineReady(this.identity, this.extension, this.bytes, this.availableBytes);
+}
+
+/// Transfer adapter owns an independent, authenticated local media session.
+/// The bytes returned by read must already have been verified by the engine.
+abstract interface class OfflineTransfer {
+  Future<OfflineReady> open(Movie movie, String episode);
+  Future<Uint8List> read(int start, int end, int total);
+  Future<int> available();
+  Future<void> close();
+}
+
+class OfflineException implements Exception {
+  final String message;
+  const OfflineException(this.message);
+  @override String toString() => message;
+}
+
+class OfflineJob {
+  final String id, episode;
+  final Movie movie;
+  OfflineStatus status;
+  String identity='', extension='', digest='', error='';
+  int total=0, received=0;
+  double speed=0;
+  OfflineJob(this.id, this.movie, this.episode, {this.status=OfflineStatus.queued});
+  double? get progress => total>0 ? (received/total).clamp(0.0,1.0).toDouble() : null;
+  Map<String,dynamic> toJson()=>{'id':id,'movie':movie.toJson(),'episode':episode,
+    'status':status.name,'identity':identity,'extension':extension,'digest':digest,'total':total};
+  static OfflineJob fromJson(Map<String,dynamic> row){
+    final id=row['id'] as String;
+    if(!RegExp(r'^[a-f0-9]{32}$').hasMatch(id))throw const FormatException('Invalid download record');
+    final job=OfflineJob(id,Movie.fromJson(row['movie'] as Map<String,dynamic>),row['episode'] as String? ?? '',
+      status:OfflineStatus.paused);
+    job.identity=row['identity'] as String? ?? '';
+    job.extension=row['extension'] as String? ?? '';
+    job.digest=row['digest'] as String? ?? '';
+    job.total=row['total'] as int? ?? 0;
+    if(job.total<0||job.total>OfflineDownloads.maxFileBytes||
+        (job.extension.isNotEmpty&&!OfflineDownloads.validExtension(job.extension))) {
+      throw const FormatException('Invalid download metadata');
+    }
+    return job;
+  }
+}
+
+class OfflineDownloads extends ChangeNotifier {
+  static const maxFileBytes=7*1024*1024*1024, maxLibraryBytes=20*1024*1024*1024;
+  static const blockBytes=512*1024;
+  final Directory root;
+  final OfflineTransfer Function() transfer;
+  final Future<bool> Function()? wifi;
+  final List<OfflineJob> _jobs=[];
+  bool _wifiOnly=true, _disposed=false, _running=false, _suspended=false;
+  OfflineJob? _active;
+  OfflineTransfer? _session;
+  Future<void>? _closing;
+  final Set<String> _deletePending={};
+  OfflineDownloads(this.root,{required this.transfer,this.wifi}){
+    root.createSync(recursive:true);
+    _restore();
+  }
+  List<OfflineJob> get jobs=>List.unmodifiable(_jobs);
+  OfflineJob? get active=>_active;
+  bool get wifiOnly=>_wifiOnly;
+  bool get mobile=>wifi!=null;
+  int get usedBytes=>_jobs.fold(0,(n,j)=>n+j.received);
+  static bool validExtension(String value)=>const ['mp4','m4v','webm','mkv','mov'].contains(value);
+  String _path(String name)=>root.path+Platform.pathSeparator+name;
+  File _partial(OfflineJob job)=>File(_path(job.id+'.part'));
+  File _complete(OfflineJob job)=>File(_path(job.id+'.'+job.extension));
+  File get _manifest=>File(_path('downloads.json'));
+  void _restore(){
+    if(!_manifest.existsSync())return;
+    final decoded=jsonDecode(_manifest.readAsStringSync()) as Map<String,dynamic>;
+    _wifiOnly=decoded['wifiOnly']!=false;
+    final seen=<String>{};
+    for(final row in (decoded['jobs'] as List).whereType<Map<String,dynamic>>()){
+      try{
+        final job=OfflineJob.fromJson(row);
+        if(!seen.add(job.id))continue;
+        if(job.extension.isNotEmpty&&job.total>0&&job.identity.isNotEmpty&&RegExp(r'^[a-f0-9]{64}$').hasMatch(job.digest)&&
+          _complete(job).existsSync()&&_complete(job).lengthSync()==job.total){
+          job.status=OfflineStatus.complete;job.received=job.total;
+        }else{
+          job.received=_partial(job).existsSync()?_partial(job).lengthSync():0;
+          if(job.received>job.total||job.received>0&&job.identity.isEmpty){
+            job.status=OfflineStatus.failed;job.error='Partial file needs to be deleted before retrying.';
+          }
+        }
+        _jobs.add(job);
+      }catch(_){/* Preserve unknown files for manual recovery; never bulk-delete. */}
+    }
+  }
+  void _save(){
+    final temp=File(_path('downloads.json.next'));
+    temp.writeAsStringSync(jsonEncode({'wifiOnly':_wifiOnly,'jobs':_jobs.map((j)=>j.toJson()).toList()}),flush:true);
+    temp.renameSync(_manifest.path);
+  }
+  void _notify(){if(!_disposed)notifyListeners();}
+  void _persist(){_save();_notify();}
+  void setWifiOnly(bool value){_wifiOnly=value;_persist();}
+  void suspend(){
+    _suspended=true;
+    for(final job in _jobs.where((j)=>j.status==OfflineStatus.queued).toList())job.status=OfflineStatus.paused;
+    if(_active!=null)pause(_active!);else {try{_persist();}catch(_){_notify();}}
+  }
+  void foreground(){_suspended=false;}
+  bool busy(OfflineJob job)=>identical(job,_active);
+  bool contains(Movie movie,String episode)=>_jobs.any((j)=>j.movie.id==movie.id&&j.episode==episode);
+  void enqueue(Movie movie,{String episode=''}){
+    if(_disposed||contains(movie,episode))return;
+    if(_jobs.length>=100)throw const OfflineException('Download library is full.');
+    final random=Random.secure();
+    final id=List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
+    final job=OfflineJob(id,movie,episode,status:_suspended?OfflineStatus.paused:OfflineStatus.queued);
+    _jobs.add(job);
+    try{_persist();}catch(_){_jobs.remove(job);rethrow;}
+    unawaited(_pump());
+  }
+  void resume(OfflineJob job){
+    if(_disposed||_suspended||busy(job)||!_jobs.contains(job)||job.status==OfflineStatus.complete)return;
+    job.status=OfflineStatus.queued;job.error='';_persist();unawaited(_pump());
+  }
+  void pause(OfflineJob job){
+    if(!_jobs.contains(job)||job.status==OfflineStatus.complete)return;
+    job.status=OfflineStatus.paused;job.speed=0;
+    if(busy(job))_abort();
+    try{_persist();}catch(_){job.error='Could not save download state.';_notify();}
+  }
+  void remove(OfflineJob job){
+    if(!_jobs.contains(job))return;
+    if(busy(job)){_deletePending.add(job.id);pause(job);return;}
+    _remove(job);_persist();
+  }
+  void _remove(OfflineJob job){
+    for(final file in [_partial(job),if(job.extension.isNotEmpty)_complete(job)]){
+      if(file.existsSync())file.deleteSync();
+    }
+    _jobs.remove(job);
+  }
+  Future<String?> playablePath(OfflineJob job)async{
+    if(job.status!=OfflineStatus.complete||!validExtension(job.extension))return null;
+    final file=_complete(job);
+    try{
+      if(!await file.exists()||await file.length()!=job.total)return null;
+      final hash=(await sha256.bind(file.openRead()).first).toString();
+      return hash==job.digest&&_jobs.contains(job)?file.path:null;
+    }catch(_){return null;}
+  }
+  void _abort(){
+    final session=_session;
+    if(session!=null)_closing??=session.close().catchError((Object _){});
+  }
+  bool _current(OfflineJob job)=>!_disposed&&!_suspended&&identical(_active,job)&&
+      (job.status==OfflineStatus.resolving||job.status==OfflineStatus.downloading);
+  Future<void> _wifiCheck()async{
+    if(_wifiOnly&&wifi!=null&&!await wifi!())throw const OfflineException('Waiting for Wi-Fi. Resume on Wi-Fi or change the setting.');
+  }
+  Future<void> _pump()async{
+    if(_running||_disposed||_suspended)return;
+    _running=true;
+    try{
+      while(!_disposed&&!_suspended){
+        final job=_jobs.where((j)=>j.status==OfflineStatus.queued).firstOrNull;
+        if(job==null)break;
+        await _run(job);
+      }
+    }finally{_running=false;}
+  }
+  Future<void> _run(OfflineJob job)async{
+    _active=job;job.status=OfflineStatus.resolving;job.speed=0;_notify();
+    RandomAccessFile? output;
+    try{
+      await _wifiCheck();
+      if(!_current(job))return;
+      final session=transfer();_session=session;
+      final ready=await session.open(job.movie,job.episode);
+      if(!_current(job))return;
+      if(ready.bytes<=0||ready.bytes>maxFileBytes||!validExtension(ready.extension)||
+         !RegExp(r'^[a-fA-F0-9]{40}:[0-9]+:[0-9]+$').hasMatch(ready.identity)){
+        throw const OfflineException('Media file could not be verified.');
+      }
+      final part=_partial(job), existing=part.existsSync()?part.lengthSync():0;
+      if(existing>0&&(ready.identity!=job.identity||ready.bytes!=job.total||
+          ready.extension!=job.extension||existing>ready.bytes)){
+        throw const OfflineException('The available file changed. Delete this download and start again.');
+      }
+      if(usedBytes-job.received+ready.bytes>maxLibraryBytes||
+          ready.availableBytes<ready.bytes+(ready.bytes-existing)){
+        throw const OfflineException('Not enough free storage for offline media and temporary pieces.');
+      }
+      job.identity=ready.identity;job.extension=ready.extension;
+      job.total=ready.bytes;job.received=existing;job.status=OfflineStatus.downloading;
+      _persist();
+      output=await part.open(mode:FileMode.append);
+      final watch=Stopwatch()..start();
+      var sampleBytes=job.received;
+      while(job.received<job.total&&_current(job)){
+        await _wifiCheck();
+        if(!_current(job))return;
+        if(await session.available()<job.total-job.received){
+          throw const OfflineException('Not enough free storage. Free space and retry.');
+        }
+        if(!_current(job))return;
+        final end=min(job.received+blockBytes,job.total)-1;
+        final bytes=await session.read(job.received,end,job.total);
+        if(!_current(job))return;
+        if(bytes.length!=end-job.received+1)throw const OfflineException('Incomplete verified media range.');
+        await output.writeFrom(bytes);await output.flush();
+        job.received=end+1;
+        if(watch.elapsedMilliseconds>=500){
+          job.speed=(job.received-sampleBytes)*1000/watch.elapsedMilliseconds;
+          sampleBytes=job.received;watch.reset();
+        }
+        _notify();
+      }
+      if(!_current(job))return;
+      await output.close();output=null;
+      if(await part.length()!=job.total)throw const OfflineException('Incomplete media file.');
+      if(!_current(job))return;
+      job.digest=(await sha256.bind(part.openRead()).first).toString();
+      if(!_current(job))return;
+      _persist();
+      await part.rename(_complete(job).path);
+      job.status=OfflineStatus.complete;job.speed=0;job.error='';_persist();
+    }catch(error){
+      if(_current(job)){
+        job.status=OfflineStatus.failed;job.speed=0;
+        job.error=error is OfflineException?error.message:'Transfer interrupted. Check storage and connectivity, then retry.';
+        _notify();
+      }
+    }finally{
+      try{await output?.close();}catch(_){}
+      _abort();try{await _closing;}catch(_){}
+      _session=null;_closing=null;_active=null;job.speed=0;
+      if(_deletePending.remove(job.id)){try{_remove(job);}catch(_){job.error='Could not delete the local file.';}}
+      if(!_disposed){try{_persist();}catch(_){job.error='Could not save download state.';_notify();}}
+    }
+  }
+  @override void dispose(){
+    _disposed=true;_suspended=true;
+    _abort();super.dispose();
+  }
+}

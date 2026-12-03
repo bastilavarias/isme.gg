@@ -89,7 +89,7 @@ public final class DesktopServer {
                 if (!episode.isEmpty() && (!id.startsWith("imdb:") || !episode.startsWith(id.substring(5) + ":"))) {
                     empty(ex, 400); return;
                 }
-                engine.start(id, title, index, magnet, episode, true, true);
+                engine.start(id, title, index, magnet, episode, true, true,body.optString("year",""));
                 json(ex, 200, new JSONObject().put("accepted", true));
             } else if ("POST".equals(method) && "/api/prepare-next".equals(path)) {
                 byte[] bytes = ex.getRequestBody().readNBytes(4097);

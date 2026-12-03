@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'media_identity.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -37,8 +38,8 @@ class Movie {
   String get metadata => [type,genre,year,runtime,rating].where((s)=>s.isNotEmpty).join(' · ');
   factory Movie.fromJson(Map<String, dynamic> j) => Movie(
     id: j['id']?.toString() ?? '', title: j['title']?.toString() ?? '',
-    description: j['description']?.toString() ?? '', poster: j['poster']?.toString() ?? '',
-    backdrop: _field(j['backdrop']), year: _field(j['year']), genre: _genre(j['genres']??j['genre']), runtime: _field(j['runtime']), rating: _field(j['ratingLabel']??j['rating']), tmdbId: int.tryParse(_field(j['tmdbId']))??0, type: const ['Series','Anime'].contains(j['type'])?j['type'] as String:'Movie', episodeTitle:_field(j['episodeTitle']),pinoy:j['pinoy']==true,animeFilm:j['animeFilm']==true);
+    description: j['description']?.toString() ?? '', poster: MediaIdentity.artwork(_field(j['id']), _field(j['poster'])),
+    backdrop: MediaIdentity.artwork(_field(j['id']), _field(j['backdrop'])), year: _field(j['year']), genre: _genre(j['genres']??j['genre']), runtime: _field(j['runtime']), rating: _field(j['ratingLabel']??j['rating']), tmdbId: int.tryParse(_field(j['tmdbId']))??0, type: const ['Series','Anime'].contains(j['type'])?j['type'] as String:'Movie', episodeTitle:_field(j['episodeTitle']),pinoy:j['pinoy']==true,animeFilm:j['animeFilm']==true);
   Map<String, dynamic> toJson() => {'id':id,'title':title,'description':description,'poster':poster,'backdrop':backdrop,'year':year,'genre':genre,'runtime':runtime,'ratingLabel':rating,'tmdbId':tmdbId,'type':type,'episodeTitle':episodeTitle,'pinoy':pinoy,'animeFilm':animeFilm};
   String get art => backdrop.isNotEmpty ? backdrop : poster;
 }
@@ -202,7 +203,8 @@ class NativeEngine {
   }
   Future<Movie> identifyMovie(Movie movie) async {
     if(movie.episodic||!movie.id.startsWith('tmdb:movie:'))return movie;
-    final data=await json('/api/platform/movie-id',body:{'tmdbId':movie.tmdbId,'token':_providerToken});
+    if(!MediaIdentity.valid(movie.id,episodic:false,tmdbId:movie.tmdbId))throw StateError('Conflicting movie identity');
+    final data=await json('/api/platform/movie-id',body:{'tmdbId':MediaIdentity.tmdb(movie.id),'token':_providerToken});
     final imdb=data['imdb']?.toString()??'';
     if(!RegExp(r'^tt[0-9]{7,10}$').hasMatch(imdb))throw StateError('Movie identity unavailable');
     return Movie.fromJson({...movie.toJson(),'id':'imdb:$imdb'});
@@ -224,8 +226,10 @@ class NativeEngine {
   }
   Future<List<Movie>> catalog(String collection, {String query = ''}) async =>
     (await catalogSnapshot(collection,query:query)).movies;
+  Map<String,dynamic> offlineRequest(Movie movie)=>{'id':movie.id,'title':movie.title,'year':movie.year,'sourceIndex':0,
+    if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken};
   Future<void> start(Movie movie, {String magnet = '', int source = 0, bool fastStartup = false, bool adaptiveBuffering = false}) async {
-    await json('/api/play',body:{'id':movie.id,'title':movie.title,'magnet':magnet,'sourceIndex':source,if(fastStartup)'fastStartup':true,if(adaptiveBuffering)'adaptiveBuffering':true,if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken});
+    await json('/api/play',body:{'id':movie.id,'title':movie.title,'year':movie.year,'magnet':magnet,'sourceIndex':source,if(fastStartup)'fastStartup':true,if(adaptiveBuffering)'adaptiveBuffering':true,if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken});
   }
   Future<void> prepareNext(Movie current,Movie next) async {
     if(!current.isEpisode||!next.isEpisode)return;
@@ -463,7 +467,7 @@ class BookmarkStore extends ChangeNotifier {
     if(!movie.isEpisode)return movie;
     return Movie(id:movie.id.replaceFirst(RegExp(r':s[0-9]+:e[0-9]+$'),''),
       title:movie.title.replaceFirst(RegExp(r' · S[0-9]+ E[0-9]+$'),''),
-      poster:movie.poster,type:movie.type,tmdbId:movie.tmdbId,
+      poster:movie.poster,type:movie.type,tmdbId:movie.tmdbId,year:movie.year,
       pinoy:movie.pinoy,animeFilm:movie.animeFilm);
   }
   static int tmdb(Movie movie)=>movie.tmdbId>0?movie.tmdbId:
@@ -471,7 +475,9 @@ class BookmarkStore extends ChangeNotifier {
   static bool same(Movie a,Movie b){
     final x=parent(a),y=parent(b);
     if(x.episodic!=y.episodic)return false;
-    return (x.id.isNotEmpty&&x.id==y.id)||(tmdb(x)>0&&tmdb(x)==tmdb(y));
+    if(x.id.isNotEmpty&&x.id==y.id)return true;
+    if(MediaIdentity.imdb(x.id)!=null&&MediaIdentity.imdb(y.id)!=null)return false;
+    return tmdb(x)>0&&tmdb(x)==tmdb(y)&&MediaIdentity.compatibleYears(x.year,y.year);
   }
   static bool valid(Movie movie)=>RegExp(r'^(imdb:tt[0-9]{7,10}|tmdb:(movie|tv):[1-9][0-9]{0,8})$').hasMatch(movie.id);
   List<Movie> get movies=>List.unmodifiable(_items);

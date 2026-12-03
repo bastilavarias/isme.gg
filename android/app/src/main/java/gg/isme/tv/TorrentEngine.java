@@ -43,6 +43,7 @@ final class TorrentEngine {
     private long movieLength;
     private String currentId = "";
     private String title = "";
+    private String expectedYear = "";
     private String imdbId = "";
     private String status = "idle";
     private String message = "";
@@ -146,6 +147,9 @@ final class TorrentEngine {
         nextCandidates=null;preparedId="";preparedAt=0;
     }
     void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive) {
+        start(id,name,sourceIndex,directMagnet,episodeKey,fastStart,adaptive,"");
+    }
+    void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year) {
         final long token;
         final List<MediaCatalog.Source> prior;
         final FutureTask<List<MediaCatalog.Source>> warmed;
@@ -175,6 +179,7 @@ final class TorrentEngine {
             failureStage = failureType = "";
             currentId = id;
             title = name;
+            expectedYear=MediaFileIdentity.year(year);
             selectedSource = sourceIndex;
             status = "resolving";
             error = "";
@@ -303,6 +308,8 @@ final class TorrentEngine {
                 data.put("streamUrl", "/stream/video?session=" + sequence);
                 data.put("fileName", movieFile.getName());
                 data.put("bytes", movieLength);
+                if(selectedIndex>=0&&selectedSource>=0&&selectedSource<choices.size())
+                    data.put("fileIdentity",choices.get(selectedSource).hash+":"+selectedIndex+":"+movieLength);
                 if (!imdbId.isEmpty()) data.put("imdbId", imdbId);
             } else data.put("streamUrl", JSONObject.NULL);
             if (!error.isEmpty()) data.put("error", error);
@@ -317,8 +324,8 @@ final class TorrentEngine {
         int picked = -1;
         int playable=0;
         boolean episodic=imdbId.contains(":");
-        int exactIndex=episodic?choices.get(selectedSource).fileIndex:-1;
-        if(exactIndex>=files.numFiles())throw new IOException("Episode file index unavailable");
+        int exactIndex=choices.get(selectedSource).fileIndex;
+        if(exactIndex>=files.numFiles())throw new IOException(episodic?"Episode file index unavailable":"Movie file index unavailable");
         for (int i = 0; i < files.numFiles(); i++) {
             String filename = files.fileName(i).toLowerCase(Locale.ROOT);
             if (!filename.matches(".*\\.(mp4|m4v|webm|mkv|mov)$")) continue;
@@ -329,9 +336,12 @@ final class TorrentEngine {
                 picked = i;
             }
         }
-        if(episodic&&exactIndex<0&&playable!=1)
-            throw new IOException("Episode file could not be identified unambiguously");
+        if(exactIndex<0&&playable!=1)
+            throw new IOException(episodic?"Episode file could not be identified unambiguously":"Movie file could not be identified unambiguously");
         if (picked < 0) throw new IOException("No playable video file found");
+        if(!episodic&&!imdbId.isEmpty()&&(MediaFileIdentity.conflictingYear(files.fileName(picked),title,expectedYear)||
+            MediaFileIdentity.conflictingYear(choices.get(selectedSource).name,title,expectedYear)))
+            throw new IOException("Movie release year mismatch");
         inspectedVideoBytes = longest;
         if (longest > MediaCatalog.MAX_BYTES || longest <= 0)
             throw new IOException("Video exceeds 7 GiB device cache limit");

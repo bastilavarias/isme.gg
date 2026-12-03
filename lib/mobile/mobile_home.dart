@@ -10,6 +10,9 @@ import '../home_sections.dart';
 import '../category_catalog.dart';
 import '../back_navigation.dart';
 import '../next_episode.dart';
+import '../offline_downloads.dart';
+import '../offline_transport.dart';
+import '../offline_ui.dart';
 import 'mobile_details.dart';
 import 'mobile_discovery.dart';
 import 'mobile_library.dart';
@@ -21,8 +24,21 @@ class MobileHome extends StatefulWidget{
   const MobileHome({super.key,required this.engine,required this.history});
   @override State<MobileHome> createState()=>_MobileHomeState();
 }
-class _MobileHomeState extends State<MobileHome>{
-  static const navigation=['Home','Search','My List'];
+class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
+  OfflineDownloads? downloads;
+  List<String> get navigation=>['Home','Search','My List',if(downloads!=null)'Downloads'];
+  Future<void> loadDownloads()async{
+    try{
+      final manager=await AndroidOfflineTransfer.create(engine);
+      if(!mounted){manager?.dispose();return;}
+      if(manager!=null&&WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed)manager.suspend();
+      setState(()=>downloads=manager);
+    }catch(_){/* Keep browsing available if the offline store cannot open. */}
+  }
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.paused||state==AppLifecycleState.hidden||state==AppLifecycleState.detached){downloads?.suspend();}
+    else if(state==AppLifecycleState.resumed){downloads?.foreground();}
+  }
   final verifiedWeekly=<String>{};
   bool get mainHome=>category=='Home'&&!filtered;
   final shelves=<String,List<Movie>>{};
@@ -63,10 +79,12 @@ class _MobileHomeState extends State<MobileHome>{
   }
   @override void initState(){
     super.initState();library=MobileLibrary(widget.history);
+    WidgetsBinding.instance.addObserver(this);unawaited(loadDownloads());
     recent=(widget.history.prefs.getStringList('isme-mobile-searches')??[]).map((s)=>s.trim()).where((s)=>s.isNotEmpty).toList();
     unawaited(load());unawaited(loadDirectory());
   }
   @override void dispose(){
+    WidgetsBinding.instance.removeObserver(this);downloads?.dispose();
     revision++;searchRevision++;directoryRevision++;debounce?.cancel();
     for(final s in [homeScroll,searchScroll]){s.dispose();}
     query.dispose();searchFocus.dispose();super.dispose();
@@ -213,7 +231,7 @@ class _MobileHomeState extends State<MobileHome>{
       if(!mounted||!target.mounted||ModalRoute.of(target)?.isCurrent!=true)return;
       final episode=EpisodeIdentity.parse(resolved);
       final title=episode?.parent(resolved)??resolved;
-      await pushTitleRoute(target,MobileDetails(movie:title,engine:engine,library:library),
+      await pushTitleRoute(target,MobileDetails(movie:title,engine:engine,library:library,downloads:downloads),
         resumePlayer:episode==null?null:CinemaPlayer(movie:resolved,engine:engine,history:widget.history));
     }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Title details are unavailable.')));}
     finally{opening=false;if(mounted)setState((){});}
@@ -393,6 +411,7 @@ class _MobileHomeState extends State<MobileHome>{
     'Home':Icons.home_outlined,
     'Search':Icons.search_rounded,
     'My List':Icons.bookmark_border,
+    'Downloads':Icons.download_outlined,
   };
   Widget navItem(String label){
     final active=navigation.indexOf(label)==tab;
@@ -403,7 +422,7 @@ class _MobileHomeState extends State<MobileHome>{
         key:ValueKey('mobile-nav-$label'),onTap:(){
           if(label=='Home'){setCategory('Home');}
           else if(label=='Search'){showSearch();}
-          else{searchFocus.unfocus();setState(()=>tab=2);}
+          else{searchFocus.unfocus();setState(()=>tab=label=='Downloads'?3:2);}
         },
         borderRadius:BorderRadius.circular(12),
         child:ConstrainedBox(constraints:const BoxConstraints(minHeight:54,minWidth:48),
@@ -449,7 +468,8 @@ class _MobileHomeState extends State<MobileHome>{
     return false;
   }
   @override Widget build(BuildContext context){
-    final page=tab==2?MyList(store:widget.history.bookmarks,engine:engine,onOpen:(ctx,movie)=>open(movie,routeContext:ctx)):tab==1?searchPage():home();
+    final manager=downloads;
+    final page=tab==3&&manager!=null?OfflinePage(manager:manager,play:playAndroidOffline,standalone:false):tab==2?MyList(store:widget.history.bookmarks,engine:engine,onOpen:(ctx,movie)=>open(movie,routeContext:ctx)):tab==1?searchPage():home();
     final landscape=MediaQuery.orientationOf(context)==Orientation.landscape;
     final keyboard=MediaQuery.viewInsetsOf(context).bottom>0;
     final content=Column(children:[
@@ -460,6 +480,7 @@ class _MobileHomeState extends State<MobileHome>{
         IconButton(key:menuAnchor,tooltip:'Menu',onPressed:settings,icon:const Icon(Icons.more_vert)),
       ])),
       Expanded(child:PageStorage(bucket:pageStorage,child:KeyedSubtree(key:ValueKey('$tab:$category:${platform.key}'),child:page))),
+      if(manager!=null&&tab!=3&&!keyboard)OfflineTray(manager:manager,onOpen:()=>setState(()=>tab=3)),
     ]);
     return HomeBackGuard(locationKey:'$tab:$category:${platform.key}',navigateHome:backToHome,
       child:Scaffold(

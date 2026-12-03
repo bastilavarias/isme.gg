@@ -108,7 +108,8 @@ class DesktopMetadata {
     if(!RegExp(r'^imdb:tt[0-9]{7,10}$').hasMatch(movie.id))return null;
     final found=await get('find/${movie.id.substring(5)}',{'external_source':'imdb_id'},ttl:const Duration(days:7));
     final matches=rows(found[movie.episodic?'tv_results':'movie_results']);
-    final id=matches.firstOrNull?['id'];
+    if(matches.length!=1)return null;
+    final id=matches.first['id'];
     return id is int&&id>0?id:null;
   }
   Future<List<PlatformBrand>> brandsFor(Movie movie,String country)async{
@@ -132,6 +133,7 @@ class DesktopMetadata {
       if(id is! int||id<=0||row['adult']==true)return null;
       try{
         final external=await get('$kind/$id/external_ids',{},ttl:const Duration(days:7));
+        if(external.containsKey('id')&&external['id']!=id)return null;
         final imdb=external['imdb_id']?.toString()??'';
         if(!RegExp(r'^tt[0-9]{7,10}$').hasMatch(imdb))return null;
         final title=(row[kind=='tv'?'name':'title']??'').toString().trim();
