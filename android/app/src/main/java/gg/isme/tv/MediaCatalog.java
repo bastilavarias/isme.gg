@@ -12,7 +12,6 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -141,16 +140,24 @@ final class MediaCatalog {
     }
 
     static List<Source> resolve(String imdbId, String title) throws Exception {
+        return resolve(imdbId,title,MobileQualityPolicy.LEGACY);
+    }
+
+    static List<Source> resolve(String imdbId, String title, MobileQualityPolicy policy) throws Exception {
         boolean episodic=imdbId.matches("tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}");
         if (!episodic&&!imdbId.matches("tt[0-9]{7,10}")) throw new IOException("Invalid media ID");
         String path = "/stream/" + (episodic ? "series" : "movie") + "/" + imdbId + ".json";
         return SourceProviders.firstAvailable(provider -> {
             JSONObject result = getJson(provider.base + path, 2 * 1024 * 1024, 4000, 6000);
-            return parseSources(result, title, episodic);
+            return parseSources(result, title, episodic, policy);
         });
     }
 
     static List<Source> parseSources(JSONObject result, String title, boolean episodic) throws Exception {
+        return parseSources(result,title,episodic,MobileQualityPolicy.LEGACY);
+    }
+
+    static List<Source> parseSources(JSONObject result, String title, boolean episodic, MobileQualityPolicy policy) throws Exception {
         JSONArray streams = result.optJSONArray("streams");
         List<Source> found = new ArrayList<>();
         if (streams == null) return found;
@@ -179,8 +186,9 @@ final class MediaCatalog {
             // A pack can report aggregate size. The engine separately checks the
             // selected video's size and refuses ambiguous multi-file episodes.
             if (bytes > MAX_BYTES&&(!episodic||fileIndex<0)) continue;
-            String quality = release.contains("720p") ? "720p"
-                : release.contains("1080p") ? "1080p" : release.contains("480p") ? "480p" : "Unknown";
+            String quality = policy == MobileQualityPolicy.LEGACY
+                ? (release.contains("720p") ? "720p" : release.contains("1080p") ? "1080p" : release.contains("480p") ? "480p" : "Unknown")
+                : MobileQualityPolicy.quality(filename,shortName,stream.optString("name",""),release);
             if (release.toLowerCase(Locale.ROOT).matches("(?s).*(?:\\bcam\\b|telesync|hdcam).*")) continue;
             int seeders = 0;
             java.util.regex.Matcher seedMatch = java.util.regex.Pattern.compile("👤\\s*(\\d+)").matcher(release);
@@ -201,7 +209,7 @@ final class MediaCatalog {
             if (magnet.indexOf("&tr=") < 0) magnet += "&tr=" + encode("udp://tracker.opentrackr.org:1337/announce");
             found.add(new Source(shortName, magnet, hash, quality, seeders, bytes, 0,fileIndex));
         }
-        found.sort(Comparator.comparingInt(MediaCatalog::score).reversed());
+        found.sort((a,b)->policy.compare(a.quality,a.bytes,score(a),b.quality,b.bytes,score(b)));
         List<Source> resultList = new ArrayList<>();
         java.util.HashSet<String> seen = new java.util.HashSet<>();
         for (Source entry : found) {

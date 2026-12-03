@@ -479,7 +479,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   }
   Future<void> attempt(int n,int index,Completer<void> cancel,DateTime overall) async {
     final deadline=DateTime.now().add(const Duration(seconds:65));
-    await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering);
+    await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering,
+      refreshSourceOrder:!widget.engine.tv&&widget.magnet.isEmpty&&sources.isEmpty&&recovery.total==1&&index==0);
     while(active(n)){
       if(DateTime.now().isAfter(deadline)||DateTime.now().isAfter(overall))throw const PlaybackFailure(PlaybackFault.transient,'Media readiness deadline exceeded');
       final state=await cancellable(widget.engine.status(),cancel);
@@ -956,6 +957,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       'Selected / allocated': '${mib(storage is Map?storage['selectedBytes']:null)} / ${mib(storage is Map?storage['allocatedBytes']:null)}',
       'Decoder':decoderPolicy.native?'Native Cinema / libmpv':'Compatibility / ExoPlayer',
       'Transport':transport,
+      if(!widget.engine.tv&&nativeState['qualityPolicy'] is String)'Quality preference':nativeState['qualityPolicy'] as String,
       if(adaptiveBuffering)'Adaptive buffer':'${startupBufferTargetMs} ms target / ${startupBufferHoldMs} ms hold',
       if(adaptiveBuffering)'Buffer urgency / stalls':'$bufferUrgent / $rebufferCount',
       'Phase':phase,'Attempts':'${recovery.total}/${RecoveryBudget.maxAttempts}',

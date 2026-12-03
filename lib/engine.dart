@@ -228,8 +228,8 @@ class NativeEngine {
     (await catalogSnapshot(collection,query:query)).movies;
   Map<String,dynamic> offlineRequest(Movie movie)=>{'id':movie.id,'title':movie.title,'year':movie.year,'sourceIndex':0,
     if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken};
-  Future<void> start(Movie movie, {String magnet = '', int source = 0, bool fastStartup = false, bool adaptiveBuffering = false}) async {
-    await json('/api/play',body:{'id':movie.id,'title':movie.title,'year':movie.year,'magnet':magnet,'sourceIndex':source,if(fastStartup)'fastStartup':true,if(adaptiveBuffering)'adaptiveBuffering':true,if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken});
+  Future<void> start(Movie movie, {String magnet = '', int source = 0, bool fastStartup = false, bool adaptiveBuffering = false, bool refreshSourceOrder = false}) async {
+    await json('/api/play',body:{'id':movie.id,'title':movie.title,'year':movie.year,'magnet':magnet,'sourceIndex':source,if(refreshSourceOrder&&!tv)'refreshSourceOrder':true,if(fastStartup)'fastStartup':true,if(adaptiveBuffering)'adaptiveBuffering':true,if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken});
   }
   Future<void> prepareNext(Movie current,Movie next) async {
     if(!current.isEpisode||!next.isEpisode)return;

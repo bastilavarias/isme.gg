@@ -52,6 +52,7 @@ final class TorrentEngine {
     private List<MediaCatalog.Source> choices = new ArrayList<>();
     // One in-memory candidate snapshot; never persisted to disk.
     private String choiceId = "";
+    private MobileQualityPolicy choicePolicy=MobileQualityPolicy.LEGACY, activeQualityPolicy=MobileQualityPolicy.LEGACY, preparedPolicy=MobileQualityPolicy.LEGACY;
     private List<MediaCatalog.Source> choiceSnapshot = new ArrayList<>();
     // One disposable candidate-list preparation. It never starts a torrent
     // session or downloads media bytes while the current player is active.
@@ -126,12 +127,15 @@ final class TorrentEngine {
     }
 
     boolean prepareNext(String current,String next,Callable<List<MediaCatalog.Source>> lookup){
+        return prepareNext(current,next,MobileQualityPolicy.LEGACY,lookup);
+    }
+    boolean prepareNext(String current,String next,MobileQualityPolicy policy,Callable<List<MediaCatalog.Source>> lookup){
         synchronized(lock){
             if(!currentId.equals(current)||!"ready".equals(status)||current.equals(next))return false;
-            if(nextCandidates!=null&&preparedId.equals(next)&&
+            if(nextCandidates!=null&&preparedId.equals(next)&&preparedPolicy==policy&&
                 android.os.SystemClock.elapsedRealtime()-preparedAt<PREPARATION_TTL_MS)return true;
             discardPreparationLocked();
-            preparedId=next;
+            preparedId=next;preparedPolicy=policy;
             preparedAt=android.os.SystemClock.elapsedRealtime();
             nextCandidates=new FutureTask<>(lookup);
             Thread worker=new Thread(nextCandidates,"isme-next-preparation");
@@ -150,18 +154,25 @@ final class TorrentEngine {
         start(id,name,sourceIndex,directMagnet,episodeKey,fastStart,adaptive,"");
     }
     void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year) {
+        start(id,name,sourceIndex,directMagnet,episodeKey,fastStart,adaptive,year,null);
+    }
+    void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year, MobileQualityPolicy requestedPolicy) {
         final long token;
+        final MobileQualityPolicy policy;
         final List<MediaCatalog.Source> prior;
         final FutureTask<List<MediaCatalog.Source>> warmed;
         final FutureTask<Boolean> previousCleanup;
         synchronized (lock) {
             // Reuse the exact candidate snapshot for retries of the same title.
-            prior = id.equals(choiceId) && (directMagnet == null || directMagnet.isEmpty())
+            policy=requestedPolicy!=null?requestedPolicy:id.equals(choiceId)?choicePolicy:MobileQualityPolicy.LEGACY;
+            prior = id.equals(choiceId) && policy==choicePolicy && (directMagnet == null || directMagnet.isEmpty())
                 ? new ArrayList<>(choiceSnapshot) : new ArrayList<>();
-            if (!id.equals(choiceId) || (directMagnet != null && !directMagnet.isEmpty())) {
+            if (!id.equals(choiceId) || policy!=choicePolicy || (directMagnet != null && !directMagnet.isEmpty())) {
                 choiceId = ""; choiceSnapshot.clear();
             }
-            if((directMagnet==null||directMagnet.isEmpty())&&nextCandidates!=null&&preparedId.equals(id)&&
+            // Preserve the policy even when resolution fails before producing a snapshot.
+            if(directMagnet==null||directMagnet.isEmpty()){choiceId=id;choicePolicy=policy;}
+            if((directMagnet==null||directMagnet.isEmpty())&&nextCandidates!=null&&preparedId.equals(id)&&preparedPolicy==policy&&
                 android.os.SystemClock.elapsedRealtime()-preparedAt<PREPARATION_TTL_MS){
                 warmed=nextCandidates;
                 nextCandidates=null;preparedId="";preparedAt=0;
@@ -178,6 +189,7 @@ final class TorrentEngine {
             allocatedVideoBytes = 0; sourceTooLargeForStorage = false;
             failureStage = failureType = "";
             currentId = id;
+            activeQualityPolicy=policy;
             title = name;
             expectedYear=MediaFileIdentity.year(year);
             selectedSource = sourceIndex;
@@ -208,7 +220,7 @@ final class TorrentEngine {
                         catch(Exception ignored){warmed.cancel(true);}
                     }
                     synchronized(lock){if(token!=sequence)return;}
-                    if(found.isEmpty())found=MediaCatalog.resolve(imdb,name);
+                    if(found.isEmpty())found=MediaCatalog.resolve(imdb,name,policy);
                 }
                 if (found.isEmpty()) throw new IOException("No matching torrent sources found");
                 if (sourceIndex < 0 || sourceIndex >= found.size()) throw new IOException("Source index unavailable");
@@ -223,7 +235,7 @@ final class TorrentEngine {
                     resolvedAt = elapsed();
                     choices = found;
                     if (directMagnet == null || directMagnet.isEmpty()) {
-                        choiceId = id; choiceSnapshot = new ArrayList<>(found);
+                        choiceId = id; choicePolicy=policy; choiceSnapshot = new ArrayList<>(found);
                     }
                     imdbId = resolvedImdb;
                     selectedSource = selection;
@@ -283,6 +295,7 @@ final class TorrentEngine {
             JSONObject data = new JSONObject().put("id", currentId).put("title", title)
                 .put("status", status).put("message", message)
                 .put("selectedSource", selectedSource)
+                .put("qualityPolicy",activeQualityPolicy.name().toLowerCase(Locale.ROOT))
                 .put("directReadMaxWaitMs", directReadMaxWaitMs)
                 .put("failureStage", failureStage).put("failureType", failureType)
                 .put("timing", new JSONObject().put("resolvedMs", resolvedAt)

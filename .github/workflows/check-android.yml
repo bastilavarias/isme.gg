@@ -69,6 +69,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           java -cp "$env:RUNNER_TEMP" gg.isme.tv.StartupPieceWindowTest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test mobile network quality policy
+        shell: powershell
+        run: |
+          javac -d "$env:RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/MobileQualityPolicy.java tools/MobileQualityPolicyTest.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java -cp "$env:RUNNER_TEMP" gg.isme.tv.MobileQualityPolicyTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Analyze and test
         run: |
           flutter analyze --no-pub --no-fatal-infos

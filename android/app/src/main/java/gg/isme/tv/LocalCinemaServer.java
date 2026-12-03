@@ -74,6 +74,17 @@ final class LocalCinemaServer {
         if(directPlayback)DirectMediaProvider.bind(torrents);
     }
 
+    private MobileQualityPolicy mobileQualityPolicy(){
+        if(!directPlayback)return MobileQualityPolicy.LEGACY;
+        boolean tv=(context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)==android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+        if(tv)return MobileQualityPolicy.LEGACY;
+        try{
+            android.net.ConnectivityManager cm=(android.net.ConnectivityManager)context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.NetworkCapabilities caps=cm==null?null:cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return MobileQualityPolicy.forNetwork(false,caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI),caps!=null&&caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR));
+        }catch(SecurityException e){return MobileQualityPolicy.LEGACY;}
+    }
+
     String url() { return "http://127.0.0.1:" + listener.getLocalPort() + "/"; }
 
     private void serve() {
@@ -219,7 +230,8 @@ final class LocalCinemaServer {
                 }
                 final String parent=b.group(1),suffix=":"+b.group(2)+":"+b.group(3);
                 final String access=body.optString("tmdbToken",""),name=body.optString("title",next);
-                boolean accepted=torrents.prepareNext(current,next,()->MediaCatalog.resolve(series.imdbId(parent,access)+suffix,name));
+                final MobileQualityPolicy policy=mobileQualityPolicy();
+                boolean accepted=torrents.prepareNext(current,next,policy,()->MediaCatalog.resolve(series.imdbId(parent,access)+suffix,name,policy));
                 sendJson(out,200,new JSONObject().put("accepted",accepted));return;
             }
             if(path.equals("/api/next/cancel")&&method.equals("POST")){
@@ -241,7 +253,8 @@ final class LocalCinemaServer {
                 subtitles.reset();
                 torrents.start(id, body.optString("title", id), body.optInt("sourceIndex", 0), magnet,episodeKey,
                     body.optBoolean("fastStartup", false),
-                    body.optBoolean("adaptiveBuffering", false),body.optString("year",""));
+                    body.optBoolean("adaptiveBuffering", false),body.optString("year",""),
+                    body.optBoolean("refreshSourceOrder",false)&&magnet.isEmpty()?mobileQualityPolicy():null);
                 sendJson(out, 202, new JSONObject().put("status", "loading")); return;
             }
             if (path.equals("/api/stop") && method.equals("POST")) {
