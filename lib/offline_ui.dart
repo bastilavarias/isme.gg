@@ -43,7 +43,7 @@ Future<void> confirmOfflineDownload(BuildContext context,OfflineDownloads manage
     title:const Text('Download for offline viewing?'),
     content:Text(movie.title+'\n\nOnly download media you have permission to save. The transfer uses device storage and your network connection. Keep the app open; downloads pause or stop when it closes.'),
     actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
-      FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('I have permission · Download'))]));
+      FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Download'))]));
   if(accepted!=true||!context.mounted)return;
   try{
     manager.enqueue(movie,episode:episode);
@@ -100,7 +100,7 @@ class OfflinePage extends StatelessWidget{
       final jobs=manager.jobs;
       return ListView(padding:const EdgeInsets.all(16),children:[
         if(!standalone)const Text('Downloads',style:TextStyle(fontSize:24,fontWeight:FontWeight.w700)),
-        Text('Saved on this device · '+offlineBytes(manager.usedBytes)+' used / '+offlineBytes(OfflineDownloads.maxLibraryBytes)+' limit'),
+        Text('Saved on this device · '+offlineBytes(manager.usedBytes)+' used'),
         const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('Keep isme.gg open while downloading. Interrupted downloads can be resumed from this page.')),
         if(manager.mobile)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Wi-Fi only'),value:manager.wifiOnly,
           onChanged:(value)=>saveAction(context,()=>manager.setWifiOnly(value))),

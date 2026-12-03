@@ -142,17 +142,44 @@ void main(){
     expect(root.listSync().where((file) => file.path.endsWith('.part')), isEmpty);
     manager.dispose();
   });
-  test('library size cap counts other jobs without allocating multi-gigabyte files', () async {
-    var rangeOpened = false;
-    final manager = OfflineDownloads(root, transfer: () => FakeTransfer(onRead: () => rangeOpened = true));
+  test('library can exceed 20 GiB if actual free space permits', () async {
+    const priorBytes = 21 * 1024 * 1024 * 1024;
+    final manager = OfflineDownloads(root, transfer: () => FakeTransfer());
     manager.suspend();
-    manager.enqueue(fixture);
-    manager.jobs.single.received = OfflineDownloads.maxLibraryBytes - 512;
+    for (var i = 0; i < 3; i++) {
+      manager.enqueue(Movie(id: 'imdb:tt${2000000 + i}', title: 'Existing fixture'));
+      manager.jobs.last.received = OfflineDownloads.maxFileBytes;
+    }
+    expect(manager.usedBytes, priorBytes);
     manager.foreground();
-    manager.enqueue(const Movie(id: 'imdb:tt1234568', title: 'Second generated fixture'));
-    await until(() => manager.active == null && manager.jobs.last.status == OfflineStatus.failed);
-    expect(manager.jobs.last.error, contains('storage'));
-    expect(rangeOpened, isFalse);
+    manager.enqueue(fixture);
+    await until(() => manager.active == null && manager.jobs.last.status == OfflineStatus.complete);
+    expect(manager.usedBytes, priorBytes + 1024);
+    expect(await manager.playablePath(manager.jobs.last), isNotNull);
+    manager.dispose();
+  });
+  testWidgets('download confirmation has a short Download action and cancel does not enqueue', (tester) async {
+    final manager = OfflineDownloads(root, transfer: () => FakeTransfer());
+    manager.suspend();
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Builder(builder: (context) =>
+      TextButton(onPressed: () => confirmOfflineDownload(context, manager, fixture),
+        child: const Text('Open confirmation'))))));
+    await tester.tap(find.text('Open confirmation'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, 'Download'), findsOneWidget);
+    expect(find.text('I have permission · Download'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(manager.jobs, isEmpty);
+    await tester.tap(find.text('Open confirmation'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Download'));
+    await tester.pumpAndSettle();
+    expect(manager.jobs, hasLength(1));
+    await tester.pumpWidget(MaterialApp(home: OfflinePage(manager: manager, play: (_, _) async {})));
+    expect(find.text('Saved on this device · 0.0 MiB used'), findsOneWidget);
+    expect(find.textContaining('limit'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
     manager.dispose();
   });
   test('queue rejects duplicate targets and stops at 100 entries', () {

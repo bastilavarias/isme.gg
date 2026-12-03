@@ -59,7 +59,7 @@ class OfflineJob {
 }
 
 class OfflineDownloads extends ChangeNotifier {
-  static const maxFileBytes=7*1024*1024*1024, maxLibraryBytes=20*1024*1024*1024;
+  static const maxFileBytes=7*1024*1024*1024;
   static const blockBytes=512*1024;
   final Directory root;
   final OfflineTransfer Function() transfer;
@@ -252,8 +252,9 @@ class OfflineDownloads extends ChangeNotifier {
           ready.extension!=job.extension||existing>ready.bytes)){
         throw const OfflineException('The available file changed. Delete this download and start again.');
       }
-      if(usedBytes-job.received+ready.bytes>maxLibraryBytes||
-          ready.availableBytes<ready.bytes+(ready.bytes-existing)){
+      // The library has no fixed aggregate cap; reserve actual free space
+      // for both temporary torrent pieces and the remaining output bytes.
+      if(ready.availableBytes<ready.bytes+(ready.bytes-existing)){
         throw const OfflineException('Not enough free storage for offline media and temporary pieces.');
       }
       await _verifyPartial(job, session, part, existing, ready.bytes);
