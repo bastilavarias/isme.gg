@@ -23,11 +23,16 @@ function element(tag,cls,text){
 }
 function deviceCard(entry){
   if(!entry||!Object.hasOwn(statuses,entry.status)||!/^\d{4}-\d{2}-\d{2}$/.test(entry.date)||
-    !['brand','title','platform','issue','affected','logo','source'].every(k=>typeof entry[k]==='string'))throw new Error('Invalid device entry');
+    !['brand','title','platform','issue','affected'].every(k=>typeof entry[k]==='string')||
+    (entry.logo!==null&&typeof entry.logo!=='string')||(entry.source!==null&&typeof entry.source!=='string')||
+    (entry.dateLabel!==undefined&&entry.dateLabel!=='Listed'))throw new Error('Invalid device entry');
   const article=element('article','device'),head=element('div','device-head'),identity=element('div','identity');
-  const logo=element('img','logo');logo.alt=entry.brand+' logo';logo.width=100;logo.height=60;
-  if(/^\.\.\/assets\/brands\/[a-z0-9-]+\.svg$/.test(entry.logo))logo.src=entry.logo;
-  else throw new Error('Invalid logo path');
+  const logo=entry.logo===null?element('span','logo brand-label',entry.brand):element('img','logo');
+  if(entry.logo!==null){
+    logo.alt=entry.brand+' logo';logo.width=100;logo.height=60;
+    if(/^\.\.\/assets\/brands\/[a-z0-9-]+\.svg$/.test(entry.logo))logo.src=entry.logo;
+    else throw new Error('Invalid logo path');
+  }
   identity.append(element('h3','',entry.title),element('p','',entry.platform));
   const status=element('span','status',statuses[entry.status]);status.dataset.status=entry.status;
   head.append(logo,identity,status);
@@ -37,10 +42,14 @@ function deviceCard(entry){
   }
   const meta=element('div','meta'),date=element('time');
   date.dateTime=entry.date;
-  date.textContent='Reported '+new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeZone:'UTC'}).format(new Date(entry.date+'T00:00:00Z'));
-  const source=element('a','','Logo source'),url=new URL(entry.source);
-  if(url.protocol!=='https:')throw new Error('Invalid source URL');
-  source.href=url.href;meta.append(date,source);article.append(head,details,meta);
+  date.textContent=(entry.dateLabel||'Reported')+' '+new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeZone:'UTC'}).format(new Date(entry.date+'T00:00:00Z'));
+  meta.append(date);
+  if(entry.source!==null){
+    const source=element('a','','Logo source'),url=new URL(entry.source);
+    if(url.protocol!=='https:')throw new Error('Invalid source URL');
+    source.href=url.href;meta.append(source);
+  }
+  article.append(head,details,meta);
   return article;
 }
 // Keep the embedded report visible if offline, scripts disabled, or registry fetch fails.

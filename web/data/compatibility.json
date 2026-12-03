@@ -9,5 +9,17 @@
     "affected": "One television reported. Exact model, app version and root cause are not confirmed. This is not a brand-wide incompatibility.",
     "date": "2026-11-28",
     "source": "https://commons.wikimedia.org/wiki/File:Logo_of_the_TCL_Corporation.svg"
+  },
+  {
+    "brand": "Infinix",
+    "title": "Infinix Note 40 Pro+ / Note 50 Pro+",
+    "logo": null,
+    "platform": "Android Mobile",
+    "status": "investigating",
+    "issue": "Users reported that the isme.gg APK fails to install.",
+    "affected": "Note 40 Pro+ and Note 50 Pro+ reported. The root cause is not confirmed, and installation on v0.4.0 has not been verified on these devices. Other Infinix models are not confirmed affected.",
+    "date": "2026-12-03",
+    "dateLabel": "Listed",
+    "source": null
   }
 ]

@@ -49,7 +49,11 @@ def check_site(root):
             if not isinstance(entries, list):
                 raise ValueError("Invalid compatibility registry")
             for entry in entries:
-                if not isinstance(entry, dict) or not isinstance(entry.get("logo"), str):
+                if not isinstance(entry, dict) or "logo" not in entry:
+                    raise ValueError("Invalid compatibility registry logo")
+                if entry["logo"] is None:
+                    continue  # Text-only brand label, no image dependency.
+                if not isinstance(entry["logo"], str):
                     raise ValueError("Invalid compatibility registry logo")
                 if not re.fullmatch(r"\.\./assets/brands/[a-z0-9-]+\.svg", entry["logo"]):
                     raise ValueError("Invalid compatibility registry logo path")

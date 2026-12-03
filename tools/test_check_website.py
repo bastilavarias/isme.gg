@@ -1,3 +1,4 @@
+import json
 import re
 import tempfile
 import unittest
@@ -60,10 +61,25 @@ class WebsiteValidationTest(unittest.TestCase):
             registry.unlink()
             with self.assertRaisesRegex(ValueError, "Missing local file: ../data/compatibility.json"):
                 check_site(root)
-            registry.write_text('[]', encoding="utf-8")
+            registry.write_text('[{"logo":null}]', encoding="utf-8")
+            check_site(root)
             (root / "assets/compatibility.js").unlink()
             with self.assertRaisesRegex(ValueError, "Missing local file: ../assets/compatibility.js"):
                 check_site(root)
+
+    def test_infinix_report_is_scoped_and_present_in_fallback(self):
+        web = Path(__file__).resolve().parents[1] / "web"
+        entries = json.loads((web / "data/compatibility.json").read_text(encoding="utf-8"))
+        entry = next(e for e in entries if e["brand"] == "Infinix")
+        self.assertEqual(entry["status"], "investigating")
+        self.assertIsNone(entry["logo"])
+        self.assertEqual(entry["dateLabel"], "Listed")
+        self.assertIn("Note 40 Pro+", entry["title"])
+        self.assertIn("Note 50 Pro+", entry["title"])
+        html = (web / "compatibility/index.html").read_text(encoding="utf-8")
+        for key in ("title", "issue", "affected"):
+            self.assertIn(entry[key], html)
+        self.assertIn("TCL Smart TVs", html)
 
     def test_consumer_home_has_one_universal_apk_and_windows_showcase(self):
         web = Path(__file__).resolve().parents[1] / "web"

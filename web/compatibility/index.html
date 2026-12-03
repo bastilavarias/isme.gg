@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <meta name="theme-color" content="#0c0d0e">
-<meta name="description" content="Known isme.gg device compatibility issues, affected TV models, and how to report a playback problem.">
+<meta name="description" content="Known isme.gg device compatibility issues, affected phones and TV models, and how to report installation or playback problems.">
 <link rel="canonical" href="https://bastilavarias.github.io/isme.gg/compatibility/">
 <title>Device compatibility | isme.gg</title>
 <link rel="icon" type="image/svg+xml" href="../assets/isme-orbital.svg">
@@ -22,18 +22,20 @@ header{border-bottom:1px solid var(--rule)}nav{display:flex;align-items:center;g
 @media(max-width:600px){.wrap{padding-inline:18px}nav{gap:12px;min-height:62px;font-size:13px}.brand{font-size:18px}.brand-icon svg{width:30px;height:30px}.intro{padding-block:42px 28px}.report{align-items:flex-start;flex-direction:column}.legend dl{grid-template-columns:minmax(0,1fr)}.device-head{gap:12px}.logo{width:80px;height:48px}.status{white-space:normal}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .brand-icon img{display:block;width:36px;height:36px}.brand b{font-weight:900}.brand b span{color:var(--ember)}@media(max-width:600px){.brand-icon img{width:30px;height:30px}}
+.brand-label{display:grid;place-items:center;font-size:20px;font-weight:900;color:var(--fg);flex:none;text-align:center}
 </style>
 <link rel="stylesheet" href="../assets/layout.css">
 </head>
 <body>
 <header class="site-header"><nav class="wrap site-nav" aria-label="Main navigation"><a class="brand" href="../" aria-label="isme.gg home"><span class="brand-icon"><img src="../assets/isme-orbital.svg" alt="" width="36" height="36"></span><b>isme<span>.gg</span></b></a><div class="nav-links"><a href="../#features">Features</a><a href="../#watch">Explore</a><a href="../#devices">Devices</a><a href="../#source">Source</a><a href="./" aria-current="page">Compatibility</a><a href="../#download">Download</a></div><button class="theme-toggle" id="theme-toggle" aria-label="Switch to light mode" type="button" aria-pressed="false"><svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg><svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.9 13.4A9 9 0 1 1 10.6 3.1a7 7 0 0 0 10.3 10.3Z"/></svg></button></nav></header>
 <main class="wrap">
-<section class="intro"><h1>Not all TVs behave.</h1><p>Isme is working on it. Check known device compatibility reports before installing. A report is not a verdict on an entire brand.</p></section>
+<section class="intro"><h1>Not all devices behave.</h1><p>Isme is working on it. Check known device compatibility reports before installing. A report is not a verdict on an entire brand.</p></section>
 <section class="registry" aria-labelledby="issues"><h2 id="issues">Known device issues</h2>
 <div class="entries" id="entries">
 <article class="device"><div class="device-head"><img class="logo" src="../assets/brands/tcl.svg" alt="TCL logo" width="100" height="60"><div class="identity"><h3>TCL Smart TVs</h3><p>Android TV / Google TV (exact OS unverified)</p></div><span class="status" data-status="investigating">Investigating</span></div><dl><div><dt>Reported issue</dt><dd>Playback remains at 0% and repeatedly retries.</dd></div><div><dt>Affected devices</dt><dd>One television reported. Exact model, app version and root cause are not confirmed. This is not a brand-wide incompatibility.</dd></div></dl><div class="meta"><time datetime="2026-11-28">Reported November 28, 2026</time><a href="https://commons.wikimedia.org/wiki/File:Logo_of_the_TCL_Corporation.svg">Logo source</a></div></article>
+<article class="device"><div class="device-head"><span class="logo brand-label">Infinix</span><div class="identity"><h3>Infinix Note 40 Pro+ / Note 50 Pro+</h3><p>Android Mobile</p></div><span class="status" data-status="investigating">Investigating</span></div><dl><div><dt>Reported issue</dt><dd>Users reported that the isme.gg APK fails to install.</dd></div><div><dt>Affected devices</dt><dd>Note 40 Pro+ and Note 50 Pro+ reported. The root cause is not confirmed, and installation on v0.4.0 has not been verified on these devices. Other Infinix models are not confirmed affected.</dd></div></dl><div class="meta"><time datetime="2026-12-03">Listed December 3, 2026</time></div></article>
 </div></section>
-<section class="report"><div><h2>Is your TV being pasaway too?</h2><p>Tell us your device brand, exact model, Android version, app version, and what went wrong. Avoid sharing private network details or credentials.</p></div><a class="btn" href="https://github.com/bastilavarias/isme.gg/issues/new">Report a device issue</a></section>
+<section class="report"><div><h2>Is your device being pasaway too?</h2><p>Tell us your device brand, exact model, Android version, app version, and what went wrong. Avoid sharing private network details or credentials.</p></div><a class="btn" href="https://github.com/bastilavarias/isme.gg/issues/new">Report a device issue</a></section>
 <section class="legend"><h2>What the statuses mean</h2><dl><div><dt>Verified working</dt><dd>Tested successfully on the listed model.</dd></div><div><dt>Investigating</dt><dd>Reported; cause not yet confirmed.</dd></div><div><dt>Incompatible</dt><dd>Verified compatibility issue on the listed device.</dd></div><div><dt>Resolved</dt><dd>Fix verified on affected hardware.</dd></div><div><dt>Untested</dt><dd>Not yet verified.</dd></div></dl></section>
 </main>
 <footer class="wrap">isme.gg is an independent media player. Manufacturer names and logos identify devices only; no endorsement or affiliation is implied. <a href="../">Back to home</a></footer>
