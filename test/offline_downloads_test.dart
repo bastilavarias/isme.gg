@@ -1,24 +1,28 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/offline_downloads.dart';
 import 'package:ismegg/offline_transport.dart';
+import 'package:ismegg/offline_ui.dart';
 
 const fixture=Movie(id:'imdb:tt1234567',title:'Authorized fixture',year:'2026');
 class FakeTransfer implements OfflineTransfer {
   final int total, space;
   final String hash;
   final bool hold;
+  final void Function()? onRead;
   final gate=Completer<Uint8List>();
-  FakeTransfer({this.total=1024,this.space=100000000,this.hash='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',this.hold=false});
+  FakeTransfer({this.total=1024,this.space=100000000,this.hash='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',this.hold=false,this.onRead});
   @override Future<OfflineReady> open(Movie movie,String episode)async=>OfflineReady('$hash:0:$total','mp4',total,space);
   @override Future<int> available()async=>space;
   @override Future<Uint8List> read(int start,int end,int total)async{
     if(hold&&start>0)return gate.future;
+    onRead?.call();
     return Uint8List.fromList(List.filled(end-start+1,7));
   }
   @override Future<void> close()async{
@@ -70,12 +74,115 @@ void main(){
     expect(job.received,OfflineDownloads.blockBytes);
     manager.remove(job);manager.dispose();
   });
+  test('corrupted partial bytes cannot be finalized as an offline file', () async {
+    var hold = true;
+    final manager = OfflineDownloads(root, transfer: () => FakeTransfer(
+      total: OfflineDownloads.blockBytes + 1024, hold: hold));
+    manager.enqueue(fixture);
+    await until(() => manager.jobs.single.received == OfflineDownloads.blockBytes);
+    final job = manager.jobs.single;
+    manager.pause(job);
+    await until(() => manager.active == null);
+    final partial = root.listSync().whereType<File>().singleWhere((f) => f.path.endsWith('.part'));
+    final corrupted = partial.readAsBytesSync()..[0] = 9;
+    partial.writeAsBytesSync(corrupted);
+    hold = false;
+    manager.resume(job);
+    await until(() => manager.active == null && job.status != OfflineStatus.queued);
+    expect(job.status, OfflineStatus.failed);
+    expect(job.error, contains('integrity'));
+    expect(await manager.playablePath(job), isNull);
+    manager.dispose();
+  });
+  test('an intact interrupted download can resume after the manager restarts', () async {
+    const total = OfflineDownloads.blockBytes + 1024;
+    final first = OfflineDownloads(root, transfer: () => FakeTransfer(total: total, hold: true));
+    first.enqueue(fixture);
+    await until(() => first.jobs.single.received == OfflineDownloads.blockBytes);
+    first.suspend();
+    await until(() => first.active == null);
+    first.dispose();
+    final restored = OfflineDownloads(root, transfer: () => FakeTransfer(total: total));
+    final job = restored.jobs.single;
+    expect(job.status, OfflineStatus.paused);
+    expect(job.received, OfflineDownloads.blockBytes);
+    restored.resume(job);
+    await until(() => restored.active == null && job.status == OfflineStatus.complete);
+    expect(File((await restored.playablePath(job))!).lengthSync(), total);
+    restored.dispose();
+  });
+  test('a failed manifest write preserves the prior Wi-Fi preference and job state', () async {
+    final manager = OfflineDownloads(root, wifi: () async => false, transfer: () => FakeTransfer());
+    manager.enqueue(fixture);
+    await until(() => manager.active == null && manager.jobs.single.status == OfflineStatus.failed);
+    final job = manager.jobs.single;
+    final error = job.error;
+    Directory('${root.path}/downloads.json.next').createSync();
+    expect(() => manager.setWifiOnly(false), throwsA(isA<FileSystemException>()));
+    expect(manager.wifiOnly, isTrue);
+    expect(() => manager.resume(job), throwsA(isA<FileSystemException>()));
+    expect(job.status, OfflineStatus.failed);
+    expect(job.error, error);
+    manager.dispose();
+  });
   test('storage budget refuses oversized transfer',()async{
     final manager=OfflineDownloads(root,transfer:()=>FakeTransfer(space:100));
     manager.enqueue(fixture);
     await until(()=>manager.jobs.single.status==OfflineStatus.failed&&manager.active==null);
     expect(manager.jobs.single.error,contains('storage'));
     expect(manager.usedBytes,0);
+    manager.dispose();
+  });
+  test('per-file limit rejects oversized metadata without opening a range', () async {
+    final manager = OfflineDownloads(root,
+      transfer: () => FakeTransfer(total: OfflineDownloads.maxFileBytes + 1));
+    manager.enqueue(fixture);
+    await until(() => manager.active == null && manager.jobs.single.status == OfflineStatus.failed);
+    expect(manager.usedBytes, 0);
+    expect(root.listSync().where((file) => file.path.endsWith('.part')), isEmpty);
+    manager.dispose();
+  });
+  test('library size cap counts other jobs without allocating multi-gigabyte files', () async {
+    var rangeOpened = false;
+    final manager = OfflineDownloads(root, transfer: () => FakeTransfer(onRead: () => rangeOpened = true));
+    manager.suspend();
+    manager.enqueue(fixture);
+    manager.jobs.single.received = OfflineDownloads.maxLibraryBytes - 512;
+    manager.foreground();
+    manager.enqueue(const Movie(id: 'imdb:tt1234568', title: 'Second generated fixture'));
+    await until(() => manager.active == null && manager.jobs.last.status == OfflineStatus.failed);
+    expect(manager.jobs.last.error, contains('storage'));
+    expect(rangeOpened, isFalse);
+    manager.dispose();
+  });
+  test('queue rejects duplicate targets and stops at 100 entries', () {
+    final manager = OfflineDownloads(root, transfer: () => FakeTransfer());
+    manager.suspend();
+    manager.enqueue(fixture);
+    manager.enqueue(fixture);
+    expect(manager.jobs, hasLength(1));
+    for (var i = 0; i < 99; i++) {
+      manager.enqueue(Movie(id: 'imdb:tt${2000000 + i}', title: 'Queued fixture'));
+    }
+    expect(() => manager.enqueue(const Movie(id: 'imdb:tt9999999', title: 'Overflow')),
+      throwsA(isA<OfflineException>()));
+    expect(manager.jobs, hasLength(100));
+    manager.dispose();
+  });
+  test('a linked partial path cannot write outside the download directory', () async {
+    final outside = File('${root.path}/unrelated.mp4')..writeAsBytesSync([]);
+    final library = Directory('${root.path}/offline');
+    final manager = OfflineDownloads(library, transfer: () => FakeTransfer());
+    manager.suspend();
+    manager.enqueue(fixture);
+    final job = manager.jobs.single;
+    Link('${library.path}/${job.id}.part').createSync(outside.path);
+    manager.foreground();
+    manager.resume(job);
+    await until(() => manager.active == null && job.status != OfflineStatus.queued);
+    expect(job.status, OfflineStatus.failed);
+    expect(outside.lengthSync(), 0);
+    expect(await manager.playablePath(job), isNull);
     manager.dispose();
   });
   test('Wi-Fi preference prevents opening transfer when disconnected',()async{
@@ -87,9 +194,29 @@ void main(){
     expect(manager.jobs.single.error,contains('Wi-Fi'));
     manager.dispose();
   });
+  test('losing Wi-Fi during a range read prevents writing that block', () async {
+    var wifi = true;
+    final manager = OfflineDownloads(root, wifi: () async => wifi,
+      transfer: () => FakeTransfer(onRead: () => wifi = false));
+    manager.enqueue(fixture);
+    await until(() => manager.active == null && manager.jobs.single.status == OfflineStatus.failed);
+    expect(manager.jobs.single.error, contains('Wi-Fi'));
+    expect(manager.jobs.single.received, 0);
+    manager.dispose();
+  });
   test('TV never creates an offline manager',()async{
     final engine=NativeEngine()..tv=true;
     expect(await AndroidOfflineTransfer.create(engine),isNull);
+  });
+  testWidgets('paused downloads without bytes do not show a running progress indicator', (tester) async {
+    final manager = OfflineDownloads(root, transfer: () => FakeTransfer());
+    manager.suspend();
+    manager.enqueue(fixture);
+    await tester.pumpWidget(MaterialApp(home: OfflinePage(manager: manager, play: (_, _) async {})));
+    expect(find.text('Paused'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    manager.dispose();
   });
   test('range reader rejects incorrect length or identity and accepts exact local ranges',()async{
     final origin=Uri.parse('http://127.0.0.1:9000');

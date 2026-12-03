@@ -341,6 +341,8 @@ final class TorrentEngine {
         if(exactIndex<0&&playable!=1)
             throw new IOException(episodic?"Episode file could not be identified unambiguously":"Movie file could not be identified unambiguously");
         if (picked < 0) throw new IOException("No playable video file found");
+        if (episodic && MediaFileIdentity.conflictingEpisode(files.fileName(picked), imdbId))
+            throw new IOException("Episode identity mismatch");
         if(!episodic&&!imdbId.isEmpty()&&(MediaFileIdentity.conflictingYear(files.fileName(picked),title,expectedYear)||
             MediaFileIdentity.conflictingYear(choices.get(selectedSource).name,title,expectedYear)))
             throw new IOException("Movie release year mismatch");

@@ -15,6 +15,10 @@ String offlineTitle(OfflineJob job){
   final parts=job.episode.split(':');
   return parts.length==3?job.movie.title+' · S'+parts[1]+' E'+parts[2]:job.movie.title;
 }
+bool _showProgress(OfflineJob job) => job.status != OfflineStatus.complete &&
+    (job.progress != null || job.status == OfflineStatus.resolving ||
+      job.status == OfflineStatus.downloading);
+
 String offlineState(OfflineJob job){
   switch(job.status){
     case OfflineStatus.queued:return 'Queued';
@@ -65,7 +69,7 @@ class OfflineTray extends StatelessWidget{
           if(active!=null&&active.status!=OfflineStatus.paused)IconButton(tooltip:'Pause download',onPressed:()=>manager.pause(active),icon:const Icon(Icons.pause)),
           IconButton(tooltip:'Open Downloads',onPressed:onOpen,icon:const Icon(Icons.expand_less)),
         ]),
-        if(active!=null)LinearProgressIndicator(value:active.progress,minHeight:3),
+        if(active!=null&&_showProgress(active))LinearProgressIndicator(value:active.progress,minHeight:3),
       ]))));
   });
 }
@@ -75,6 +79,14 @@ class OfflinePage extends StatelessWidget{
   final OfflinePlayback play;
   final bool standalone;
   const OfflinePage({super.key,required this.manager,required this.play,this.standalone=true});
+  void saveAction(BuildContext context, VoidCallback action) {
+    try {
+      action();
+    } catch (_) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not save download settings or state. Check storage.')));
+    }
+  }
   Future<void> remove(BuildContext context,OfflineJob job)async{
     final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
       title:const Text('Remove download?'),content:Text(offlineTitle(job)+' will be removed from local storage.'),
@@ -90,12 +102,13 @@ class OfflinePage extends StatelessWidget{
         if(!standalone)const Text('Downloads',style:TextStyle(fontSize:24,fontWeight:FontWeight.w700)),
         Text('Saved on this device · '+offlineBytes(manager.usedBytes)+' used / '+offlineBytes(OfflineDownloads.maxLibraryBytes)+' limit'),
         const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('Keep isme.gg open while downloading. Interrupted downloads can be resumed from this page.')),
-        if(manager.mobile)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Wi-Fi only'),value:manager.wifiOnly,onChanged:manager.setWifiOnly),
+        if(manager.mobile)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Wi-Fi only'),value:manager.wifiOnly,
+          onChanged:(value)=>saveAction(context,()=>manager.setWifiOnly(value))),
         if(jobs.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:40),child:Center(child:Text('No downloads yet. Open a title to download authorized media.'))),
         for(final job in jobs)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(offlineTitle(job),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w600)),
           const SizedBox(height:4),Text(offlineState(job)),
-          if(job.status!=OfflineStatus.complete)...[const SizedBox(height:8),LinearProgressIndicator(value:job.progress)],
+          if(_showProgress(job))...[const SizedBox(height:8),LinearProgressIndicator(value:job.progress)],
           Wrap(spacing:8,children:[
             if(job.status==OfflineStatus.complete)TextButton.icon(icon:const Icon(Icons.play_arrow),label:const Text('Play offline'),onPressed:()async{
               final path=await manager.playablePath(job);
@@ -106,7 +119,7 @@ class OfflinePage extends StatelessWidget{
             if(job.status==OfflineStatus.queued||job.status==OfflineStatus.resolving||job.status==OfflineStatus.downloading)
               TextButton.icon(onPressed:()=>manager.pause(job),icon:const Icon(Icons.pause),label:const Text('Pause')),
             if(job.status==OfflineStatus.failed||job.status==OfflineStatus.paused)
-              TextButton.icon(onPressed:manager.busy(job)?null:()=>manager.resume(job),icon:const Icon(Icons.play_arrow),label:const Text('Resume')),
+              TextButton.icon(onPressed:manager.busy(job)?null:()=>saveAction(context,()=>manager.resume(job)),icon:const Icon(Icons.play_arrow),label:const Text('Resume')),
             TextButton.icon(onPressed:()=>remove(context,job),icon:const Icon(Icons.delete_outline),
               label:Text(job.status==OfflineStatus.complete?'Delete':'Cancel')),
           ])

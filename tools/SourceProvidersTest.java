@@ -86,6 +86,26 @@ public final class SourceProvidersTest {
         require(parsed.size() == 1 && parsed.get(0).fileIndex == 2, "episode file index retained");
 
         require(MediaCatalog.parseSources(new JSONObject(), "Open Movie", false).isEmpty(), "empty payload");
+        JSONArray qualities = new JSONArray();
+        String[] labels = {"1080p", "360p", "480p", "4K", "SD", "360p", "720p"};
+        long[] bytes = {800, 130, 160, 2000, 90, 95, 400};
+        for (int i = 0; i < labels.length; i++) {
+            String release = "Generated.Fixture." + labels[i] + ".mp4";
+            qualities.put(new JSONObject().put("infoHash", String.format("%040x", i + 1))
+                .put("behaviorHints", new JSONObject().put("filename", release).put("videoSize", bytes[i])));
+        }
+        JSONObject qualityPayload = new JSONObject().put("streams", qualities);
+        var cellular = MediaCatalog.parseSources(qualityPayload, "Generated Fixture", false, MobileQualityPolicy.CELLULAR);
+        require(cellular.get(0).quality.equals("360p") && cellular.get(0).bytes == 95, "cellular smallest 360p");
+        require(cellular.get(2).quality.equals("480p"), "480p fallback follows the two 360p results");
+        require(cellular.get(6).quality.equals("Unknown") && cellular.get(6).index == 6, "unknown stays last");
+        var wifi = MediaCatalog.parseSources(qualityPayload, "Generated Fixture", false, MobileQualityPolicy.WIFI);
+        require(wifi.get(0).quality.equals("1080p") && wifi.get(1).quality.equals("720p"), "Wi-Fi 1080p and lower fallback");
+        require(wifi.get(5).quality.equals("2160p"), "4K must not precede lower fallbacks");
+
+        require(MediaFileIdentity.conflictingEpisode("Fixture.S01E03.720p.mp4", "tt1234567:1:2"), "known wrong episode");
+        require(!MediaFileIdentity.conflictingEpisode("Fixture.S01E03-E04.mp4", "tt1234567:1:4"), "uncertain episode range");
+        require(MediaFileIdentity.conflictingYear("1917.2019.mp4", "1917", "2025"), "wrong year for numeric title");
         System.out.println("PASS: fixed priority, short-circuit, fallback, cancellation and source parsing");
     }
 }

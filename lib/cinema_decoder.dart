@@ -55,6 +55,13 @@ class NativeCinemaDecoder extends CinemaDecoder{
       _errors=_player.stream.error.listen((_) {
         if(!_released)value=value.copyWith(errorDescription:'Native Cinema decoder error');
       });
+      // media_kit reports renderer initialization failures on its log stream.
+      _videoLogs = _player.stream.log.listen((log) {
+        if (!_released && (log.level == 'error' || log.level == 'fatal') &&
+            log.prefix.startsWith('vo/')) {
+          value = value.copyWith(errorDescription: 'Native Cinema video output error');
+        }
+      });
     }catch(_){unawaited(_player.dispose());rethrow;}
   }
   final Uri uri;
@@ -63,6 +70,7 @@ class NativeCinemaDecoder extends CinemaDecoder{
   late final mk.Player _player;
   late final mv.VideoController _video;
   StreamSubscription<String>? _errors;
+  StreamSubscription<mk.PlayerLog>? _videoLogs;
   Timer? _sample;
   bool _released=false,_initialized=false;
   @override String get dataSource=>uri.toString();
@@ -83,7 +91,7 @@ class NativeCinemaDecoder extends CinemaDecoder{
     // Wait only for real metadata, not an arbitrary startup buffer target.
     final clock=Stopwatch()..start();
     while(!_released){
-      if(value.hasError)throw StateError('Native Cinema decoder error');
+      if(value.hasError)throw StateError(value.errorDescription ?? 'Native Cinema decoder error');
       final state=_player.state;
       if(state.duration>Duration.zero&&(state.width??0)>0&&(state.height??0)>0)break;
       if(clock.elapsed>const Duration(seconds:30))throw TimeoutException('Native Cinema decoder initialization');
@@ -118,6 +126,6 @@ class NativeCinemaDecoder extends CinemaDecoder{
   @override Future<void> release()async{
     if(_released)return;
     _released=true;_sample?.cancel();
-    try{await _errors?.cancel();await _player.dispose();}finally{super.dispose();}
+    try{await _videoLogs?.cancel();await _errors?.cancel();await _player.dispose();}finally{super.dispose();}
   }
 }

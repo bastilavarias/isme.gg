@@ -39,11 +39,12 @@ String safePlaybackDetail(Object error) {
   final text=error.toString().toLowerCase();
   const reasons=[
     'native direct unavailable', 'direct descriptor unavailable',
+    'native cinema video output error',
     'video exceeds 7 gib device cache limit',
     'video exceeds 3 gib device cache limit',
     'not enough free device storage for playback',
     'no space left', 'unsafe torrent file path',
-    'episode file index unavailable', 'episode file could not be identified unambiguously',
+    'episode file index unavailable', 'episode file could not be identified unambiguously', 'episode identity mismatch',
     'movie file index unavailable', 'movie file could not be identified unambiguously', 'movie release year mismatch',
     'no playable video file found', 'no matching torrent sources found',
     'source index unavailable', 'this title has no supported media id',

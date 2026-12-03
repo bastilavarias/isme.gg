@@ -25,13 +25,17 @@ class LocalTorrentIntegrationTest {
     static TorrentInfo torrent(byte[] data) throws Exception { return torrent(data,"fixture.mp4"); }
     static TorrentInfo torrent(byte[] data,String filename) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ascii(out, "d4:infod6:lengthi" + data.length + "e4:name" + filename.length() + ":" + filename);
+        writePieces(out, data);
+        return new TorrentInfo(out.toByteArray());
+    }
+    static void writePieces(ByteArrayOutputStream out, byte[] data) throws Exception {
         int count = (data.length + PIECE - 1) / PIECE;
-        ascii(out, "d4:infod6:lengthi" + data.length + "e4:name" + filename.length() + ":" + filename + "12:piece lengthi" + PIECE + "e6:pieces" + count*20 + ":");
+        ascii(out, "12:piece lengthi" + PIECE + "e6:pieces" + count*20 + ":");
         MessageDigest sha = MessageDigest.getInstance("SHA-1");
         for (int i=0;i<data.length;i+=PIECE)
             out.write(sha.digest(Arrays.copyOfRange(data,i,Math.min(data.length,i+PIECE))));
         ascii(out, "ee");
-        return new TorrentInfo(out.toByteArray());
     }
     HttpResponse<byte[]> request(int port,String method,String path,String body,String range,boolean auth) throws Exception {
         var builder=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+path))
@@ -42,6 +46,11 @@ class LocalTorrentIntegrationTest {
             HttpRequest.BodyPublishers.ofString(body)).build(),HttpResponse.BodyHandlers.ofByteArray());
     }
     JSONObject awaitReady(int port) throws Exception {
+        JSONObject state=awaitTerminal(port);
+        assertEquals("ready",state.optString("status"),state.toString());
+        return state;
+    }
+    JSONObject awaitTerminal(int port) throws Exception {
         JSONObject state=new JSONObject();
         long until=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(55);
         while(System.nanoTime()<until) {
@@ -49,8 +58,108 @@ class LocalTorrentIntegrationTest {
             if("ready".equals(state.optString("status"))||"error".equals(state.optString("status")))break;
             Thread.sleep(200);
         }
-        assertEquals("ready",state.optString("status"),state.toString());
         return state;
+    }
+
+    @Test void rejectsAnExplicitIndexWhenItsFileIsTheWrongEpisode() throws Exception {
+        byte[] data = new byte[PIECE * 2];
+        new Random(43).nextBytes(data);
+        String name = "Fixture.S01E03.720p.mp4";
+        Path seed = Files.createDirectory(root.resolve("episode-seed"));
+        Path cache = Files.createDirectory(root.resolve("episode-cache"));
+        Files.write(seed.resolve(name), data);
+        TorrentInfo torrent = torrent(data, name);
+        SessionManager seeder = new SessionManager(false);
+        TorrentEngine engine = new TorrentEngine(cache.toFile(), LoopbackSeeder.isolated(), (id, title) -> {
+            String hash = torrent.infoHash().toHex();
+            String magnet = "magnet:?xt=urn:btih:" + hash + "&x.pe=127.0.0.1:" + seeder.swig().listen_port();
+            return java.util.List.of(new MediaCatalog.Source(name, magnet, hash, "720p", 1, data.length, 0,
+                id.endsWith(":4") ? 4 : 0));
+        });
+        DesktopServer server = new DesktopServer(engine, TOKEN);
+        try {
+            LoopbackSeeder.start(seeder);
+            seeder.download(torrent, seed.toFile());
+            LoopbackSeeder.awaitReady(seeder, torrent);
+            server.start();
+            var start = new JSONObject().put("id", "imdb:tt1234567").put("title", "Fixture");
+            assertEquals(200, request(server.port(), "POST", "/api/start",
+                start.put("episode", "tt1234567:1:2").toString(), null, true).statusCode());
+            JSONObject rejected = awaitTerminal(server.port());
+            assertEquals("error", rejected.optString("status"));
+            assertTrue(rejected.optString("error").contains("Episode identity mismatch"));
+
+            assertEquals(200, request(server.port(), "POST", "/api/start",
+                start.put("episode", "tt1234567:1:3").toString(), null, true).statusCode());
+            JSONObject allowed = awaitReady(server.port());
+            assertArrayEquals(data, request(server.port(), "GET",
+                allowed.getString("streamUrl"), null, null, true).body());
+
+            assertEquals(200, request(server.port(), "POST", "/api/start",
+                start.put("episode", "tt1234567:1:4").toString(), null, true).statusCode());
+            JSONObject badIndex = awaitTerminal(server.port());
+            assertEquals("error", badIndex.optString("status"));
+            assertTrue(badIndex.optString("error").contains("file index unavailable"));
+        } finally {
+            server.close();
+            seeder.stop();
+        }
+    }
+
+    @Test void recognizesExplicitMediaTagsWithoutGuessingUnknownOnes() {
+        assertTrue(MediaFileIdentity.conflictingEpisode("Localized.2x03.mp4", "tt1234567:2:4"));
+        assertFalse(MediaFileIdentity.conflictingEpisode("Localized.2x03.mp4", "tt1234567:2:3"));
+        assertFalse(MediaFileIdentity.conflictingEpisode("Localized.S02E03-E05.mp4", "tt1234567:2:4"));
+        assertFalse(MediaFileIdentity.conflictingEpisode("Localized.S02E03E04.mp4", "tt1234567:2:4"));
+        assertFalse(MediaFileIdentity.conflictingEpisode("Localized.1080p.mp4", "tt1234567:2:4"));
+        assertTrue(MediaFileIdentity.conflictingYear("1917.2019.mp4", "1917", "2025"));
+        assertFalse(MediaFileIdentity.conflictingYear("1917.2019.mp4", "1917", ""));
+        assertFalse(MediaFileIdentity.conflictingYear("Alternate title.2019.mp4", "Original title", "2025"));
+    }
+
+    @Test void ambiguousMultiVideoPackageRequiresAnExplicitFileIndex() throws Exception {
+        byte[] data = new byte[PIECE * 4];
+        new Random(94).nextBytes(data);
+        int split = PIECE * 2;
+        Path seed = Files.createDirectory(root.resolve("pack-seed"));
+        Path pack = Files.createDirectory(seed.resolve("pack"));
+        Files.write(pack.resolve("first.mp4"), Arrays.copyOfRange(data, 0, split));
+        byte[] selected = Arrays.copyOfRange(data, split, data.length);
+        Files.write(pack.resolve("second.mp4"), selected);
+        ByteArrayOutputStream manifest = new ByteArrayOutputStream();
+        ascii(manifest, "d4:infod5:filesld6:lengthi" + split + "e4:pathl9:first.mp4eed6:lengthi"
+            + selected.length + "e4:pathl10:second.mp4eee4:name4:pack");
+        writePieces(manifest, data);
+        TorrentInfo torrent = new TorrentInfo(manifest.toByteArray());
+        assertTrue(torrent.isValid());
+        SessionManager seeder = new SessionManager(false);
+        Path cache = Files.createDirectory(root.resolve("pack-cache"));
+        TorrentEngine engine = new TorrentEngine(cache.toFile(), LoopbackSeeder.isolated(), (id, title) -> {
+            String hash = torrent.infoHash().toHex();
+            String magnet = "magnet:?xt=urn:btih:" + hash + "&x.pe=127.0.0.1:" + seeder.swig().listen_port();
+            return java.util.List.of(new MediaCatalog.Source("Fixture", magnet, hash, "720p", 1, 0, 0,
+                "tt1234567".equals(id) ? -1 : 1));
+        });
+        DesktopServer server = new DesktopServer(engine, TOKEN);
+        try {
+            LoopbackSeeder.start(seeder);
+            seeder.download(torrent, seed.toFile());
+            LoopbackSeeder.awaitReady(seeder, torrent);
+            server.start();
+            var start = new JSONObject().put("id", "imdb:tt1234567").put("title", "Fixture");
+            assertEquals(200, request(server.port(), "POST", "/api/start", start.toString(), null, true).statusCode());
+            JSONObject ambiguous = awaitTerminal(server.port());
+            assertEquals("error", ambiguous.optString("status"));
+            assertTrue(ambiguous.optString("error").contains("unambiguously"));
+            start.put("id", "imdb:tt1234568");
+            assertEquals(200, request(server.port(), "POST", "/api/start", start.toString(), null, true).statusCode());
+            JSONObject ready = awaitReady(server.port());
+            assertArrayEquals(selected, request(server.port(), "GET",
+                ready.getString("streamUrl"), null, null, true).body());
+        } finally {
+            server.close();
+            seeder.stop();
+        }
     }
 
     @Test void generatedDecoderFixtureTransfersThroughDirectMagnet() throws Exception {
@@ -67,7 +176,7 @@ class LocalTorrentIntegrationTest {
         TorrentEngine engine=new TorrentEngine(cache.toFile(),LoopbackSeeder.isolated(),(id,title)->java.util.List.of());
         DesktopServer server=new DesktopServer(engine,TOKEN);
         try {
-            seeder.start(LoopbackSeeder.isolated());
+            LoopbackSeeder.start(seeder);
             seeder.download(info,seed.toFile());
             String endpoint=LoopbackSeeder.awaitReady(seeder,info);
             server.start();
@@ -102,7 +211,7 @@ class LocalTorrentIntegrationTest {
         });
         DesktopServer server=new DesktopServer(engine,TOKEN);
         try {
-            seeder.start(LoopbackSeeder.isolated());
+            LoopbackSeeder.start(seeder);
             seeder.download(info,seed.toFile());
             String endpoint=LoopbackSeeder.awaitReady(seeder,info);
             long until;

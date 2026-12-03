@@ -15,17 +15,19 @@ The common parser accepts direct torrent hashes only, supports title/description
 
 The public manifest checks succeeded for all three alternatives. A single metadata lookup for the openly licensed Blender film Big Buck Bunny returned direct torrent entries from Torrentio, MediaFusion and Comet; Peerflix responded with an empty list. This is not an uptime or playback guarantee. Public endpoints can change, enforce rate limits, or withdraw access; confirm provider usage policies before public release.
 
-Run the JVM regression test using a Java 17+ compiler, an Android platform jar, and org.json 20240303:
+Run the JVM regression test using a Java 17+ compiler, an Android platform jar, and org.json 20250517:
 
 ```sh
-CP=/path/to/json-20240303.jar:/path/to/android.jar
+CP=/path/to/json-20250517.jar:/path/to/android.jar
 javac --release 17 -cp "$CP" -d /tmp/isme-provider-tests \
   android/app/src/main/java/gg/isme/tv/SourceProviders.java \
   android/app/src/main/java/gg/isme/tv/MediaCatalog.java \
+  android/app/src/main/java/gg/isme/tv/MediaFileIdentity.java \
+  android/app/src/main/java/gg/isme/tv/MobileQualityPolicy.java \
   tools/SourceProvidersTest.java
 java -cp "/tmp/isme-provider-tests:$CP" gg.isme.tv.SourceProvidersTest
 ```
 
-The test covers primary short-circuit, network errors, empty responses, fixed priority including the last fallback, total failure, interruption, direct torrent filtering, duplicate removal, provider metadata formats, and episode file indices. No media downloads are needed.
+The test covers primary short-circuit, network errors, empty responses, fixed priority including the last fallback, total failure, interruption, direct torrent filtering, duplicate removal, provider metadata formats, episode file indices, network-aware quality ranking, and contradictory filename tags. No media downloads are needed.
 
 Before release: verify real Android TV and mobile playback with authorized media, next-episode preparation, slow/disconnected networks, and provider-specific episodic responses. Full APK build and on-device playback are not covered by the JVM test.

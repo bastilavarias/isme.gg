@@ -14,15 +14,18 @@ class DesktopOfflineTransfer implements OfflineTransfer {
   final _client=http.Client();
   OfflineRangeReader? _reader;
   bool _closed=false;
-  static String? _volume(String path)=>RegExp(r'^[a-zA-Z]:').firstMatch(path)?.group(0)?.toLowerCase();
+  static String? _volume(String path)=>RegExp(r'^([a-zA-Z]:)[\\/]').firstMatch(path)?.group(1)?.toLowerCase();
+  static bool sameStorageVolume(String libraryPath, String cachePath) {
+    final volume = _volume(libraryPath);
+    return volume != null && volume == _volume(cachePath);
+  }
   static Future<OfflineDownloads?> create()async{
     if(!Platform.isWindows)return null;
     final support=await getApplicationSupportDirectory();
     final root=Directory(support.path+Platform.pathSeparator+'offline-v1');
-    final volume=_volume(root.absolute.path);
     // The engine reports actual cache-volume free space. Do not use that
     // figure to reserve bytes on a different volume.
-    if(volume==null||volume!=_volume(Directory.systemTemp.absolute.path)){
+    if(!sameStorageVolume(root.absolute.path,Directory.systemTemp.absolute.path)){
       throw const OfflineException('Offline storage and temporary media must use the same drive.');
     }
     return OfflineDownloads(root,transfer:DesktopOfflineTransfer.new);

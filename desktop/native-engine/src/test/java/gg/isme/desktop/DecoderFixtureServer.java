@@ -35,7 +35,7 @@ public final class DecoderFixtureServer {
         TorrentEngine engine=new TorrentEngine(cache.toFile(),LoopbackSeeder.isolated(),(id,title)->java.util.List.of());
         DesktopServer server=new DesktopServer(engine,token);
         try{
-            seeder.start(LoopbackSeeder.isolated());
+            LoopbackSeeder.start(seeder);
             seeder.download(info,seed.toFile());
             String endpoint=LoopbackSeeder.awaitReady(seeder,info);
             System.err.println("Generated video verified; loopback TCP listener ready.");

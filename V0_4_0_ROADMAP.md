@@ -1,6 +1,6 @@
 # isme.gg v0.4.0 — Reliability and Offline Mode
 
-Status: planning and integration branch. This is not a release note or an assertion that the work is complete. Consolidates the previous proposed v0.3.3 reliability update and v0.4.0 offline feature into one release. Base includes website/consumer-refresh (9b063ad); current published app is v0.3.2+24.
+Status: local stabilization and fixture QA completed. Device and provider acceptance are still open. See the [QA report](docs/V0_4_0_QA_REPORT.md) and [progress ledger](docs/V0_4_0_QA_PROGRESS.md) for evidence and test scope. The local debug build still uses v0.3.2+24.
 
 ## P0 — Correct media identity
 
@@ -42,16 +42,16 @@ Live TV remains experimental and isolated on its existing branch. No merge of th
 - Media identity: qualified IDs, type/year checks, external metadata validation, stale playback session rejection and explicit file-index handling are implemented. Ambiguous multi-video packages and explicit release-year contradictions are rejected rather than silently playing an arbitrary file. These checks cannot establish the content of a mislabeled file solely from its name.
 - Offline Mode: Android mobile and Windows have an independent transfer session, download manager and tray, persisted queue, pause/resume/delete, local playback, storage limits and completed-file SHA-256 verification. Transfer uses existing authorized media workflow with explicit permission confirmation. TV has no offline UI and the native offline channel rejects TV.
 - Current implementation limits: downloads continue while browsing within the app, not as an OS-level Android background service. Mobile suspends on backgrounding; restart requires manual resume. Wi-Fi-only checks occur during transfer, not via a verified native network binding. Windows requires the temporary cache and offline library to be on the same drive. Resume refuses a changed file fingerprint. The storage caps are 7 GiB per file and 20 GiB per library.
-- Desktop playback diagnostics now read the native timing fields and report readiness, decoder-open and play-request durations. Comparative startup benchmarking remains unverified.
-- Website copy, layout and refreshed mobile, TV and Windows captures are integrated in commit 6f8a6e8. The five main still images were compared with the supplied new-screen-captures.zip archive; existing optimized images and hero animation are retained. The archive has 20 images; not all are used on the landing page. Final visual acceptance remains pending. One universal Android APK avoids filename collisions.
-- Android mobile quality defaults now use active network transport at title startup: cellular-only prefers the lowest known available resolution, Wi-Fi prefers 1080p, unknown connectivity retains the existing policy. The ordering remains stable for retries and manual source selection; a new title samples the network again. TV, Windows and offline downloads are unchanged. This is a quality preference, not adaptive bitrate or a mobile-data cap. Native tests and real-device verification remain pending. No builds or deployments without owner approval.
+- Desktop playback diagnostics report native readiness, decoder-open and play-request durations. Generated playback reached the Windows decoder and both Android emulators. Android TV recovered from a native video-output failure through Compatibility. The TV emulator completed a 20-minute screen-awake run and passed fixture checks for directional focus, pause and resume.
+- Website copy, layout and refreshed mobile, TV and Windows captures are integrated in commit 6f8a6e8. The five main still images were compared with the supplied new-screen-captures.zip archive; existing optimized images and hero animation are retained. The archive has 20 images; not all are used on the landing page. The local Pages artifact passed Chromium checks in both themes at five viewport sizes. Its 40 source files matched the branch by SHA-256. One universal Android APK avoids filename collisions.
+- Android mobile quality defaults use the active network at title startup. The API 36 emulator reported the expected Wi-Fi, cellular and disconnected startup policies and retained the prior policy on retry. Native fixtures verified resolution ordering. A physical-phone test on a Philippine carrier remains pending.
 - Infinix installation investigation is deferred at owner request.
-- Local Python tests pass; Flutter/native compilation and device playback validation require the development toolchain and CI. No public version bump or release is authorized by this checkpoint.
+- Local Android and Windows debug builds and both analyzers completed. The 138 Android Flutter tests, 35 Windows Flutter tests, 4 Android Java test programs, 9 Windows Maven tests, and 20 Python tests passed. Generated fixtures verified local offline playback and independent transfer sessions. The Windows test seeder recovered from a forced UDP bind failure, and the decoder integration passed twice after the fix.
 
-## Release gates
+## Outstanding acceptance and release gates
 
-1. Root-cause and regression tests for P0 issues; measure playback reliability on authorized test fixtures.
-2. Android mobile and TV runtime checks; Windows runtime checks including offline functionality.
-3. Website build and visual testing; genuine capture assets; signed APK alias or single universal download decision verified.
-4. Review the final change range, confirm version/versionCode and obtain owner approval of the exact What's New modal for v0.4.0. Prepare actual release notes only from completed verified changes.
+1. Verify playback on a physical phone on a Philippine carrier and run broader TV and mobile device checks. Cover Android alternate audio, embedded and external subtitles, live source changes, resume after a device restart, and artwork refresh.
+2. Complete authorized provider-backed downloads on Android and Windows. Verify interruption and retry through normal entry points, live Wi-Fi-only disconnect behavior, and real filesystem exhaustion.
+3. Run matched cold and warm startup trials against v0.3.2 with the same authorized media and devices.
+4. Confirm the version and Android versionCode, obtain owner approval of the exact What's New modal, and verify signed distribution and upgrade behavior. Use the canonical universal Android APK in the release feed and validate the final download links.
 5. Merge and publish only with separate approval.

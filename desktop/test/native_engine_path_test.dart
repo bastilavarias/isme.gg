@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ismegg_desktop/native_engine.dart';
+import 'package:ismegg_desktop/offline_transport.dart';
 
 void main(){
   late Directory root;
@@ -30,5 +31,10 @@ void main(){
       executableDirectory:executable,workingDirectory:root).path,override.path),isTrue);
     expect(FileSystemEntity.identicalSync(DesktopNativeEngine.resolveEngineDirectory(configuredPath:folder('invalid').path,
       executableDirectory:executable,workingDirectory:root).path,bundled.path),isTrue);
+  });
+  test('offline storage budget accepts only a shared Windows drive', () {
+    expect(DesktopOfflineTransfer.sameStorageVolume(r'C:\Library', r'c:\Cache'), isTrue);
+    expect(DesktopOfflineTransfer.sameStorageVolume(r'D:\Library', r'C:\Cache'), isFalse);
+    expect(DesktopOfflineTransfer.sameStorageVolume(r'\\server\share', r'C:\Cache'), isFalse);
   });
 }

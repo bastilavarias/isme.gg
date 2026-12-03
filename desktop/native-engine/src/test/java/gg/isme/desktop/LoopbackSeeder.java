@@ -23,6 +23,21 @@ final class LoopbackSeeder {
             .setBoolean(settings_pack.bool_types.enable_outgoing_utp.swigValue(), false));
     }
 
+    static void start(SessionManager seeder) throws Exception {
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            seeder.start(isolated());
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+            while (System.nanoTime() < deadline) {
+                if (seeder.swig().is_listening() && seeder.swig().listen_port() > 0) return;
+                Thread.sleep(50);
+            }
+            // Windows can assign a TCP port that is reserved for UDP. Start a
+            // fresh session so libtorrent can acquire another ephemeral port.
+            seeder.stop();
+        }
+        throw new IOException("Loopback seeder could not bind an ephemeral listener after three attempts");
+    }
+
     static String awaitReady(SessionManager seeder, TorrentInfo info) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
         String state = "missing";

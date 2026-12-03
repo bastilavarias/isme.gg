@@ -71,6 +71,7 @@ class OfflineDownloads extends ChangeNotifier {
   Future<void>? _closing;
   final Set<String> _deletePending={};
   OfflineDownloads(this.root,{required this.transfer,this.wifi}){
+    _rejectLink(root.path);
     root.createSync(recursive:true);
     _restore();
   }
@@ -80,7 +81,17 @@ class OfflineDownloads extends ChangeNotifier {
   bool get mobile=>wifi!=null;
   int get usedBytes=>_jobs.fold(0,(n,j)=>n+j.received);
   static bool validExtension(String value)=>const ['mp4','m4v','webm','mkv','mov'].contains(value);
-  String _path(String name)=>root.path+Platform.pathSeparator+name;
+  static void _rejectLink(String path) {
+    if (FileSystemEntity.typeSync(path, followLinks: false) == FileSystemEntityType.link) {
+      throw const OfflineException('Linked files or folders cannot be used for offline storage.');
+    }
+  }
+  String _path(String name) {
+    _rejectLink(root.path);
+    final path = root.path + Platform.pathSeparator + name;
+    _rejectLink(path);
+    return path;
+  }
   File _partial(OfflineJob job)=>File(_path(job.id+'.part'));
   File _complete(OfflineJob job)=>File(_path(job.id+'.'+job.extension));
   File get _manifest=>File(_path('downloads.json'));
@@ -113,7 +124,16 @@ class OfflineDownloads extends ChangeNotifier {
   }
   void _notify(){if(!_disposed)notifyListeners();}
   void _persist(){_save();_notify();}
-  void setWifiOnly(bool value){_wifiOnly=value;_persist();}
+  void setWifiOnly(bool value) {
+    final previous = _wifiOnly;
+    _wifiOnly = value;
+    try {
+      _persist();
+    } catch (_) {
+      _wifiOnly = previous;
+      rethrow;
+    }
+  }
   void suspend(){
     _suspended=true;
     for(final job in _jobs.where((j)=>j.status==OfflineStatus.queued).toList())job.status=OfflineStatus.paused;
@@ -134,7 +154,18 @@ class OfflineDownloads extends ChangeNotifier {
   }
   void resume(OfflineJob job){
     if(_disposed||_suspended||busy(job)||!_jobs.contains(job)||job.status==OfflineStatus.complete)return;
-    job.status=OfflineStatus.queued;job.error='';_persist();unawaited(_pump());
+    final previous = job.status;
+    final previousError = job.error;
+    job.status = OfflineStatus.queued;
+    job.error = '';
+    try {
+      _persist();
+    } catch (_) {
+      job.status = previous;
+      job.error = previousError;
+      rethrow;
+    }
+    unawaited(_pump());
   }
   void pause(OfflineJob job){
     if(!_jobs.contains(job)||job.status==OfflineStatus.complete)return;
@@ -155,8 +186,8 @@ class OfflineDownloads extends ChangeNotifier {
   }
   Future<String?> playablePath(OfflineJob job)async{
     if(job.status!=OfflineStatus.complete||!validExtension(job.extension))return null;
-    final file=_complete(job);
     try{
+      final file=_complete(job);
       if(!await file.exists()||await file.length()!=job.total)return null;
       final hash=(await sha256.bind(file.openRead()).first).toString();
       return hash==job.digest&&_jobs.contains(job)?file.path:null;
@@ -170,6 +201,27 @@ class OfflineDownloads extends ChangeNotifier {
       (job.status==OfflineStatus.resolving||job.status==OfflineStatus.downloading);
   Future<void> _wifiCheck()async{
     if(_wifiOnly&&wifi!=null&&!await wifi!())throw const OfflineException('Waiting for Wi-Fi. Resume on Wi-Fi or change the setting.');
+  }
+  Future<void> _verifyPartial(OfflineJob job, OfflineTransfer session,
+      File part, int length, int total) async {
+    if (length == 0) return;
+    final file = await part.open();
+    try {
+      for (var start = 0; start < length && _current(job); start += blockBytes) {
+        await _wifiCheck();
+        if (!_current(job)) return;
+        final count = min(blockBytes, length - start);
+        final local = await file.read(count);
+        if (!_current(job)) return;
+        final verified = await session.read(start, start + count - 1, total);
+        if (!_current(job)) return;
+        if (verified.length != count || !listEquals(local, verified)) {
+          throw const OfflineException('Partial file failed integrity verification. Delete this download and start again.');
+        }
+      }
+    } finally {
+      await file.close();
+    }
   }
   Future<void> _pump()async{
     if(_running||_disposed||_suspended)return;
@@ -204,6 +256,8 @@ class OfflineDownloads extends ChangeNotifier {
           ready.availableBytes<ready.bytes+(ready.bytes-existing)){
         throw const OfflineException('Not enough free storage for offline media and temporary pieces.');
       }
+      await _verifyPartial(job, session, part, existing, ready.bytes);
+      if (!_current(job)) return;
       job.identity=ready.identity;job.extension=ready.extension;
       job.total=ready.bytes;job.received=existing;job.status=OfflineStatus.downloading;
       _persist();
@@ -221,6 +275,8 @@ class OfflineDownloads extends ChangeNotifier {
         final bytes=await session.read(job.received,end,job.total);
         if(!_current(job))return;
         if(bytes.length!=end-job.received+1)throw const OfflineException('Incomplete verified media range.');
+        await _wifiCheck();
+        if (!_current(job)) return;
         await output.writeFrom(bytes);await output.flush();
         job.received=end+1;
         if(watch.elapsedMilliseconds>=500){
@@ -236,7 +292,7 @@ class OfflineDownloads extends ChangeNotifier {
       job.digest=(await sha256.bind(part.openRead()).first).toString();
       if(!_current(job))return;
       _persist();
-      await part.rename(_complete(job).path);
+      part.renameSync(_complete(job).path);
       job.status=OfflineStatus.complete;job.speed=0;job.error='';_persist();
     }catch(error){
       if(_current(job)){

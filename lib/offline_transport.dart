@@ -68,8 +68,11 @@ class AndroidOfflineTransfer implements OfflineTransfer{
   Future<void>? _connect, _starting;
   OfflineRangeReader? _reader;
   AndroidOfflineTransfer(this.engine);
-  static Future<Map<String,dynamic>> info()async=>
-    await channel.invokeMapMethod<String,dynamic>('info')??throw const OfflineException('Offline storage unavailable.');
+  static Future<Map<String,dynamic>> info() async {
+    final info = await channel.invokeMapMethod<String, dynamic>('info');
+    if (info == null) throw const OfflineException('Offline storage unavailable.');
+    return info;
+  }
   static Future<OfflineDownloads?> create(NativeEngine engine)async{
     if(engine.tv)return null;
     final info=await AndroidOfflineTransfer.info();

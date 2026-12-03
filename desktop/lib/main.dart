@@ -67,19 +67,29 @@ class DesktopHome extends StatefulWidget{
 }
 class _DesktopHomeState extends State<DesktopHome>{
   OfflineDownloads? downloads;
+  String? downloadsError;
   Future<void> loadDownloads()async{
     try{
       final manager=await DesktopOfflineTransfer.create();
       if(!mounted){manager?.dispose();return;}
       setState(()=>downloads=manager);
-    }catch(_){/* Offline storage must not block the desktop catalog. */}
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => downloadsError = error is OfflineException
+        ? error.message : 'Could not open offline storage.');
+    }
   }
   Future<void> playOffline(BuildContext context,String path)async{
     await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>DesktopLocalPlayer(path:path,prefs:widget.prefs)));
   }
   void openDownloads(){
     final manager=downloads;
-    if(manager!=null)unawaited(Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>OfflinePage(manager:manager,play:playOffline))));
+    if (manager != null) {
+      unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => OfflinePage(manager: manager, play: playOffline))));
+    } else if (downloadsError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(downloadsError!)));
+    }
   }
   static const storageKey='desktop.saved.v1';
   final search=TextEditingController(),searchFocus=FocusNode();
@@ -632,7 +642,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         if(!compact)const Padding(padding:EdgeInsets.fromLTRB(28,8,12,8),
           child:Text('LIBRARY',style:TextStyle(fontSize:11,letterSpacing:1.5,fontWeight:FontWeight.w600,color:DesktopStyle.muted))),
         railButton(DesktopPage.saved.label,navIcons[DesktopPage.saved]!,!settings&&page==DesktopPage.saved,()=>navigate(DesktopPage.saved),compact),
-        if(downloads!=null)railButton('Downloads',Icons.download_outlined,false,openDownloads,compact),
+        if(downloads!=null||downloadsError!=null)railButton('Downloads',Icons.download_outlined,false,openDownloads,compact),
       ])),
       railButton('Settings',Icons.settings_outlined,settings,openSettings,compact),
       if(!compact)const Padding(padding:EdgeInsets.fromLTRB(28,12,14,20),
