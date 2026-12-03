@@ -65,6 +65,19 @@ class WebsiteValidationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Missing local file: ../assets/compatibility.js"):
                 check_site(root)
 
+    def test_consumer_home_has_one_universal_apk_and_windows_showcase(self):
+        web = Path(__file__).resolve().parents[1] / "web"
+        html = (web / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(html.count("data-apk-download"), 1)
+        self.assertEqual(html.count("data-windows-download"), 1)
+        self.assertIn('id="windows"', html)
+        self.assertIn('id="source"', html)
+        self.assertIn('href="https://github.com/bastilavarias/isme.gg"', html)
+        self.assertLess(html.index('id="windows"'), html.index('id="technology"'))
+        self.assertTrue((web / "assets/consumer.css").is_file())
+        workflow = (web.parent / ".github/workflows/deploy-website.yml").read_text(encoding="utf-8")
+        self.assertIn("consumer.css", workflow)
+
     def test_public_pages_share_navigation_and_layout(self):
         web = Path(__file__).resolve().parents[1] / "web"
         base = "https://bastilavarias.github.io/isme.gg/"
