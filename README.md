@@ -4,7 +4,7 @@ isme.gg is a native media app for Android phones, Android TV and Windows x64. Br
 
 [Download APK](https://github.com/bastilavarias/isme.gg/releases/latest/download/isme.apk) · [Windows installer](https://bastilavarias.github.io/isme.gg/#download) · [Official website](https://bastilavarias.github.io/isme.gg/) · [Latest release and changelog](https://github.com/bastilavarias/isme.gg/releases/latest) · [Report a problem](https://github.com/bastilavarias/isme.gg/issues/new)
 
-![isme.gg on Android TV, showing poster focus, changing artwork and category navigation](web/assets/screenshots/tv-hero.gif)
+![isme.gg on Android TV, showing poster focus, changing artwork and episode navigation](web/assets/screenshots/tv-hero.gif)
 
 ## Android TV
 
