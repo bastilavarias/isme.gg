@@ -58,7 +58,23 @@ try {
         if ($credential -and ($credential.Length -gt 2048 -or $credential -notmatch '^[A-Za-z0-9._~+/-]+=*$')) {
             throw 'Invalid build-managed TMDB client credential.'
         }
-        if ($PublicBuild -and !$credential) { throw 'Public Windows builds require the app-managed TMDB read credential.' }
+        if ($PublicBuild) {
+            if (!$credential) { throw 'Public Windows builds require the app-managed TMDB read credential.' }
+            # Fail before packaging if the supplied credential cannot read the actual catalog.
+            # Never print request URLs, headers, response bodies, or provider exception text.
+            $headers = @{ Accept = 'application/json' }
+            $suffix = ''
+            if ($credential -match '^[a-fA-F0-9]{32}$') { $suffix = '?api_key=' + $credential }
+            else { $headers.Authorization = 'Bearer ' + $credential }
+            try {
+                foreach ($path in @('trending/movie/week','trending/tv/week','watch/providers/movie')) {
+                    $response = Invoke-RestMethod -Uri ("https://api.themoviedb.org/3/" + $path + $suffix) -Headers $headers -TimeoutSec 20
+                    if (!$response.results -or $response.results.Count -eq 0) { throw 'Empty metadata response.' }
+                }
+            } catch {
+                throw 'App-managed TMDB credential or catalog service failed validation. Public build stopped.'
+            }
+        }
         $defineFile = Join-Path ([IO.Path]::GetTempPath()) ('isme-client-' + [Guid]::NewGuid().ToString('N') + '.json')
         $config = @{
             ISME_TMDB_CLIENT_CREDENTIAL = $credential

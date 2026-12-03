@@ -75,7 +75,7 @@ class _DesktopHomeState extends State<DesktopHome>{
   late DesktopMetadata metadata=DesktopMetadata(widget.prefs,store:library);
   PlatformBrand activePlatform=PlatformBrand.all;
   List<WatchProvider> platforms=[];
-  List<Movie> platformMovies=[],platformSeries=[],weeklyMovies=[],weeklySeries=[],recent=[],anime=[];
+  List<Movie> platformMovies=[],platformSeries=[],weeklyMovies=[],weeklySeries=[],weeklyAnime=[],recent=[],anime=[];
   bool platformsLoading=false,platformLoading=false,editorialLoading=false;
   String? platformError;
   int platformGeneration=0,metadataGeneration=0;
@@ -176,6 +176,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     await Future.wait([
       section(service.weekly('movie'),(r)=>weeklyMovies=r),
       section(service.weekly('tv'),(r)=>weeklySeries=r),
+      section(service.weekly('tv',animeOnly:true),(r)=>weeklyAnime=r),
       section(service.discover('movie',{'primary_release_date.gte':date(now.subtract(const Duration(days:90))),
         'primary_release_date.lte':date(now),'sort_by':'primary_release_date.desc'}),(r)=>recent=r),
       section(Future.wait([service.discover('tv',{'with_genres':'16','with_original_language':'ja'}),
@@ -205,9 +206,9 @@ class _DesktopHomeState extends State<DesktopHome>{
   Future<void> refreshMetadata()async{
     ++platformGeneration;
     setState((){activePlatform=PlatformBrand.all;platforms=[];platformMovies=[];platformSeries=[];
-      platformError=null;platformLoading=false;weeklyMovies=[];weeklySeries=[];recent=[];anime=[];});
-    await loadMetadata();
-    if(mounted)unawaited(loadEditorial());
+      platformError=null;platformLoading=false;weeklyMovies=[];weeklySeries=[];weeklyAnime=[];recent=[];anime=[];});
+    await Future.wait([loadMetadata(),loadEditorial()]);
+    if(mounted)unawaited(loadAnimeFallback());
   }
   Future<void> removeHistory(Movie m)async{
     final keys=library.getKeys().where((key)=>
@@ -489,7 +490,8 @@ class _DesktopHomeState extends State<DesktopHome>{
           onMore:()=>navigate(DesktopPage.pinoy))),
         SliverToBoxAdapter(child:CinemaShelf(title:'K-Drama Fever',movies:korean,poster:poster,
           onMore:()=>navigate(DesktopPage.korean))),
-        SliverToBoxAdapter(child:CinemaShelf(title:'Anime Spotlight',movies:anime,poster:poster,
+        SliverToBoxAdapter(child:CinemaShelf(title:weeklyAnime.length==10?'Top 10 Anime This Week':weeklyAnime.isNotEmpty?'Weekly trending anime':'Anime Spotlight',
+          movies:weeklyAnime.isNotEmpty?weeklyAnime:anime,poster:(m)=>poster(m,rank:weeklyAnime.length==10?weeklyAnime.indexOf(m)+1:null),
           onMore:()=>navigate(DesktopPage.anime))),
         ],
         SliverToBoxAdapter(child:CinemaShelf(title:'My List',movies:saved.values.toList(),poster:poster,

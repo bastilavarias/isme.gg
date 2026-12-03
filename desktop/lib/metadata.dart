@@ -129,7 +129,7 @@ class DesktopMetadata {
   Future<List<Movie>> titles(String kind,List<Map<String,dynamic>> input)async{
     final result=await Future.wait(input.take(24).map((row)async{
       final id=row['id'];
-      if(id is! int||id<=0)return null;
+      if(id is! int||id<=0||row['adult']==true)return null;
       try{
         final external=await get('$kind/$id/external_ids',{},ttl:const Duration(days:7));
         final imdb=external['imdb_id']?.toString()??'';
@@ -138,7 +138,8 @@ class DesktopMetadata {
         if(title.isEmpty)return null;
         final date=(row[kind=='tv'?'first_air_date':'release_date']??'').toString();
         final genreIds=row['genre_ids'] is List?row['genre_ids'] as List:const [];
-        return Movie(id:'imdb:$imdb',tmdbId:id,title:title,type:kind=='tv'?'Series':'Movie',
+        return Movie(id:'imdb:$imdb',tmdbId:id,title:title,type:kind=='tv'?(isJapaneseAnimation(row)?'Anime':'Series'):'Movie',
+          animeFilm:kind=='movie'&&isJapaneseAnimation(row),
           year:date.length>=4?date.substring(0,4):'',description:(row['overview']??'').toString(),
           poster:artwork(row['poster_path']),backdrop:artwork(row['backdrop_path'],size:'w1280'),
           genre:genreIds.map((g)=>genreNames[g]).whereType<String>().join(', '));
@@ -156,9 +157,24 @@ class DesktopMetadata {
     final data=await get('discover/$kind',{'sort_by':'popularity.desc','include_adult':'false',...query});
     return titles(kind,rows(data['results']).toList());
   }
-  Future<List<Movie>> weekly(String kind)async{
-    final data=await get('trending/$kind/week',{});
-    return titles(kind,rows(data['results']).take(10).toList());
+  Future<List<Movie>> weekly(String kind,{bool animeOnly=false})async{
+    final data=await get('trending/$kind/week',{},ttl:const Duration(hours:3));
+    var candidates=rows(data['results']);
+    if(animeOnly)candidates=candidates.where(isJapaneseAnimation);
+    final first=await titles(kind,candidates.toList());
+    if(!animeOnly||first.length>=10)return first.take(10).toList();
+    // Match Android: at most two weekly pages, never fill with unrelated popularity.
+    try{
+      final next=await get('trending/$kind/week',{'page':'2'},ttl:const Duration(hours:3));
+      final second=await titles(kind,rows(next['results']).where(isJapaneseAnimation).toList());
+      final seen=<String>{};
+      return [...first,...second].where((m)=>seen.add(m.id)).take(10).toList();
+    }catch(_){if(first.isEmpty)rethrow;return first;}
+  }
+  static bool isJapaneseAnimation(Map<String,dynamic> row){
+    final genres=row['genre_ids'],countries=row['origin_country'];
+    return genres is List&&genres.contains(16)&&
+      countries is List&&countries.contains('JP');
   }
   Future<List<Movie>> platformCatalog(PlatformBrand brand,String kind,String country,
       List<WatchProvider> providers)async{

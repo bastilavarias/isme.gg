@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:ismegg/design.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/playback_mascot.dart';
+import 'package:ismegg/playback_selection.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,6 +35,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   Timer? poll,countdown;
   int countdownSeconds=0;
   Map<String,dynamic> latestMetrics={};
+  ActivePlaybackSource? activePlaybackSource;
   StreamSubscription<Duration>? progress;
   StreamSubscription<String>? errors;
   StreamSubscription<bool>? completion;
@@ -204,7 +206,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     final wasReady=ready;
     if(wasReady)lastSaved=player.state.position.inSeconds;
     final saved=wasReady?saveResume():historyWrites;
-    setState((){source=index;ready=false;opening=true;status='resolving';
+    setState((){source=index;activePlaybackSource=null;ready=false;opening=true;status='resolving';
       preparedEpisode='';
       if(episode!=null&&episode!=activeEpisode){activeEpisode=episode;sources=[];lastSaved=0;}
       message='Finding a compatible source';peers=0;percent=0;countdownSeconds=0;latestMetrics={};});
@@ -261,7 +263,8 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           lastSaved=resume;
           await player.play().timeout(const Duration(seconds:10));
           if(!mounted||gen!=generation)return;
-          setState((){ready=true;opening=false;});
+          setState((){activePlaybackSource=ActivePlaybackSource.fromState(state);
+            source=activePlaybackSource?.index??index;ready=true;opening=false;});
           externalSubtitles.start(ExternalSubtitleService.mediaId(widget.movie.id,activeEpisode),preference:language);
           monitor(gen,current);
           unawaited(prepareNext(gen,current));
@@ -345,12 +348,25 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
         PlaybackTrackMenu(player:player,subtitles:false),DesktopSubtitleButton(player:player,session:externalSubtitles),
         if(nextEpisode!=null)IconButton(tooltip:'Next episode',icon:const Icon(Icons.skip_next),
           onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id))),
-      ],if(sources.length>1)PopupMenuButton<int>(tooltip:'Choose source',enabled:!opening,onSelected:(i)=>unawaited(begin(i)),
-        itemBuilder:(_)=>List.generate(sources.length,(i){
-          final row=sources[i];
-          final name=row is Map?row['name']?.toString()??'Source ${i+1}':'Source ${i+1}';
-          return PopupMenuItem(value:i,child:SizedBox(width:300,child:Text(name,maxLines:2,overflow:TextOverflow.ellipsis)));
-        }))]),
+      ],if(sources.isNotEmpty||(ready&&activePlaybackSource!=null))PopupMenuButton<int>(
+        tooltip:'Playback source',enabled:!opening,
+        onSelected:(i){if(!ready||i!=activePlaybackSource?.index)unawaited(begin(i));},
+        itemBuilder:(_)=>[
+          if(ready&&activePlaybackSource!=null)
+            PopupMenuItem<int>(enabled:false,child:SizedBox(width:340,child:Column(
+              mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+                const Text('Now playing',style:TextStyle(fontWeight:FontWeight.bold)),
+                const SizedBox(height:6),
+                Text(activePlaybackSource!.details(player.state.width,player.state.height),
+                  style:const TextStyle(color:CinemaColors.ink)),
+              ]))),
+          if(ready&&activePlaybackSource!=null)const PopupMenuDivider(),
+          for(final row in sources.whereType<Map>().where((r)=>r['index'] is int))
+            CheckedPopupMenuItem<int>(value:row['index'] as int,
+              checked:ready&&row['index']==activePlaybackSource?.index,
+              child:SizedBox(width:300,child:Text(row['name']?.toString()??'Source',
+                maxLines:3,overflow:TextOverflow.ellipsis))),
+        ])]),
     body:ready?Video(controller:video,wakelock:DesktopPlaybackPreferences.awake(widget.prefs),
       subtitleViewConfiguration:DesktopPlaybackPreferences.subtitles(widget.prefs)):Center(child:SingleChildScrollView(child:Padding(
       padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[

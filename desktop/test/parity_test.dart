@@ -83,6 +83,53 @@ void main(){
     expect(prefs.getKeys().any((k)=>k.contains('fake-token')),isFalse);
     metadata.close();
   });
+  test('weekly shelves keep TMDB order and only rank eligible distinct titles',()async{
+    SharedPreferences.setMockInitialValues({});
+    final prefs=await SharedPreferences.getInstance();
+    final client=MockClient((request)async{
+      expect(request.url.queryParameters['api_key'],'0123456789abcdef0123456789abcdef');
+      expect(request.headers['Authorization'],isNull);
+      final path=request.url.path;
+      if(path=='/3/trending/movie/week'){
+        return http.Response(jsonEncode({'results':[
+          for(var i=1;i<=13;i++){'id':i,'title':'Movie $i','adult':i==2},
+          {'id':13,'title':'Duplicate'},
+        ]}),200);
+      }
+      final id=int.parse(path.split('/')[3]);
+      return http.Response(jsonEncode({'imdb_id':id==1?null:'tt${1000000+id}'}),200);
+    });
+    final metadata=DesktopMetadata(prefs,client:client,credential:'0123456789abcdef0123456789abcdef');
+    final rows=await metadata.weekly('movie');
+    expect(rows.map((m)=>m.tmdbId),List.generate(10,(i)=>i+3));
+    metadata.close();
+  });
+  test('weekly anime matches Android classification and preserves two-page order',()async{
+    SharedPreferences.setMockInitialValues({});
+    final prefs=await SharedPreferences.getInstance();
+    final pages=<String>[];
+    final client=MockClient((request)async{
+      final path=request.url.path;
+      if(path=='/3/trending/tv/week'){
+        final page=request.url.queryParameters['page']??'1';
+        pages.add(page);
+        return http.Response(jsonEncode({'results':[
+          {'id':99,'name':'Western animation','genre_ids':[16],'origin_country':['US'],'original_language':'ja'},
+          {'id':98,'name':'Japanese drama','genre_ids':[18],'origin_country':['JP']},
+          for(var i=page=='1'?1:5;i<=(page=='1'?5:12);i++)
+            {'id':i,'name':'Anime $i','genre_ids':[16],'origin_country':['JP']},
+        ]}),200);
+      }
+      final id=int.parse(path.split('/')[3]);
+      return http.Response(jsonEncode({'imdb_id':'tt${1000000+id}'}),200);
+    });
+    final metadata=DesktopMetadata(prefs,client:client,credential:'fake-token');
+    final rows=await metadata.weekly('tv',animeOnly:true);
+    expect(pages,['1','2']);
+    expect(rows.map((m)=>m.tmdbId),List.generate(10,(i)=>i+1));
+    expect(rows.every((m)=>m.type=='Anime'&&m.episodic),isTrue);
+    metadata.close();
+  });
   test('release selection excludes Android, prereleases and missing installer',(){
     Map<String,Object> row(String tag,{bool pre=false,bool installer=true})=>{
       'tag_name':tag,'draft':false,'prerelease':pre,

@@ -9,6 +9,7 @@ import 'playback_mascot.dart';
 import 'adaptive_buffering.dart';
 import 'player_preferences.dart';
 import 'subtitle_session.dart';
+import 'playback_selection.dart';
 import 'app_preferences.dart';
 import 'next_episode.dart';
 import 'back_navigation.dart';
@@ -176,7 +177,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     final c=player;
     final n=++generation;
     cancelAttempt();watchdog?.cancel();saveTimer?.cancel();hide?.cancel();
-    setState((){player=null;busy=true;phase='Opening next episode';controls=true;progress=0;});
+    setState((){player=null;activePlaybackSource=null;busy=true;phase='Opening next episode';controls=true;progress=0;});
     if(c!=null){
       await save(c);
       try{await disposePlayback(c);}catch(_){}
@@ -290,6 +291,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Completer<void>? cancellation;
   final subtitleSession=SubtitleSession();
   int? get captionId=>subtitleSession.selectedId;
+  ActivePlaybackSource? activePlaybackSource;
+  String get activeSubtitleLabel=>captionId==null?'Off':(subtitleSession.selectedLabel?.isNotEmpty==true?subtitleSession.selectedLabel!:'Subtitle');
   bool settingsOpen=false;
   String? audioChoice, recommendedAudioId;
   int audioRevision=0;
@@ -301,7 +304,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     forwardFocus=FocusNode(debugLabel:'Forward'), ccFocus=FocusNode(debugLabel:'Subtitles'),
     audioFocus=FocusNode(debugLabel:'Audio'), sourceFocus=FocusNode(debugLabel:'Source');
   FocusNode? lastControl, lastBottom;
-  List<FocusNode> get bottomNodes=>[rewindFocus,playFocus,forwardFocus,ccFocus,audioFocus,if(sources.length>1)sourceFocus,if(_showNext)...[_nextFocus,_creditsFocus]];
+  List<FocusNode> get bottomNodes=>[rewindFocus,playFocus,forwardFocus,ccFocus,audioFocus,if(sources.isNotEmpty||activePlaybackSource!=null)sourceFocus,if(_showNext)...[_nextFocus,_creditsFocus]];
   List<FocusNode> get topNodes=>[backFocus,if(kDebugMode)debugFocus];
   int get subtitleSize=>AppPreferences.size(widget.history.prefs);
   static const subtitleSizes=AppPreferences.sizes;
@@ -408,7 +411,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     if(resetBudget){recovery.reset();decoderPolicy.reset(AppPreferences.decoder(widget.history.prefs));lastFault='none';lastFailureDetail=null;wantsPlayback=_foreground;}
     syncPlaybackScreen(wantsPlayback);
     nativeState={};_resetNext();
-    setState((){busy=true;error=null;progress=0;source=index;controls=true;phase='Opening media';});
+    setState((){activePlaybackSource=null;busy=true;error=null;progress=0;source=index;controls=true;phase='Opening media';});
     if(old!=null){
       try{await widget.engine.stop();}catch(_){}
       try{await old;}catch(_){}
@@ -528,7 +531,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             await cancellable(c.play(),cancel);
           }
           if(!active(n))return;
-          setState((){player=c;busy=false;phase='Playing';});
+          setState((){player=c;activePlaybackSource=ActivePlaybackSource.fromState(state);
+            source=activePlaybackSource?.index??index;busy=false;phase='Playing';});
           adopted=true;
           final frame=c.firstFrame;
           if(frame!=null)unawaited(frame.timeout(const Duration(seconds:45)).then<void>((_){
@@ -615,7 +619,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     syncPlaybackScreen(false);
     final n=++generation;subtitleSession.reset();cancelAttempt();saveTimer?.cancel();hide?.cancel();
     final c=player;
-    setState((){player=null;busy=true;phase='Stopping';});
+    setState((){player=null;activePlaybackSource=null;busy=true;phase='Stopping';});
     if(c!=null){rememberPosition(c);await save(c);await disposePlayback(c);}
     try{await widget.engine.stop();}catch(_){}
     if(active(n))setState((){busy=false;controls=true;phase='Stopped';error=message??'Playback could not recover. Retry or choose another source.';});
@@ -760,7 +764,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         try{
           final id=track['id'] as int;
           if(!valid())return;
-          final applied=await subtitleSession.select(revision,id,widget.engine.caption);
+          final applied=await subtitleSession.select(revision,id,widget.engine.caption,label:subtitleTrackLabel(track));
           if(applied&&valid())setState((){});
           return;
         }catch(_){if(!valid())return;}
@@ -786,10 +790,14 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     // Show a focusable menu immediately, while provider discovery runs.
     final tracksFuture=widget.engine.subtitles();
     try {
-      final choice=await settingsDialog<Map<String,dynamic>>((ctx)=>SimpleDialog(
+      final choice=await settingsDialog<Map<String,dynamic>>((ctx)=>ListenableBuilder(
+        listenable:subtitleSession,builder:(_,__)=>SimpleDialog(
         title:const Text('Subtitles'),children:[
+          Padding(padding:const EdgeInsets.fromLTRB(24,0,24,8),child:Text('Active: $activeSubtitleLabel')),
           TextButton(autofocus:true,onPressed:()=>Navigator.pop(ctx,{'id':-2}),child:Text('Subtitle size: ${subtitleSizes[subtitleSize]}')),
-          TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-1,'lang':'off'}),child:Text(captionId==null?'Off (no active track)':'Off')),
+          TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-1,'lang':'off'}),child:Row(mainAxisSize:MainAxisSize.min,children:[
+            if(captionId==null)const Icon(Icons.check,size:18),const SizedBox(width:6),const Text('Off'),
+          ])),
           FutureBuilder<List<Map<String,dynamic>>>(future:tracksFuture,builder:(_,snapshot){
             if(snapshot.hasError)return const Padding(padding:EdgeInsets.all(16),child:Text('Subtitles unavailable'));
             if(!snapshot.hasData)return const Padding(padding:EdgeInsets.all(16),child:LinearProgressIndicator());
@@ -798,16 +806,17 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             return SizedBox(width:420,child:ConstrainedBox(constraints:const BoxConstraints(maxHeight:300),child:ListView(
               shrinkWrap:true,children:[
                 for(final track in tracks.take(60)) TextButton(onPressed:()=>Navigator.pop(ctx,track),
-                  child:Text('${track['label']??track['lang']??'Subtitle'} — ${track['name']??''}${track['id']==captionId?' (selected)':''}',maxLines:2,overflow:TextOverflow.ellipsis))
+                  child:Row(children:[SizedBox(width:24,child:track['id']==captionId?const Icon(Icons.check,size:18):null),
+                    Expanded(child:Text(subtitleTrackLabel(track).isEmpty?'Subtitle':subtitleTrackLabel(track),maxLines:2,overflow:TextOverflow.ellipsis))]))
               ])));
           })
-        ]));
+        ])));
       if(choice==null||!samePlayer(c,n))return;
       final id=choice['id'] as int;
       if(id==-2){await chooseSubtitleSize();return;}
       final revision=subtitleSession.begin();
       final applied=id<0?subtitleSession.clear(revision):
-        await subtitleSession.select(revision,id,widget.engine.caption);
+        await subtitleSession.select(revision,id,widget.engine.caption,label:subtitleTrackLabel(choice));
       if(applied&&samePlayer(c,n)&&subtitleSession.isCurrent(revision)){
         setState((){});
         debugPrint('IsmePlayback: subtitle selection applied generation=$n');
@@ -883,10 +892,22 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     finally{if(samePlayer(c,n))showControls();}
   }
   Future<void> chooseSource() async {
+    final current=activePlaybackSource,c=player,n=generation;
     final index=await settingsDialog<int>((ctx)=>SimpleDialog(title:const Text('Playback source'),children:[
-      for(final row in sources)TextButton(autofocus:row['index']==source,onPressed:()=>Navigator.pop(ctx,row['index'] as int),child:Text((row['name']??'Source').toString(),maxLines:2,overflow:TextOverflow.ellipsis))
+      if(current!=null&&c!=null)Padding(padding:const EdgeInsets.fromLTRB(24,0,24,12),child:Column(
+        crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('Now playing',style:TextStyle(fontWeight:FontWeight.bold)),
+          const SizedBox(height:6),Text(current.details(c.value.size.width,c.value.size.height)),
+        ])),
+      for(final row in sources.where((r)=>r['index'] is int))TextButton(
+        autofocus:row['index']==(current?.index??source),
+        onPressed:()=>Navigator.pop(ctx,row['index'] as int),
+        child:Row(children:[SizedBox(width:24,child:row['index']==current?.index?const Icon(Icons.check,size:18):null),
+          Expanded(child:Text((row['name']??'Source').toString(),maxLines:3,overflow:TextOverflow.ellipsis))])),
+      TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close')),
     ]));
-    if(index!=null&&!closed)await start(index:index);else showControls();
+    if(!active(n)||leaving)return;
+    if(index!=null&&(current==null||index!=current.index))await start(index:index);else showControls();
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     _foreground=state==AppLifecycleState.resumed;
@@ -911,7 +932,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       if(mounted)popCurrentPage(context);
     }
   }
-  @override void dispose(){unawaited(widget.engine.setPlaybackActive(false));HardwareKeyboard.instance.removeHandler(fallbackRemote);WidgetsBinding.instance.removeObserver(this);unawaited(shutdown());unawaited(_restoreMobileDisplay());playerFocus.dispose();for(final node in [retryFocus,otherSourceFocus,playFocus,backFocus,debugFocus,seekFocus,rewindFocus,forwardFocus,ccFocus,audioFocus,sourceFocus,_nextFocus,_creditsFocus]){node.dispose();}super.dispose();}
+  @override void dispose(){unawaited(widget.engine.setPlaybackActive(false));HardwareKeyboard.instance.removeHandler(fallbackRemote);WidgetsBinding.instance.removeObserver(this);unawaited(shutdown());subtitleSession.dispose();unawaited(_restoreMobileDisplay());playerFocus.dispose();for(final node in [retryFocus,otherSourceFocus,playFocus,backFocus,debugFocus,seekFocus,rewindFocus,forwardFocus,ccFocus,audioFocus,sourceFocus,_nextFocus,_creditsFocus]){node.dispose();}super.dispose();}
   String clock(Duration d){final h=d.inHours,m=d.inMinutes.remainder(60).toString().padLeft(2,'0'),s=d.inSeconds.remainder(60).toString().padLeft(2,'0');return h>0?'$h:$m:$s':'$m:$s';}
   Widget diagnosticsPanel(VideoPlayerValue? v){
     final position=v?.position??resume;
@@ -1056,6 +1077,19 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     const SizedBox(width:12),
     _touchButton('Forward 10 seconds',Icons.forward_10,()=>seek(10),size:30),
   ]),top:false);
+  Widget playbackSelectionSummary(VideoPlayerValue v){
+    final resolution=playbackResolution(v.size.width,v.size.height);
+    final source=activePlaybackSource;
+    return Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
+      Expanded(child:Text('CC: $activeSubtitleLabel',maxLines:1,overflow:TextOverflow.ellipsis,
+        style:TextStyle(fontSize:widget.engine.tv?13:11,color:CinemaColors.muted))),
+      if(source!=null)...[
+        const SizedBox(width:12),
+        Expanded(child:Text(resolution.isNotEmpty?resolution:source.label,maxLines:1,overflow:TextOverflow.ellipsis,
+          textAlign:TextAlign.end,style:TextStyle(fontSize:widget.engine.tv?13:11,color:CinemaColors.muted))),
+      ],
+    ]));
+  }
   Widget _touchBottom(CinemaDecoder c,VideoPlayerValue v)=>controlOverlay(Container(
     decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
       colors:[Colors.transparent,Color(0xDD000000),CinemaColors.black])),
@@ -1064,10 +1098,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         Text(clock(_scrubTarget??v.position),style:const TextStyle(fontSize:12)),
         Expanded(child:progressBar(c,v)),Text(clock(v.duration),style:const TextStyle(fontSize:12)),
       ]),
+      playbackSelectionSummary(v),
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
         _touchButton('Subtitles',Icons.closed_caption_outlined,captions),
         _touchButton('Audio tracks',Icons.audiotrack,chooseAudio),
-        if(sources.length>1)_touchButton('Playback source',Icons.tune,chooseSource),
+        if(sources.isNotEmpty||activePlaybackSource!=null)_touchButton('Playback source',Icons.tune,chooseSource),
         _touchButton(_mobileFullscreen?'Exit fullscreen':'Fullscreen',_mobileFullscreen?Icons.fullscreen_exit:Icons.fullscreen,()=>unawaited(_toggleFullscreen())),
       ]),
     ])),top:false);
@@ -1084,13 +1119,14 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           Expanded(child:progressBar(c,v)),
           Text(clock(v.duration),style:const TextStyle(fontSize:13)),
         ]),
+        playbackSelectionSummary(v),
         Wrap(alignment:WrapAlignment.center,spacing:tv?12:4,children:[
           controlButton(rewindFocus,'Back 10 seconds',Icons.replay_10,()=>seek(-10)),
           controlButton(playFocus,v.isPlaying?'Pause':'Play',v.isPlaying?Icons.pause:Icons.play_arrow,toggle),
           controlButton(forwardFocus,'Forward 10 seconds',Icons.forward_10,()=>seek(10)),
           controlButton(ccFocus,'Subtitles',Icons.closed_caption,captions),
           controlButton(audioFocus,'Audio tracks',Icons.audiotrack,chooseAudio),
-          if(sources.length>1)controlButton(sourceFocus,'Playback source',Icons.tune,chooseSource),
+          if(sources.isNotEmpty||activePlaybackSource!=null)controlButton(sourceFocus,'Playback source',Icons.tune,chooseSource),
         ]),
       ])),top:false);
   }

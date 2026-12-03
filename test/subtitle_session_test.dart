@@ -55,6 +55,25 @@ void main() {
     expect(session.textAt(position), 'Original');
   });
 
+  test('active label changes only after a successful current selection', () async {
+    final session = SubtitleSession();
+    await session.select(session.begin(), 1, (_) async => vtt('English'), label:'English');
+    final delayed = Completer<String>();
+    final pending = session.select(session.begin(), 2, (_) => delayed.future, label:'Filipino');
+    expect(session.selectedLabel,'English');
+    await session.select(session.begin(), 3, (_) async => vtt('French'), label:'French');
+    delayed.complete(vtt('Late'));
+    expect(await pending,isFalse);
+    expect(session.selectedLabel,'French');
+    await expectLater(session.select(session.begin(), 4, (_) async => throw StateError('Offline'),label:'Other'),throwsStateError);
+    expect(session.selectedLabel,'French');
+    expect(session.clear(session.begin()),isTrue);
+    expect(session.selectedLabel,isNull);
+    await session.select(session.begin(), 1, (_) async => vtt('Cached'),label:'English');
+    session.reset();
+    expect(session.selectedLabel,isNull);
+  });
+
   test('reset during download drops stale response', () async {
     final session = SubtitleSession();
     final delayed = Completer<String>();

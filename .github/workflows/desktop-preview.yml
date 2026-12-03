@@ -21,6 +21,9 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    # Public Windows builds use the same environment-scoped metadata secrets as Android.
+    # Preview branches never enter the signing environment.
+    environment: ${{ inputs.public_build && 'android-signing' || 'desktop-preview' }}
     steps:
       - uses: actions/checkout@v4
       - name: Read Flutter pin
