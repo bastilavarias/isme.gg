@@ -1,0 +1,19 @@
+services:
+  presence:
+    build: .
+    image: ismegg-presence:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PRESENCE_PORT:-18768}:8080"
+    read_only: true
+    cap_drop:
+      - ALL
+    mem_limit: 64m
+    pids_limit: 64
+    environment:
+      GOMEMLIMIT: 32MiB
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
