@@ -368,6 +368,35 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),28);
   });
+  testWidgets('v0.4.4 mobile shows approved modal and acknowledges once',(t)async{
+    final p=await open(t,version:'0.4.4',code:29,saved:{
+      WhatsNewController.acknowledgedKey:28,AppPreferences.fastStartupKey:false,
+    });
+    for(final label in ['A smoother loading experience',"What's new in v0.4.4",
+      'New loading bar','Visible feedback while your video is preparing.',
+      'Consistent across devices','Android Mobile, Android TV and Windows.',
+      'Better waiting experience','Clear feedback when playback takes longer.']){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.tap(find.text('Continue watching'));await t.pumpAndSettle();
+    expect(p.getInt(WhatsNewController.acknowledgedKey),29);
+    expect(AppPreferences.fastStartup(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.4.4 TV remote acknowledges focused modal',(t)async{
+    final p=await open(t,version:'0.4.4',code:29,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),29);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);
