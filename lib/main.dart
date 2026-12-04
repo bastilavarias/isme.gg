@@ -1,4 +1,5 @@
 import 'source_availability.dart';
+import 'presence.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,7 +23,7 @@ import 'my_list.dart';
 import 'app_preferences.dart';
 import 'whats_new/whats_new_controller.dart';
 
-void main(){ WidgetsFlutterBinding.ensureInitialized(); PaintingBinding.instance.imageCache.maximumSizeBytes=48*1024*1024; PaintingBinding.instance.imageCache.maximumSize=120; runApp(const IsmeApp()); }
+void main(){ WidgetsFlutterBinding.ensureInitialized(); PaintingBinding.instance.imageCache.maximumSizeBytes=48*1024*1024; PaintingBinding.instance.imageCache.maximumSize=120; runApp(const PresenceScope(child:IsmeApp())); }
 class IsmeApp extends StatefulWidget {
   const IsmeApp({super.key});
   @override State<IsmeApp> createState()=>_IsmeAppState();
@@ -424,6 +425,7 @@ class _CinemaHomeState extends State<CinemaHome> {
             navDivider(),
             navButton('Pinoy',pinoyNav,!searching&&section=='Pinoy',()=>showSection('Pinoy'),category:'Pinoy'),
           ])))),
+        const PresenceIndicator(color:CinemaColors.muted),
         SizedBox(width:tv?100:40,child:Align(alignment:Alignment.centerRight,child:IconButton(key:menuAnchor,focusNode:menuNav,tooltip:'Menu',onPressed:openNavMenu,icon:const Icon(Icons.more_vert))))
       ])));
     return HomeBackGuard(locationKey:'$section:$searching:${platform.key}',navigateHome:backToHome,

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../design.dart';
+import '../presence.dart';
 import '../my_list.dart';
 import '../engine.dart';
 import '../platform_rail.dart';
@@ -477,6 +478,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
         const Expanded(child:Text.rich(TextSpan(style:TextStyle(fontSize:26,fontWeight:FontWeight.w800,letterSpacing:-1),children:[
           TextSpan(text:'isme'),TextSpan(text:'.',style:TextStyle(color:CinemaColors.accent)),TextSpan(text:'gg'),
         ]))),
+        const PresenceIndicator(color:CinemaColors.muted),
         IconButton(key:menuAnchor,tooltip:'Menu',onPressed:settings,icon:const Icon(Icons.more_vert)),
       ])),
       Expanded(child:PageStorage(bucket:pageStorage,child:KeyedSubtree(key:ValueKey('$tab:$category:${platform.key}'),child:page))),

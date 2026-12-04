@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_preferences.dart';
+import 'presence.dart';
 import 'back_navigation.dart';
 import 'design.dart';
 import 'engine.dart';
@@ -116,6 +117,7 @@ class _SettingsPageState extends State<SettingsPage>{
           section('General'),
           row(Icons.public,'Availability region',region,subtitle:'Subscription availability and platform listings',trailing:Text(AppPreferences.regions[engine.providerCountry]??engine.providerCountry)),
           if(tv)toggle(Icons.volume_up_outlined,'Navigation sounds','Play a system click when navigating with the remote',AppPreferences.sounds(p),(v)=>saveBool(AppPreferences.soundKey,v)),
+          const PresencePreference(),
           section('Storage & data'),
           row(Icons.cleaning_services_outlined,'Clear catalog cache',()=>run(()async{
             await engine.clearCatalogCache();

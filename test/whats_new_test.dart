@@ -397,6 +397,36 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),29);
   });
+  testWidgets('v0.4.5 mobile shows approved presence modal and acknowledges once',(t)async{
+    final p=await open(t,version:'0.4.5',code:30,saved:{
+      WhatsNewController.acknowledgedKey:29,AppPreferences.fastStartupKey:false,
+    });
+    for(final label in ["You're not watching alone.","What's new in v0.4.5",
+      '3 Online','Example live online indicator','Live online counter',
+      'See how many people are using isme.gg right now.','Privacy first',
+      'No accounts, device identifiers or watch history collected.',
+      'Lightweight by design','No interruptions to your streaming experience.']){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.tap(find.text('Continue watching'));await t.pumpAndSettle();
+    expect(p.getInt(WhatsNewController.acknowledgedKey),30);
+    expect(AppPreferences.fastStartup(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.4.5 TV remote acknowledges focused presence modal',(t)async{
+    final p=await open(t,version:'0.4.5',code:30,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),30);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);

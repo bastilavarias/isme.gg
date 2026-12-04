@@ -4,6 +4,7 @@ import 'dart:io' show File,exit;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ismegg/engine.dart';
+import 'package:ismegg/presence.dart';
 import 'package:ismegg/offline_downloads.dart';
 import 'package:ismegg/offline_ui.dart';
 import 'offline_transport.dart';
@@ -11,6 +12,7 @@ import 'local_player.dart';
 import 'package:ismegg/whats_new/releases/v0_3_0.dart';
 import 'package:ismegg/whats_new/releases/v0_3_2.dart';
 import 'package:ismegg/whats_new/releases/v0_4_2.dart';
+import 'package:ismegg/whats_new/releases/v0_4_5.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'catalog.dart';
@@ -41,7 +43,7 @@ Future<void> main()async{
   final prefs=await SharedPreferences.getInstance();
   try{
     final library=await DesktopLibrary.open(prefs);
-    runApp(DesktopApp(prefs:prefs,catalog:CinemetaDesktopCatalog(library:library),library:library));
+    runApp(PresenceScope(desktop:true,child:DesktopApp(prefs:prefs,catalog:CinemetaDesktopCatalog(library:library),library:library)));
   }catch(_){
     runApp(MaterialApp(theme:DesktopStyle.theme(),home:const Scaffold(body:Center(
       child:Padding(padding:EdgeInsets.all(32),child:Text(
@@ -127,7 +129,11 @@ class _DesktopHomeState extends State<DesktopHome>{
     }
     try{
       // Version-specific owner-approved content on fresh install or upgrade.
-      if(DesktopUpdates.version=='0.4.2'&&(previous==null||DesktopUpdates.isUpgrade(previous,DesktopUpdates.version))){
+      if(DesktopUpdates.version=='0.4.5'&&(previous==null||DesktopUpdates.isUpgrade(previous,DesktopUpdates.version))){
+        if(!canOfferUpdate)return;
+        await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>
+          buildV045(widget.prefs,DesktopUpdates.version,previous!=null,acknowledge));
+      }else if(DesktopUpdates.version=='0.4.2'&&(previous==null||DesktopUpdates.isUpgrade(previous,DesktopUpdates.version))){
         if(!canOfferUpdate)return;
         await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>
           buildV042(widget.prefs,DesktopUpdates.version,previous!=null,acknowledge));
@@ -650,6 +656,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         if(downloads!=null||downloadsError!=null)railButton('Downloads',Icons.download_outlined,false,openDownloads,compact),
       ])),
       railButton('Settings',Icons.settings_outlined,settings,openSettings,compact),
+      PresenceIndicator(compact:compact,color:DesktopStyle.muted),
       if(!compact)const Padding(padding:EdgeInsets.fromLTRB(28,12,14,20),
         child:Align(alignment:Alignment.centerLeft,child:Text('DESKTOP',style:TextStyle(fontSize:10,letterSpacing:2,color:DesktopStyle.muted)))),
       if(compact)const SizedBox(height:12),
@@ -679,6 +686,7 @@ class _DesktopHomeState extends State<DesktopHome>{
               Container(width:36,height:36,decoration:BoxDecoration(color:c,border:Border.all(color:DesktopStyle.line),
                 borderRadius:BorderRadius.circular(4)))]),
           ])),
+        const PresencePreference(),
       ]else if(settingsSection=='Playback')...[
         SwitchListTile(contentPadding:EdgeInsets.zero,
           title:const Text('Autoplay next episode'),
