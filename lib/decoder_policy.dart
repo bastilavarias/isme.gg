@@ -9,7 +9,7 @@ class DecoderPolicy {
   bool fallback({required PlaybackFault fault,required bool decoderStage,
       required int attempts}){
     if(!_native||!decoderStage||fault==PlaybackFault.internal||
-      attempts>=RecoveryBudget.maxAttempts)return false;
+      attempts>=RecoveryBudget.maxTotalAttempts)return false;
     _native=false;return true;
   }
 }

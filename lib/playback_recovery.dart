@@ -12,8 +12,15 @@ class PlaybackFailure implements Exception {
 PlaybackFault classifyPlaybackError(Object error) {
   if (error is PlaybackFailure) return error.kind;
   final text = error.toString().toLowerCase();
-  if (text.contains('403') || text.contains('416') || text.contains('410') ||
-      text.contains('invalid playback origin') || text.contains('cleartext') ||
+  if (text.contains('401') || text.contains('403') || text.contains('416') || text.contains('410') ||
+      text.contains('unauthorized') || text.contains('forbidden') ||
+      text.contains('invalid engine endpoint') || text.contains('invalid engine connection') ||
+      text.contains('invalid stream') || text.contains('engine disconnected') ||
+      text.contains('engine closed') || text.contains('native engine request failed') ||
+      text.contains('invalid playback origin') || text.contains('invalid media endpoint') ||
+      text.contains('playback identity mismatch') || text.contains('episode identity mismatch') ||
+      text.contains('media range response invalid') || text.contains('media range response too long') ||
+      text.contains('native direct unavailable') || text.contains('cleartext') ||
       text.contains('permission denied') || text.contains('unsafe torrent') ||
       text.contains('no space left') || text.contains('cache limit') ||
       text.contains('not enough free device storage')) {
@@ -67,18 +74,23 @@ String safePlaybackDetail(Object error) {
 
 class RecoveryBudget {
   static const maxAttempts = 3;
+  static const maxTotalAttempts = maxAttempts + 1; // One decoder compatibility retry.
   final Map<int, int> _attempts = {};
   int total = 0;
-  void reset() { _attempts.clear(); total = 0; }
-  void record(int index) {
+  int sourceAttempts = 0;
+  void reset() { _attempts.clear(); total = 0; sourceAttempts = 0; }
+  void record(int index, {bool decoderRetry = false}) {
     total++;
+    if (decoderRetry) return;
+    sourceAttempts++;
     _attempts[index] = (_attempts[index] ?? 0) + 1;
   }
+  bool get exhausted => sourceAttempts >= maxAttempts || total >= maxTotalAttempts;
   /// Storage metadata rejection is source-specific. Native storage checks
   /// remain authoritative; provider size hints only rank alternate candidates.
   int? nextForStorage({required int current, required int availableBytes,
       required Iterable<Map<String,dynamic>> candidates, required bool manualSource}) {
-    if (manualSource || total >= maxAttempts || availableBytes <= 0) return null;
+    if (manualSource || exhausted || availableBytes <= 0) return null;
     for (final candidate in candidates) {
       final index=candidate['index'], bytes=candidate['bytes'];
       if (index is int && index >= 0 && index != current && !_attempts.containsKey(index) &&
@@ -88,14 +100,15 @@ class RecoveryBudget {
   }
   int? next({required int current, required PlaybackFault fault,
       required Iterable<int> candidates, required bool manualSource}) {
-    if (total >= maxAttempts || fault == PlaybackFault.internal) return null;
-    if (fault == PlaybackFault.transient && (_attempts[current] ?? 0) < 2) {
-      return current;
+    if (exhausted || fault == PlaybackFault.internal) return null;
+    // Prefer an untried eligible candidate over spending the budget on the same failure.
+    // Explicitly selected media never switches automatically.
+    if (!manualSource) {
+      for (final candidate in candidates) {
+        if (candidate >= 0 && candidate != current && !_attempts.containsKey(candidate)) return candidate;
+      }
     }
-    if (manualSource) return null;
-    for (final candidate in candidates) {
-      if (candidate >= 0 && !_attempts.containsKey(candidate)) return candidate;
-    }
+    if (fault == PlaybackFault.transient && (_attempts[current] ?? 0) < 2) return current;
     return null;
   }
 }

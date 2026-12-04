@@ -2,18 +2,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ismegg/playback_recovery.dart';
 
 void main() {
-  test('transient failure retries once, then advances and stops at budget', () {
+  test('transient failure prefers untried candidates and stops at budget', () {
     final budget = RecoveryBudget()..record(0);
-    int? next() => budget.next(current: 0, fault: PlaybackFault.transient,
+    int? next(int current) => budget.next(current: current, fault: PlaybackFault.transient,
         candidates: [0, 1, 2], manualSource: false);
-    expect(next(), 0);
-    budget.record(0);
-    expect(next(), 1);
+    expect(next(0), 1);
     budget.record(1);
-    expect(budget.next(current: 1, fault: PlaybackFault.transient,
-        candidates: [0, 1, 2], manualSource: false), isNull);
+    expect(next(1), 2);
+    budget.record(2);
+    expect(next(2), isNull);
     budget.reset();
     expect(budget.total, 0);
+    expect(budget.sourceAttempts, 0);
+  });
+
+  test('single candidate can retry once without looping', () {
+    final budget = RecoveryBudget()..record(0);
+    int? next() => budget.next(current: 0, fault: PlaybackFault.transient,
+        candidates: [0], manualSource: false);
+    expect(next(), 0);
+    budget.record(0);
+    expect(next(), isNull);
+  });
+
+  test('compatibility retry leaves source budget intact', () {
+    final budget = RecoveryBudget()..record(0)..record(0, decoderRetry: true);
+    expect(budget.sourceAttempts, 1);
+    expect(budget.total, 2);
+    expect(budget.next(current: 0, fault: PlaybackFault.incompatible,
+        candidates: [0, 1, 2], manualSource: false), 1);
+    budget.record(1);
+    expect(budget.next(current: 1, fault: PlaybackFault.transient,
+        candidates: [0, 1, 2], manualSource: false), 2);
+    budget.record(2);
+    expect(budget.exhausted, isTrue);
+    expect(budget.total, RecoveryBudget.maxTotalAttempts);
   });
 
   test('incompatible source skips used sources without retrying it', () {
@@ -49,5 +72,10 @@ void main() {
     expect(classifyPlaybackError('unsupported decoder'), PlaybackFault.incompatible);
     expect(classifyPlaybackError('Media range response truncated'), PlaybackFault.transient);
     expect(classifyPlaybackError('Source error'), PlaybackFault.unknown);
+    for (final reason in ['Playback identity mismatch','Episode identity mismatch',
+      'Invalid media endpoint','Media range response invalid','Media range response too long',
+      'Invalid stream','Invalid engine endpoint','Engine disconnected','HTTP 401','Forbidden']) {
+      expect(classifyPlaybackError(reason), PlaybackFault.internal);
+    }
   });
 }

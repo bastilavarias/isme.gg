@@ -6,6 +6,7 @@ import 'package:ismegg/engine.dart';
 import 'package:ismegg/media_identity.dart';
 import 'package:ismegg/playback_mascot.dart';
 import 'package:ismegg/playback_selection.dart';
+import 'package:ismegg/playback_recovery.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -49,7 +50,10 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   Future<void> historyWrites=Future.value();
   DesktopEpisode? get nextEpisode=>nextDesktopEpisode(episodes,activeEpisode);
   bool get autoplay=>widget.prefs.getBool('desktop.autoplayNext')??true;
-  bool ready=false,polling=false,opening=false;
+  bool ready=false,polling=false,opening=false,explicitSource=false;
+  final recovery=RecoveryBudget();
+  DateTime? recoveryDeadline;
+  bool get withinRecoveryDeadline=>recoveryDeadline==null||DateTime.now().isBefore(recoveryDeadline!);
   int source=0,generation=0;
   String status='resolving';
   String message='Finding a compatible source';
@@ -66,8 +70,8 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     player=Player();video=VideoController(player);
     subtitles=AutomaticSubtitles.forPlayer(player);
     externalSubtitles=ExternalSubtitleSession(ExternalSubtitleService(),subtitles);
-    errors=player.stream.error.listen((_){
-      if(mounted&&ready&&!opening)unawaited(fail(generation,'Playback failed. Try another source.'));
+    errors=player.stream.error.listen((error){
+      if(mounted&&ready&&!opening)unawaited(fail(generation,'Playback failed. Try another source.',cause:error));
     });
     progress=player.stream.position.listen((position){
       if(!ready||(position.inSeconds-lastSaved).abs()<10)return;
@@ -175,15 +179,20 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     }
   }
   // A failed playback must release the torrent, not keep downloading behind the retry screen.
-  Future<void> fail(int gen,String reason)async{
+  Future<void> fail(int gen,String reason,{Object? cause})async{
     if(!mounted||gen!=generation)return;
     final failureGen=++generation;
     externalSubtitles.reset();
     poll?.cancel();
     final subtitleStop=subtitles.stop();
     final wasReady=ready;
-    if(wasReady)lastSaved=player.state.position.inSeconds;
-    setState((){ready=false;opening=true;status='error';message=reason;});
+    if(wasReady){lastSaved=player.state.position.inSeconds;recoveryDeadline=DateTime.now().add(const Duration(minutes:4));}
+    final next=cause!=null&&withinRecoveryDeadline?recovery.next(current:source,
+      fault:classifyPlaybackError(cause),candidates:sources.whereType<Map>().map((row)=>row['index']).whereType<int>(),
+      manualSource:explicitSource):null;
+    var cleaned=false;
+    setState((){ready=false;activePlaybackSource=null;opening=true;status=next==null?'error':'recovering';
+      message=next==null?reason:'Recovering playback…';});
     if(wasReady)await saveResume();
     if(!mounted||failureGen!=generation)return;
     final current=engine;
@@ -192,15 +201,24 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       await player.stop().timeout(const Duration(seconds:5));
       if(current!=null&&current.connected)await current.request('/api/stop',body:{});
       else if(current!=null){engine=null;await current.close();}
+      cleaned=true;
     }catch(_){
       if(identical(engine,current))engine=null;
       await current?.close();
     }finally{
       if(mounted&&failureGen==generation)setState(()=>opening=false);
     }
+    if(!mounted||failureGen!=generation)return;
+    if(next!=null&&cleaned&&withinRecoveryDeadline){
+      await begin(next,resetBudget:false);
+    }else if(next!=null){
+      setState((){status='error';message=reason;});
+    }
   }
-  Future<void> begin(int index,{String? episode})async{
+  Future<void> begin(int index,{String? episode,bool resetBudget=true,bool manual=false})async{
     if(opening)return;
+    if(resetBudget){recovery.reset();explicitSource=manual;recoveryDeadline=DateTime.now().add(const Duration(minutes:4));}
+    recovery.record(index);
     final gen=++generation;
     externalSubtitles.reset();
     poll?.cancel();countdown?.cancel();
@@ -211,7 +229,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     setState((){source=index;activePlaybackSource=null;ready=false;opening=true;status='resolving';
       preparedEpisode='';
       if(episode!=null&&episode!=activeEpisode){activeEpisode=episode;sources=[];lastSaved=0;}
-      message='Finding a compatible source';peers=0;percent=0;countdownSeconds=0;latestMetrics={};nativeReadyMs=null;decoderOpenMs=null;playRequestMs=null;});
+      message=resetBudget?'Finding a compatible source':'Recovering playback…';peers=0;percent=0;countdownSeconds=0;latestMetrics={};nativeReadyMs=null;decoderOpenMs=null;playRequestMs=null;});
     try{
       await saved;
       await subtitleStop.timeout(const Duration(seconds:3));
@@ -239,17 +257,18 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
         final phase=state['status']?.toString()??'loading';
         setState((){
           latestMetrics=state;
-          status=phase;message=state['message']?.toString()??'Preparing playback';
+          status=phase;message=resetBudget?(state['message']?.toString()??'Preparing playback'):'Recovering playback…';
           if(state['sources'] is List&&(state['sources'] as List).isNotEmpty)sources=state['sources'] as List;
           peers=(state['peers'] as num?)?.toInt()??0;
           percent=((state['progress'] as num?)?.toInt()??0).clamp(0,100).toInt();
         });
         if(phase=='error'||phase=='idle'){
-          await fail(gen,state['error']?.toString()??'Source stopped. Try another source.');
+          await fail(gen,'Source stopped. Retry or choose another.',cause:phase=='error'?state['error']?.toString():null);
           return;
         }
-        if(started.elapsed>const Duration(minutes:2)){
-          await fail(gen,'This source did not provide data in time. Retry or choose another.');
+        if(started.elapsed>const Duration(minutes:2)||!withinRecoveryDeadline){
+          await fail(gen,'This source did not provide data in time. Retry or choose another.',
+            cause:const PlaybackFailure(PlaybackFault.transient,'Media readiness deadline exceeded'));
           return;
         }
         if(phase=='ready'&&state['streamUrl'] is String){
@@ -274,7 +293,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           playRequestMs=playClock.elapsedMilliseconds;
           if(!mounted||gen!=generation)return;
           setState((){activePlaybackSource=ActivePlaybackSource.fromState(state);
-            source=activePlaybackSource?.index??index;ready=true;opening=false;});
+            source=activePlaybackSource?.index??index;ready=true;opening=false;recoveryDeadline=null;});
           externalSubtitles.start(ExternalSubtitleService.mediaId(widget.movie.id,activeEpisode),preference:language);
           monitor(gen,current);
           unawaited(prepareNext(gen,current));
@@ -283,9 +302,10 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
         }
         await Future<void>.delayed(const Duration(milliseconds:500));
       }
-    }catch(_){
+    }catch(error){
       if(mounted&&gen==generation)await fail(gen,
-        'Could not start playback. Check the native engine or try another source.');
+        'Could not start playback. Check the native engine or try another source.',
+        cause:engine?.connected==true?error:null);
     }finally{
       if(mounted&&gen==generation)setState(()=>opening=false);
     }
@@ -298,7 +318,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
         final state=await current.request('/api/state');
         if(!mounted||gen!=generation)return;
         if(state['status']!='ready'){
-          await fail(gen,state['error']?.toString()??'The torrent session stopped.');
+          await fail(gen,'The media session stopped.',cause:state['status']=='error'?state['error']?.toString():null);
         }else if(ready){
           latestMetrics=state;
           unawaited(prepareNext(gen,current));
@@ -363,7 +383,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id))),
       ],if(sources.isNotEmpty||(ready&&activePlaybackSource!=null))PopupMenuButton<int>(
         tooltip:'Playback source',enabled:!opening,
-        onSelected:(i){if(!ready||i!=activePlaybackSource?.index)unawaited(begin(i));},
+        onSelected:(i){if(!ready||i!=activePlaybackSource?.index)unawaited(begin(i,manual:true));},
         itemBuilder:(_)=>[
           if(ready&&activePlaybackSource!=null)
             PopupMenuItem<int>(enabled:false,child:SizedBox(width:340,child:Column(
@@ -410,8 +430,8 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
         ],
         if(status=='error')...[
           const SizedBox(height:16),
-          FilledButton(onPressed:opening?null:()=>unawaited(begin(source)),child:const Text('Retry')),
-          if(source+1<sources.length)TextButton(onPressed:opening?null:()=>unawaited(begin(source+1)),child:const Text('Try next source')),
+          FilledButton(onPressed:opening?null:()=>unawaited(begin(source,manual:explicitSource)),child:const Text('Retry')),
+          if(source+1<sources.length)TextButton(onPressed:opening?null:()=>unawaited(begin(source+1,manual:true)),child:const Text('Try next source')),
         ],
         TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Back to library')),
       ])))));

@@ -203,7 +203,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Map<String,dynamic> audio={}, nativeState={};
   final RecoveryBudget recovery=RecoveryBudget();
   final DecoderPolicy decoderPolicy=DecoderPolicy();
-  bool decoderStage=false;
+  bool decoderStage=false, explicitSource=false;
+  bool get manualSelection=>explicitSource||widget.magnet.isNotEmpty;
   final Stopwatch startupClock=Stopwatch();
   int? nativeReadyMs, probeMs, initializedMs, playRequestedMs, firstAdvanceMs, firstFrameMs;
   bool checkingEngineHealth=false;
@@ -389,7 +390,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     else if(lastPosition>Duration.zero)resume=lastPosition;
   }
   int? nextSource(PlaybackFault fault)=>recovery.next(current:source,fault:fault,
-    candidates:sources.map((row)=>row['index']).whereType<int>(),manualSource:widget.magnet.isNotEmpty);
+    candidates:sources.map((row)=>row['index']).whereType<int>(),manualSource:manualSelection);
   void logFault(Object e){
     lastFault=classifyPlaybackError(e).name;
     final storage=nativeState['storage'];
@@ -404,12 +405,12 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     lastFailureDetail='$detail; stage=$stage; type=$type; selectedBytes=${number(storage is Map?storage['selectedBytes']:null)}; freeBytes=${number(storage is Map?storage['usableBytes']:null)}; reserveBytes=${number(storage is Map?storage['reserveBytes']:null)}; metadataMs=${number(timings is Map?timings['metadataMs']:null)}';
     if(kDebugMode)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup phase=$phase category=$lastFault attempt=${recovery.total} elapsedMs=${startupClock.elapsedMilliseconds} $lastFailureDetail');
   }
-  Future<void> start({int index=0,bool resetBudget=true}) async {
+  Future<void> start({int index=0,bool resetBudget=true,bool manual=false,bool decoderRetry=false}) async {
     if(closed||!mounted)return;
     final old=pending;
     final n=++generation;
     cancelAttempt();subtitleSession.reset();audioRevision++;recommendedAudioId=null;audioTracks=[];watchdog?.cancel();saveTimer?.cancel();hide?.cancel();
-    if(resetBudget){recovery.reset();decoderPolicy.reset(AppPreferences.decoder(widget.history.prefs));lastFault='none';lastFailureDetail=null;wantsPlayback=_foreground;}
+    if(resetBudget){explicitSource=manual;recovery.reset();decoderPolicy.reset(AppPreferences.decoder(widget.history.prefs));lastFault='none';lastFailureDetail=null;wantsPlayback=_foreground;}
     syncPlaybackScreen(wantsPlayback);
     nativeState={};_resetNext();
     setState((){activePlaybackSource=null;busy=true;error=null;progress=0;source=index;controls=true;phase='Opening media';});
@@ -419,12 +420,12 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     }
     if(!active(n))return;
     final cancel=Completer<void>();cancellation=cancel;
-    final job=load(n,index,cancel);
+    final job=load(n,index,cancel,decoderRetry:decoderRetry);
     pending=job;
     await job;
     if(identical(pending,job))pending=null;
   }
-  Future<void> load(int n,int index,Completer<void> cancel) async {
+  Future<void> load(int n,int index,Completer<void> cancel,{bool decoderRetry=false}) async {
     final previous=player;
     if(previous!=null){
       rememberPosition(previous);
@@ -434,7 +435,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     var candidate=index;
     final overall=DateTime.now().add(const Duration(minutes:4));
     while(active(n)){
-      recovery.record(candidate);
+      recovery.record(candidate,decoderRetry:decoderRetry);
+      decoderRetry=false;
       startupClock..reset()..start();
       decoderStage=false;
       transport=decoderPolicy.native?'http':nativeDirect?'direct':'http';
@@ -453,6 +455,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         final fault=classifyPlaybackError(e);
         if(DateTime.now().isBefore(overall)&&decoderPolicy.fallback(fault:fault,decoderStage:decoderStage,attempts:recovery.total)){
           if(kDebugMode)debugPrint('IsmePlayback: Native Cinema fallback to Compatibility');
+          decoderRetry=true;
           setState(()=>phase='Recovering playback');
           continue;
         }
@@ -461,7 +464,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         final next=DateTime.now().isBefore(overall)
           ?(sourceRejected?recovery.nextForStorage(current:source,
               availableBytes:(storage['availableBytes'] as num?)?.toInt()??0,
-              candidates:sources,manualSource:widget.magnet.isNotEmpty):nextSource(fault))
+              candidates:sources,manualSource:manualSelection):nextSource(fault))
           :null;
         if(next==null){
           try{await widget.engine.stop();}catch(_){}
@@ -556,7 +559,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           return;
         }finally{if(!adopted)await disposePlayback(c);}
       }
-      setState((){phase='Preparing media';progress=((state['progress'] as num?)?.round()??0).clamp(0,100).toInt();});
+      setState((){phase=recovery.total>1?'Recovering playback':'Preparing media';progress=((state['progress'] as num?)?.round()??0).clamp(0,100).toInt();});
       // Short readiness polling only during startup; keep the byte-range probe.
       await cancellable(Future<void>.delayed(const Duration(milliseconds:250)),cancel);
     }
@@ -611,7 +614,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     final fault=classifyPlaybackError(failure);
     if(decoderPolicy.fallback(fault:fault,decoderStage:player is NativeCinemaDecoder,attempts:recovery.total)){
       if(kDebugMode)debugPrint('IsmePlayback: runtime fallback to Compatibility');
-      unawaited(start(index:source,resetBudget:false));return;
+      unawaited(start(index:source,resetBudget:false,decoderRetry:true));return;
     }
     final next=nextSource(fault);
     if(next!=null){unawaited(start(index:next,resetBudget:false));return;}
@@ -912,7 +915,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close')),
     ]));
     if(!active(n)||leaving)return;
-    if(index!=null&&(current==null||index!=current.index))await start(index:index);else showControls();
+    if(index!=null&&(current==null||index!=current.index))await start(index:index,manual:true);else showControls();
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     _foreground=state==AppLifecycleState.resumed;
@@ -960,7 +963,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       if(!widget.engine.tv&&nativeState['qualityPolicy'] is String)'Quality preference':nativeState['qualityPolicy'] as String,
       if(adaptiveBuffering)'Adaptive buffer':'${startupBufferTargetMs} ms target / ${startupBufferHoldMs} ms hold',
       if(adaptiveBuffering)'Buffer urgency / stalls':'$bufferUrgent / $rebufferCount',
-      'Phase':phase,'Attempts':'${recovery.total}/${RecoveryBudget.maxAttempts}',
+      'Phase':phase,'Attempts':'${recovery.total}/${RecoveryBudget.maxTotalAttempts}',
       'Last error':lastFault,'Engine':nativeState['status']?.toString()??'—',
       if(lastFailureDetail!=null)'Failure detail':lastFailureDetail!,
       'Resolution':v==null?'—':'${v.size.width.round()} × ${v.size.height.round()}',
@@ -1153,7 +1156,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         if(busy||leaving)loadingView(caption:loadingCaption,pose:mascotPose,percentage:mascotProgress,showPeers:true),
         if(error!=null&&!leaving)Center(child:Padding(padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
           PlaybackMascot(pose:IsmePlaybackPose.failed,size:(MediaQuery.sizeOf(context).height*.22).clamp(48.0,120.0).toDouble()),
-          Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:()=>start(index:source),child:const Text('Retry')),
+          Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:()=>start(index:source,manual:explicitSource),child:const Text('Retry')),
           if(sources.length>1)TextButton(focusNode:otherSourceFocus,onPressed:chooseSource,child:const Text('Other source'))
         ]))),
         if(c!=null&&!leaving)ValueListenableBuilder<VideoPlayerValue>(valueListenable:c,builder:(_,v,__){

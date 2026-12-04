@@ -35,7 +35,7 @@ void main(){
     final policy=DecoderPolicy()..reset('cinema');
     expect(policy.fallback(fault:PlaybackFault.internal,decoderStage:true,attempts:1),isFalse);
     expect(policy.fallback(fault:PlaybackFault.transient,decoderStage:false,attempts:1),isFalse);
-    expect(policy.fallback(fault:PlaybackFault.incompatible,decoderStage:true,attempts:3),isFalse);
+    expect(policy.fallback(fault:PlaybackFault.incompatible,decoderStage:true,attempts:RecoveryBudget.maxTotalAttempts),isFalse);
     expect(policy.native,isTrue);
     expect(policy.fallback(fault:PlaybackFault.incompatible,decoderStage:true,attempts:1),isTrue);
     expect(policy.native,isFalse);
