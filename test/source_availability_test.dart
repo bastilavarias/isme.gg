@@ -78,11 +78,11 @@ void main() {
     expect(visits, ['imdb:tt1254207', 'imdb:tt1234567:s3:e30']);
     old.complete('found');
     await tester.pump();
-    expect(find.text('Checking source…'), findsOneWidget);
-    expect(find.text('Source found'), findsNothing);
+    expect(find.text('Checking availability…'), findsOneWidget);
+    expect(find.text('Playback unverified'), findsNothing);
     current.complete('limited');
     await tester.pumpAndSettle();
-    expect(find.text('Limited source availability'), findsOneWidget);
+    expect(find.text('Limited availability · unverified'), findsOneWidget);
     expect(find.byIcon(Icons.refresh), findsNothing);
   });
 
@@ -98,19 +98,19 @@ void main() {
     final height = tester.getSize(indicator).height;
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump(const Duration(milliseconds: 4699));
-    expect(find.text('Checking source…'), findsOneWidget);
+    expect(find.text('Checking availability…'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 1));
-    expect(find.text('Availability not verified'), findsOneWidget);
+    expect(find.text('Unable to verify availability'), findsOneWidget);
     expect(tester.getSize(indicator).height, height);
     stalled.complete('found');
     await tester.pumpAndSettle();
-    expect(find.text('Availability not verified'), findsOneWidget);
+    expect(find.text('Unable to verify availability'), findsOneWidget);
     await tester.tap(find.byIcon(Icons.refresh));
     await tester.pump();
-    expect(find.text('Checking source…'), findsOneWidget);
+    expect(find.text('Checking availability…'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-    expect(find.text('No source currently found'), findsOneWidget);
+    expect(find.text('No results found'), findsOneWidget);
     expect(tester.getSize(indicator).height, height);
     expect(calls, 2);
     expect(tester.takeException(), isNull);
@@ -124,13 +124,13 @@ void main() {
       SourceAvailabilityIndicator(mediaKey: key, service: service, comingSoon: upcoming,
         lookup: () { calls++; return result.future; })));
     await tester.pumpWidget(view('a'));
-    expect(find.text('Checking source…'), findsOneWidget);
+    expect(find.text('Checking availability…'), findsOneWidget);
     expect(tester.getSize(find.byType(SourceAvailabilityIndicator)).height, 20);
     await tester.pump(const Duration(milliseconds: 301));
     await tester.pump();
     result.complete('found');
     await tester.pumpAndSettle();
-    expect(find.text('Source found'), findsOneWidget);
+    expect(find.text('Playback unverified'), findsOneWidget);
     await tester.pumpWidget(view('b', upcoming: true));
     expect(find.text('Coming soon'), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));

@@ -142,7 +142,7 @@ class DesktopMetadata {
         final genreIds=row['genre_ids'] is List?row['genre_ids'] as List:const [];
         return Movie(id:'imdb:$imdb',tmdbId:id,title:title,type:kind=='tv'?(isJapaneseAnimation(row)?'Anime':'Series'):'Movie',
           animeFilm:kind=='movie'&&isJapaneseAnimation(row),
-          year:date.length>=4?date.substring(0,4):'',description:(row['overview']??'').toString(),
+          year:date.length>=4?date.substring(0,4):'',releaseDate:date,description:(row['overview']??'').toString(),
           poster:artwork(row['poster_path']),backdrop:artwork(row['backdrop_path'],size:'w1280'),
           genre:genreIds.map((g)=>genreNames[g]).whereType<String>().join(', '));
       }catch(_){return null;}

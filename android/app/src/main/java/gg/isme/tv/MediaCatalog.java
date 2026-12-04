@@ -106,6 +106,7 @@ final class MediaCatalog {
             if (!meta.isNull("runtime")) movie.put("runtime", meta.optString("runtime", ""));
             movie.put("year", meta.optString("releaseInfo", "").matches("^\\d{4}.*")
                 ? Integer.parseInt(meta.optString("releaseInfo").substring(0, 4)) : JSONObject.NULL);
+            movie.put("releaseDate", meta.optString("released", ""));
             movie.put("poster", meta.optString("poster", ""));
             movie.put("backdrop", meta.optString("background", ""));
             if(!meta.isNull("imdbRating"))movie.put("ratingLabel",meta.optString("imdbRating",""));

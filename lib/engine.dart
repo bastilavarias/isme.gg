@@ -26,22 +26,37 @@ List<Movie> editorialFallbackMovies(String key,List<Movie> movies){
 
 class Movie {
   final String id, title, description, poster, backdrop;
-  final String year, genre, runtime, rating;
+  final String year, genre, runtime, rating, releaseDate;
   final int tmdbId;
   final String type, episodeTitle;
   final bool pinoy,animeFilm;
   bool get episodic=>type=='Series'||type=='Anime';
   bool get isEpisode=>episodic&&RegExp(r'^(imdb:tt[0-9]{7,10}|tmdb:tv:[1-9][0-9]{0,8}):s[0-9]{1,5}:e[0-9]{1,5}$').hasMatch(id);
-  const Movie({required this.id, required this.title, this.description = '', this.poster = '', this.backdrop = '', this.year = '', this.genre = '', this.runtime = '', this.rating = '', this.tmdbId = 0, this.type='Movie', this.episodeTitle='',this.pinoy=false,this.animeFilm=false});
+  const Movie({required this.id, required this.title, this.description = '', this.poster = '', this.backdrop = '', this.year = '', this.releaseDate = '', this.genre = '', this.runtime = '', this.rating = '', this.tmdbId = 0, this.type='Movie', this.episodeTitle='',this.pinoy=false,this.animeFilm=false});
   static String _field(dynamic value) => value == null ? '' : value.toString().trim();
   static String _genre(dynamic value) => value is List ? value.take(2).map(_field).where((s)=>s.isNotEmpty).join(', ') : _field(value);
   String get metadata => [type,genre,year,runtime,rating].where((s)=>s.isNotEmpty).join(' · ');
   factory Movie.fromJson(Map<String, dynamic> j) => Movie(
     id: j['id']?.toString() ?? '', title: j['title']?.toString() ?? '',
     description: j['description']?.toString() ?? '', poster: MediaIdentity.artwork(_field(j['id']), _field(j['poster'])),
-    backdrop: MediaIdentity.artwork(_field(j['id']), _field(j['backdrop'])), year: _field(j['year']), genre: _genre(j['genres']??j['genre']), runtime: _field(j['runtime']), rating: _field(j['ratingLabel']??j['rating']), tmdbId: int.tryParse(_field(j['tmdbId']))??0, type: const ['Series','Anime'].contains(j['type'])?j['type'] as String:'Movie', episodeTitle:_field(j['episodeTitle']),pinoy:j['pinoy']==true,animeFilm:j['animeFilm']==true);
-  Map<String, dynamic> toJson() => {'id':id,'title':title,'description':description,'poster':poster,'backdrop':backdrop,'year':year,'genre':genre,'runtime':runtime,'ratingLabel':rating,'tmdbId':tmdbId,'type':type,'episodeTitle':episodeTitle,'pinoy':pinoy,'animeFilm':animeFilm};
+    backdrop: MediaIdentity.artwork(_field(j['id']), _field(j['backdrop'])), year: _field(j['year']), releaseDate: _field(j['releaseDate']), genre: _genre(j['genres']??j['genre']), runtime: _field(j['runtime']), rating: _field(j['ratingLabel']??j['rating']), tmdbId: int.tryParse(_field(j['tmdbId']))??0, type: const ['Series','Anime'].contains(j['type'])?j['type'] as String:'Movie', episodeTitle:_field(j['episodeTitle']),pinoy:j['pinoy']==true,animeFilm:j['animeFilm']==true);
+  Map<String, dynamic> toJson() => {'id':id,'title':title,'description':description,'poster':poster,'backdrop':backdrop,'year':year,'releaseDate':releaseDate,'genre':genre,'runtime':runtime,'ratingLabel':rating,'tmdbId':tmdbId,'type':type,'episodeTitle':episodeTitle,'pinoy':pinoy,'animeFilm':animeFilm};
   String get art => backdrop.isNotEmpty ? backdrop : poster;
+  /// Only a known future calendar date (or future year) establishes coming soon.
+  bool comingSoonAt(DateTime now) {
+    if (episodic) return false;
+    final raw=releaseDate.trim();
+    final match=RegExp(r'^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:$|T)').firstMatch(raw);
+    if(match!=null){
+      final y=int.parse(match[1]!),m=int.parse(match[2]!),d=int.parse(match[3]!);
+      final date=DateTime(y,m,d);
+      if(date.year==y&&date.month==m&&date.day==d) {
+        return date.isAfter(DateTime(now.year,now.month,now.day));
+      }
+    }
+    final y=int.tryParse(year);
+    return y!=null&&y>now.year;
+  }
 }
 class Season {
   final int number;
@@ -229,6 +244,7 @@ class NativeEngine {
   Map<String,dynamic> offlineRequest(Movie movie)=>{'id':movie.id,'title':movie.title,'year':movie.year,'sourceIndex':0,
     if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken};
   Future<String> checkSourceAvailability(Movie movie) async {
+    if (movie.comingSoonAt(DateTime.now())) return 'comingSoon';
     if (movie.episodic && !movie.isEpisode) return 'unverified';
     if (!MediaIdentity.valid(movie.id, episodic: movie.episodic, tmdbId: movie.tmdbId)) {
       return 'unverified';

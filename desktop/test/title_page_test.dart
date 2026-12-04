@@ -77,7 +77,7 @@ void main(){
     final before=tester.getRect(play);
     await tester.pump(const Duration(milliseconds:300));
     await tester.pumpAndSettle();
-    expect(find.text('Source found'),findsOneWidget);
+    expect(find.text('Playback unverified'),findsOneWidget);
     expect(tester.getRect(play),before);
     expect(find.text('Overview'),findsNothing);
     expect(find.text('Resume'),findsOneWidget);
@@ -92,7 +92,7 @@ void main(){
     expect(find.text('In My List'),findsOneWidget);
     tester.view.physicalSize=const Size(617,741);
     await tester.pumpAndSettle();
-    expect(find.text('Source found'),findsOneWidget);
+    expect(find.text('Playback unverified'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
   testWidgets('series selects saved season and resumes the exact episode',(tester)async{
@@ -107,7 +107,7 @@ void main(){
     await tester.pumpAndSettle();
     await tester.pump(const Duration(milliseconds:300));
     await tester.pumpAndSettle();
-    expect(find.text('Limited source availability'),findsOneWidget);
+    expect(find.text('Limited availability · unverified'),findsOneWidget);
     expect(checked,['tt1234568:2:1']);
     expect(find.text('Resume S2 E1'),findsOneWidget);
     expect(find.text('Season 2'),findsOneWidget);

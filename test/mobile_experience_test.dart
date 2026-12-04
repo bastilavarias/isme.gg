@@ -151,11 +151,11 @@ void main(){
     await tester.pump(const Duration(milliseconds:300));
     await tester.pumpAndSettle();
     expect(tester.getRect(play),original);
-    expect(find.text('Source found'),findsOneWidget);
+    expect(find.text('Playback unverified'),findsOneWidget);
     expect(engine.availabilityIds,[MobileTestEngine.film.id]);
     tester.view.physicalSize=const Size(780,360);
     await tester.pumpAndSettle();
-    expect(find.text('Source found'),findsOneWidget);
+    expect(find.text('Playback unverified'),findsOneWidget);
     expect(tester.widget<FilledButton>(play).onPressed,isNotNull);
     expect(tester.takeException(),isNull);
   });
@@ -177,7 +177,7 @@ void main(){
     expect(find.text('Pilot 2'),findsOneWidget);
     await tester.pump(const Duration(milliseconds:300));
     await tester.pumpAndSettle();
-    expect(find.text('Limited source availability'),findsOneWidget);
+    expect(find.text('Limited availability · unverified'),findsOneWidget);
     expect(engine.availabilityIds.last,'imdb:tt1234568:s2:e1');
     await tester.pumpWidget(const SizedBox.shrink());
   });

@@ -62,7 +62,7 @@ void main(){
     await tester.pump(const Duration(milliseconds:300));
     await tester.pumpAndSettle();
     expect(engine.checked.last,'tmdb:tv:123:s1:e2');
-    expect(find.text('Limited source availability'),findsOneWidget);
+    expect(find.text('Limited availability · unverified'),findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
     expect(width(2),100);
@@ -104,7 +104,7 @@ void main(){
     await tester.pump(const Duration(milliseconds:300));
     await tester.pumpAndSettle();
     expect(engine.checked.last,'tmdb:tv:124:s2:e1');
-    expect(find.text('Source found'),findsOneWidget);
+    expect(find.text('Playback unverified'),findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

@@ -157,6 +157,7 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
         'id':'imdb:$id','title':title,'type':type=='series'?'Series':'Movie',
         'poster':desktopPosterUrl(image(row['poster'])),'backdrop':image(row['background']),
         'description':field(row['description']),'year':field(row['releaseInfo']??row['year']),
+        'releaseDate':field(row['released']),
         'genre':(row['genres']??row['genre']) is List
           ?((row['genres']??row['genre']) as List).map(field).where((g)=>g.isNotEmpty).join(', ')
           :field(row['genres']??row['genre']),'rating':field(row['imdbRating']),

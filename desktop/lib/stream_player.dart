@@ -5,6 +5,7 @@ import 'package:ismegg/design.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/media_identity.dart';
 import 'package:ismegg/playback_mascot.dart';
+import 'package:ismegg/playback_loading_caption.dart';
 import 'package:ismegg/playback_selection.dart';
 import 'package:ismegg/playback_recovery.dart';
 import 'package:media_kit/media_kit.dart';
@@ -405,7 +406,9 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
         PlaybackMascot(pose:pose,size:160),
         const SizedBox(height:20),
-        Text(message,textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge),
+        if(status=='error'||status=='completed')
+          Text(message,textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge)
+        else PlaybackLoadingCaption(caption:message,style:Theme.of(context).textTheme.titleLarge),
         if(status!='error'&&status!='completed')...[
           const SizedBox(height:18),SizedBox(width:240,child:LinearProgressIndicator(
             value:percent>0?percent/100:null)),

@@ -559,7 +559,7 @@ class Details extends StatelessWidget {
       IconButton(onPressed:()=>Navigator.maybePop(context),icon:const Icon(Icons.arrow_back)),
       Expanded(child:Align(alignment:Alignment.bottomLeft,child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:650),child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(movie.title,style:TextStyle(fontWeight:FontWeight.w800,fontSize:engine.tv?44:34)),const SizedBox(height:8),Text(movie.year),
-        SourceAvailabilityIndicator(mediaKey:movie.id,lookup:()=>engine.checkSourceAvailability(movie),allowRetry:!engine.tv),
+        SourceAvailabilityIndicator(mediaKey:movie.id,lookup:()=>engine.checkSourceAvailability(movie),comingSoon:movie.comingSoonAt(DateTime.now()),allowRetry:!engine.tv),
         const SizedBox(height:12),Text(movie.description,style:const TextStyle(fontSize:16)),const SizedBox(height:22),
         Wrap(spacing:12,runSpacing:8,children:[
           FilledButton.icon(autofocus:true,onPressed:(){

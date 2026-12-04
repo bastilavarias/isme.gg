@@ -7,6 +7,7 @@ import 'cinema_decoder.dart';
 import 'decoder_policy.dart';
 import 'playback_screen_guard.dart';
 import 'playback_mascot.dart';
+import 'playback_loading_caption.dart';
 import 'adaptive_buffering.dart';
 import 'player_preferences.dart';
 import 'subtitle_session.dart';
@@ -1009,8 +1010,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         PlaybackMascot(pose:pose,size:size),
         if(percentage!=null)Text(percentage,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w600)),
         const SizedBox(height:8),
-        Semantics(liveRegion:true,child:AnimatedSwitcher(duration:motion,child:Text(caption,key:ValueKey(caption),
-          textAlign:TextAlign.center,style:TextStyle(fontSize:widget.engine.tv?16:14,color:CinemaColors.muted)))),
+        PlaybackLoadingCaption(caption:caption,style:TextStyle(fontSize:widget.engine.tv?16:14,color:CinemaColors.muted)),
         if(peerLabel!=null)...[
           const SizedBox(height:8),
           Text(peerLabel,textAlign:TextAlign.center,style:TextStyle(

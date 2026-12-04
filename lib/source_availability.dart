@@ -13,10 +13,10 @@ enum SourceAvailability {
     _ => const Duration(minutes: 2),
   };
   String get label => switch(this) {
-    found => 'Source found',
-    limited => 'Limited source availability',
-    unavailable => 'No source currently found',
-    unverified => 'Availability not verified',
+    found => 'Playback unverified',
+    limited => 'Limited availability · unverified',
+    unavailable => 'No results found',
+    unverified => 'Unable to verify availability',
     comingSoon => 'Coming soon',
   };
 }
@@ -26,7 +26,7 @@ class SourceAvailabilityService {
   SourceAvailabilityService({this.persist = true, DateTime Function()? clock})
     : clock = clock ?? DateTime.now;
   static final shared = SourceAvailabilityService();
-  static const _storageKey = 'source.availability.v1';
+  static const _storageKey = 'source.availability.v2';
   final bool persist;
   final DateTime Function() clock;
   final _cache = <String, ({SourceAvailability status, DateTime until})>{};
@@ -134,7 +134,7 @@ class _SourceAvailabilityIndicatorState extends State<SourceAvailabilityIndicato
     final retry = widget.allowRetry && (status == SourceAvailability.unavailable || status == SourceAvailability.unverified);
     final content = Row(mainAxisSize: MainAxisSize.min, children: [
       Icon(switch(status) {
-        SourceAvailability.found => Icons.check_circle_outline,
+        SourceAvailability.found => Icons.info_outline,
         SourceAvailability.limited => Icons.info_outline,
         SourceAvailability.unavailable => Icons.info_outline,
         SourceAvailability.unverified => Icons.help_outline,
@@ -142,7 +142,7 @@ class _SourceAvailabilityIndicatorState extends State<SourceAvailabilityIndicato
         null => Icons.hourglass_empty,
       }, size: 13, color: color),
       const SizedBox(width: 5),
-      Flexible(child: Text(status?.label ?? 'Checking source…', maxLines: 1,
+      Flexible(child: Text(status?.label ?? 'Checking availability…', maxLines: 1,
         overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: color))),
       if (retry) ...[const SizedBox(width: 7), Icon(Icons.refresh, size: 13, color: color)],
     ]);

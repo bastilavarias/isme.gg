@@ -105,7 +105,7 @@ class _MobileDetailsState extends State<MobileDetails>{
         const SizedBox(height:8),Text(movie.metadata,style:const TextStyle(fontSize:12,color:CinemaColors.muted)),
         if(statusMedia!=null)SourceAvailabilityIndicator(mediaKey:statusMedia.id,
           lookup:()=>widget.engine.checkSourceAvailability(statusMedia),
-          comingSoon:knownEpisode!=null&&!aired(knownEpisode,now)),
+          comingSoon:statusMedia.comingSoonAt(now)||(knownEpisode!=null&&!aired(knownEpisode,now))),
         const SizedBox(height:18),
         Row(children:[
           Expanded(child:FilledButton.icon(onPressed:playable==null||opening?null:()=>play(playable),icon:const Icon(Icons.play_arrow),

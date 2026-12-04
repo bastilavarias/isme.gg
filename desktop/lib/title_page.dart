@@ -183,7 +183,7 @@ class _DesktopTitlePageState extends State<DesktopTitlePage> {
       if(availabilityCheck!=null&&widget.playbackAvailable&&(!isSeries||selected!=null))
         Padding(padding:const EdgeInsets.only(top:5),child:SourceAvailabilityIndicator(
           key:_availabilityIndicatorKey,mediaKey:'${m.id}:${selected?.id??""}',lookup:()=>availabilityCheck(selected?.id??''),
-          comingSoon:selected!=null&&!airDateHasPassed(selected.airDate,DateTime.now()))),
+          comingSoon:m.comingSoonAt(DateTime.now())||(selected!=null&&!airDateHasPassed(selected.airDate,DateTime.now())))),
       if(!widget.playbackAvailable)const Padding(padding:EdgeInsets.only(top:12),
         child:Text('Online playback requires the native desktop engine.',
           style:TextStyle(fontSize:13,color:DesktopStyle.muted))),
