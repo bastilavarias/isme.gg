@@ -12,7 +12,7 @@ docker compose up -d --build
 curl http://127.0.0.1:18768/healthz
 ```
 
-Host-based tunnel origin: `http://127.0.0.1:18768`. If the tunnel runs inside Docker, configure it to reach the service through a shared Docker network instead; loopback inside a tunnel container is not the host. Do not expose the raw port publicly. Set `PRESENCE_PORT` if the host port conflicts. The external tunnel hostname is configured separately by the owner.
+Host-based tunnel origin defaults to `http://127.0.0.1:18768`. For a LAN-based tunnel, set `PRESENCE_BIND_IP` in the local `.env` file to the server's LAN IP and recreate the container with `docker compose up -d`. Use that IP with port 18768 as the origin. If the tunnel runs inside Docker, configure it to reach the service through a shared Docker network instead; loopback inside a tunnel container is not the host. Do not expose the raw port publicly. Set `PRESENCE_PORT` if the host port conflicts. The external tunnel hostname is configured separately by the owner.
 
 ## API
 
