@@ -1,3 +1,4 @@
+import '../source_availability.dart';
 import 'package:flutter/material.dart';
 import '../design.dart';
 import '../bookmark_button.dart';
@@ -83,8 +84,13 @@ class _MobileDetailsState extends State<MobileDetails>{
     final resumed=widget.library.resumeFor(movie);
     final resumedId=resumed==null?null:EpisodeIdentity.parse(resumed);
     final playLabel=opening?'Opening…':resumed!=null?(resumedId==null?'Resume':'Resume S${resumedId.season} E${resumedId.episode}'):movie.episodic?'Play episode':'Watch now';
-    final first=episodes.where((e)=>aired(e,DateTime.now())).firstOrNull;
+    final now=DateTime.now();
+    final first=episodes.where((e)=>aired(e,now)).firstOrNull;
     final playable=resumed??(movie.episodic?(first==null||season==null?null:episodeMovie(movie,season!,first)):movie);
+    final upcoming=playable==null?episodes.firstOrNull:null;
+    final statusMedia=upcoming!=null&&season!=null?episodeMovie(movie,season!,upcoming):playable;
+    final knownEpisode=resumedId!=null&&resumedId.season==season
+      ?episodes.where((e)=>e.number==resumedId.episode).firstOrNull:upcoming;
     final landscape=MediaQuery.sizeOf(context).width>MediaQuery.sizeOf(context).height;
     return BackNavigationScope(child:Scaffold(body:SafeArea(child:CustomScrollView(slivers:[
       SliverToBoxAdapter(child:Stack(children:[
@@ -97,6 +103,9 @@ class _MobileDetailsState extends State<MobileDetails>{
       SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,0,16,20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         Text(movie.title,style:const TextStyle(fontSize:29,height:1.12,fontWeight:FontWeight.w800)),
         const SizedBox(height:8),Text(movie.metadata,style:const TextStyle(fontSize:12,color:CinemaColors.muted)),
+        if(statusMedia!=null)SourceAvailabilityIndicator(mediaKey:statusMedia.id,
+          lookup:()=>widget.engine.checkSourceAvailability(statusMedia),
+          comingSoon:knownEpisode!=null&&!aired(knownEpisode,now)),
         const SizedBox(height:18),
         Row(children:[
           Expanded(child:FilledButton.icon(onPressed:playable==null||opening?null:()=>play(playable),icon:const Icon(Icons.play_arrow),

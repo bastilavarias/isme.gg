@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ismegg/engine.dart';
+import 'package:ismegg/source_availability.dart';
 import 'package:ismegg_desktop/catalog.dart';
 import 'package:ismegg_desktop/desktop_style.dart';
 import 'package:ismegg_desktop/episode_model.dart';
@@ -18,6 +19,12 @@ class TitleTestCatalog extends CinemetaDesktopCatalog{
 }
 
 void main(){
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    // Restore the process-wide cache outside the per-test fake clock.
+    await SourceAvailabilityService.shared.check(
+      '', () async => throw StateError('Unexpected lookup'), isCurrent: () => false);
+  });
   const movie=Movie(id:'imdb:tt1234567',title:'Example film',year:'2026',
     genre:'Action, Drama',description:'A long cinematic synopsis to test the responsive layout.');
   const series=Movie(id:'imdb:tt1234568',title:'Example series',type:'Series',year:'2024',
@@ -37,10 +44,12 @@ void main(){
     catalog=TitleTestCatalog();
   });
   tearDown(()=>catalog.close());
-  Widget page(Movie title,Future<void> Function(String) onPlay)=>MaterialApp(
+  Widget page(Movie title,Future<void> Function(String) onPlay,
+    {Future<String> Function(String)? availability})=>MaterialApp(
     theme:DesktopStyle.theme(),home:Scaffold(body:DesktopTitlePage(
       movie:title,prefs:prefs,initialSaved:false,playbackAvailable:true,catalog:catalog,
       onSave:()async=>true,onPlay:onPlay,onBack:(){},related:const [other],
+      availabilityCheck:availability,
       relatedPoster:(m)=>Text(m.title),
     )));
   void viewport(WidgetTester tester,Size size){
@@ -59,8 +68,17 @@ void main(){
   testWidgets('movie hero offers resume and always shows recommendations',(tester)async{
     viewport(tester,const Size(1360,850));
     String? played;
-    await tester.pumpWidget(page(movie,(episode)async{played=episode;}));
+    await tester.pumpWidget(page(movie,(episode)async{played=episode;},
+      availability:(episode) async {
+        expect(episode,isEmpty);
+        return 'found';
+      }));
+    final play=find.text('Resume');
+    final before=tester.getRect(play);
+    await tester.pump(const Duration(milliseconds:300));
     await tester.pumpAndSettle();
+    expect(find.text('Source found'),findsOneWidget);
+    expect(tester.getRect(play),before);
     expect(find.text('Overview'),findsNothing);
     expect(find.text('Resume'),findsOneWidget);
     expect(find.text('Continue from 20m'),findsOneWidget);
@@ -74,13 +92,23 @@ void main(){
     expect(find.text('In My List'),findsOneWidget);
     tester.view.physicalSize=const Size(617,741);
     await tester.pumpAndSettle();
+    expect(find.text('Source found'),findsOneWidget);
     expect(tester.takeException(),isNull);
   });
   testWidgets('series selects saved season and resumes the exact episode',(tester)async{
     viewport(tester,const Size(1100,850));
     String? played;
-    await tester.pumpWidget(page(series,(episode)async{played=episode;}));
+    final checked=<String>[];
+    await tester.pumpWidget(page(series,(episode)async{played=episode;},
+      availability:(episode) async {
+        checked.add(episode);
+        return 'limited';
+      }));
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds:300));
+    await tester.pumpAndSettle();
+    expect(find.text('Limited source availability'),findsOneWidget);
+    expect(checked,['tt1234568:2:1']);
     expect(find.text('Resume S2 E1'),findsOneWidget);
     expect(find.text('Season 2'),findsOneWidget);
     await tester.tap(find.text('Resume S2 E1'));

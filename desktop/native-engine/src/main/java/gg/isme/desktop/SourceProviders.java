@@ -41,5 +41,42 @@ final class SourceProviders {
         return Collections.emptyList();
     }
 
+    // Metadata-only inspection. An incomplete provider scan is never a negative result.
+    static <T> String inspect(Lookup<T> lookup, java.util.function.Predicate<T> reportedSeed,
+                              long budgetMillis) {
+        return inspectUntil(lookup, reportedSeed, deadlineAfter(budgetMillis));
+    }
+
+    static long deadlineAfter(long millis) {
+        return System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(millis);
+    }
+
+    static int remainingTimeout(long deadline, int maximumMillis) throws java.io.IOException {
+        if (deadline == 0) return maximumMillis;
+        long remaining = deadline - System.nanoTime();
+        if (remaining <= 0 || Thread.currentThread().isInterrupted())
+            throw new java.io.InterruptedIOException("Discovery deadline exceeded or interrupted");
+        return (int) Math.max(1, Math.min(maximumMillis,
+            java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(remaining)));
+    }
+
+    static <T> String inspectUntil(Lookup<T> lookup, java.util.function.Predicate<T> reportedSeed,
+                                   long deadline) {
+        boolean incomplete = false;
+        for (Provider provider : Provider.values()) {
+            if (Thread.currentThread().isInterrupted() || System.nanoTime() >= deadline) return "unverified";
+            try {
+                List<T> rows = lookup.resolve(provider);
+                if (Thread.currentThread().isInterrupted() || System.nanoTime() >= deadline) return "unverified";
+                if (rows == null) { incomplete = true; continue; }
+                if (!rows.isEmpty()) return rows.stream().anyMatch(reportedSeed) ? "found" : "limited";
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return "unverified";
+            } catch (Exception e) { incomplete = true; }
+        }
+        return incomplete ? "unverified" : "unavailable";
+    }
+
     private SourceProviders() {}
 }

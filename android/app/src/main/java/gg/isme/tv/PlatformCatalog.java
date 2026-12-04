@@ -100,12 +100,16 @@ final class PlatformCatalog {
         return items;
     }
     String movieImdb(int tmdb,String token)throws Exception{
+        return movieImdb(tmdb, token, 0);
+    }
+
+    String movieImdb(int tmdb,String token,long deadline)throws Exception{
         if(tmdb<=0)throw new IllegalArgumentException("Invalid movie ID");
         String key="movie:"+tmdb;
         CatalogCache.Entry saved=cache.read("external_ids",key);
         String imdb=saved==null?"":saved.data.optString("imdb","");
         if(saved!=null&&saved.fresh(7*CatalogCache.DAY)&&imdb.matches("tt[0-9]{7,10}"))return imdb;
-        JSONObject data=WatchProviders.get("/movie/"+tmdb+"/external_ids",token);
+        JSONObject data=WatchProviders.get("/movie/"+tmdb+"/external_ids",token,deadline);
         if(data.optInt("id",0)!=tmdb)throw new IOException("Movie metadata identity mismatch");
         imdb=data.optString("imdb_id","");
         if(!imdb.matches("tt[0-9]{7,10}"))throw new IOException("No IMDb mapping for this movie");

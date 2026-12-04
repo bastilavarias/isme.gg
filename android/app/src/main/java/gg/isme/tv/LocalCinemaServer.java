@@ -43,6 +43,10 @@ final class LocalCinemaServer {
     private final HomeCatalog home;
     private final SubtitleSupport subtitles = new SubtitleSupport();
     private final ExecutorService workers = Executors.newFixedThreadPool(8);
+    private static final java.util.regex.Pattern EPISODE_ID = java.util.regex.Pattern.compile(
+        "^(imdb:tt[0-9]{7,10}|tmdb:tv:[1-9][0-9]{0,8}):s([0-9]{1,5}):e([0-9]{1,5})$");
+    private final ExecutorService availabilityWorkers = new ThreadPoolExecutor(
+        0, 2, 15, TimeUnit.SECONDS, new SynchronousQueue<>());
     // Slow remote caption requests must not occupy streaming workers or queue indefinitely.
     private final ExecutorService subtitleWorkers = new ThreadPoolExecutor(
         0, 3, 30, TimeUnit.SECONDS, new SynchronousQueue<>());
@@ -205,6 +209,22 @@ final class LocalCinemaServer {
             if(path.equals("/api/platform/movie-id")&&method.equals("POST")){
                 JSONObject body=new JSONObject(new String(data,StandardCharsets.UTF_8));
                 sendJson(out,200,new JSONObject().put("imdb",platforms.movieImdb(body.optInt("tmdbId",0),body.optString("token",""))));return;
+            }
+            if (path.equals("/api/availability") && method.equals("POST")) {
+                handedOff.set(true);
+                try {
+                    availabilityWorkers.execute(() -> {
+                        try (Socket close = client) {
+                            sendJson(out, 200, new JSONObject().put("status", sourceAvailability(data)));
+                        } catch (Exception ignored) {
+                            // The client may have closed the details request.
+                        }
+                    });
+                } catch (RejectedExecutionException busy) {
+                    handedOff.set(false);
+                    sendJson(out, 200, new JSONObject().put("status", "unverified"));
+                }
+                return;
             }
             if (path.equals("/api/status") && method.equals("GET")) {
                 JSONObject state = torrents.state();
@@ -390,6 +410,31 @@ final class LocalCinemaServer {
         else if(!id.matches("imdb:tt[0-9]{7,10}"))throw new IllegalArgumentException("Unsupported media ID");
         torrents.start(id,body.optString("title",id),0,"",episodeKey,false,false,body.optString("year",""));
     }
+    private String sourceAvailability(byte[] data) {
+        long deadline = SourceProviders.deadlineAfter(4000);
+        try {
+            JSONObject body = new JSONObject(new String(data, StandardCharsets.UTF_8));
+            String id = body.optString("id"), title = body.optString("title");
+            String access = body.optString("tmdbToken");
+            if (title.length() > 512) return "unverified";
+            java.util.regex.Matcher episode = EPISODE_ID.matcher(id);
+            String key;
+            if (episode.matches()) {
+                key = series.imdbId(episode.group(1), access, deadline)
+                    + ":" + episode.group(2) + ":" + episode.group(3);
+            } else if (id.matches("imdb:tt[0-9]{7,10}")) {
+                key = id.substring(5);
+            } else if (id.matches("tmdb:movie:[1-9][0-9]{0,8}")) {
+                key = platforms.movieImdb(Integer.parseInt(id.substring(11)), access, deadline);
+            } else {
+                return "unverified";
+            }
+            return MediaCatalog.availability(key, title, deadline);
+        } catch (Exception ignored) {
+            return "unverified";
+        }
+    }
+
     void stopTransfer(){torrents.stop();}
     void close() {
         running = false;
@@ -398,6 +443,7 @@ final class LocalCinemaServer {
         try { listener.close(); } catch (IOException ignored) {}
         workers.shutdownNow();
         subtitleWorkers.shutdownNow();
+        availabilityWorkers.shutdownNow();
         metadata.close();
     }
 }

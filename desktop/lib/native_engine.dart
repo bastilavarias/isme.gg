@@ -58,6 +58,55 @@ class DesktopNativeEngine {
       Directory('${dir.path}${sep}dependency').existsSync()&&nativeLibrary(dir).existsSync();
   }
   static bool get available=>isPrepared(engineDirectory());
+  static String _javaExecutable(Directory dir) {
+    final sep = Platform.pathSeparator;
+    final runtime=File('${dir.path}${sep}runtime${sep}bin${sep}${Platform.isWindows?'java.exe':'java'}');
+    final javaHome=Platform.environment['JAVA_HOME'];
+    final installed=javaHome==null?null:File('$javaHome${sep}bin${sep}${Platform.isWindows?'java.exe':'java'}');
+    return runtime.existsSync()?runtime.path:installed!=null&&installed.existsSync()?installed.path:'java';
+  }
+
+  /// Metadata-only child process. No torrent session, cache directory or decoder.
+  static Future<String> checkAvailability(String id, String title, {String episode = ''}) async {
+    if (!RegExp(r'^imdb:tt[0-9]{7,10}$').hasMatch(id) || title.length > 512) {
+      return 'unverified';
+    }
+    final imdb = id.substring(5);
+    if (episode.isNotEmpty &&
+        !RegExp('^$imdb:[0-9]{1,5}:[0-9]{1,5}\$').hasMatch(episode)) {
+      return 'unverified';
+    }
+    final dir = engineDirectory().absolute;
+    final sep = Platform.pathSeparator;
+    final classes = '${dir.path}${sep}classes';
+    final entryPoint = ['gg', 'isme', 'desktop', 'AvailabilityCheck.class'].join(sep);
+    if (!File('$classes$sep$entryPoint').existsSync()) return 'unverified';
+
+    Process? process;
+    final elapsed = Stopwatch()..start();
+    try {
+      process = await Process.start(_javaExecutable(dir), [
+        '-XX:+UseSerialGC',
+        '-XX:ActiveProcessorCount=2',
+        '-Xms8m',
+        '-Xmx64m',
+        '-cp', '$classes${Platform.isWindows ? ';' : ':'}${dir.path}${sep}dependency${sep}*',
+        'gg.isme.desktop.AvailabilityCheck', episode.isEmpty ? imdb : episode, title,
+      ]);
+      final result = await Future.wait<Object>([
+        process.exitCode,
+        process.stdout.transform(const Utf8Decoder(allowMalformed: true)).join(),
+        process.stderr.drain<int>(0),
+      ]).timeout(const Duration(milliseconds: 4500) - elapsed.elapsed);
+      return result[0] == 0 ? (result[1] as String).trim() : 'unverified';
+    } catch (_) {
+      if (process != null) {
+        process.kill(ProcessSignal.sigkill);
+        await process.exitCode;
+      }
+      return 'unverified';
+    }
+  }
   Future<void> connect()async{
     if(_closed)throw StateError('Engine closed');
     final dir=engineDirectory().absolute,sep=Platform.pathSeparator;
@@ -67,12 +116,8 @@ class DesktopNativeEngine {
     if(_closed){await cache.delete(recursive:true);throw StateError('Engine closed');}
     final rng=Random.secure();
     _token=List.generate(32,(_)=>rng.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
-    final runtime=File('${dir.path}${sep}runtime${sep}bin${sep}${Platform.isWindows?'java.exe':'java'}');
-    final javaHome=Platform.environment['JAVA_HOME'];
-    final installed=javaHome==null?null:File('$javaHome${sep}bin${sep}${Platform.isWindows?'java.exe':'java'}');
-    final java=runtime.existsSync()?runtime.path:installed!=null&&installed.existsSync()?installed.path:'java';
     try{
-      final process=await Process.start(java,[
+      final process=await Process.start(_javaExecutable(dir),[
         '-Dlibtorrent4j.jni.path=${nativeLibrary(dir).path}',
         '-cp','${dir.path}${sep}classes${Platform.isWindows?';':':'}${dir.path}${sep}dependency${sep}*',
         'gg.isme.desktop.DesktopServer',

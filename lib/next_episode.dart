@@ -45,10 +45,12 @@ Movie episodeMovie(Movie show,int season,Episode episode)=>Movie(
   poster:show.poster,backdrop:episode.thumbnail.isEmpty?show.art:episode.thumbnail,
   description:episode.description,episodeTitle:episode.title,tmdbId:show.tmdbId,year:show.year,pinoy:show.pinoy,animeFilm:show.animeFilm);
 
-bool aired(Episode ep,DateTime now){
-  final date=DateTime.tryParse(ep.airDate);
+bool aired(Episode ep,DateTime now)=>airDateHasPassed(ep.airDate,now);
+
+bool airDateHasPassed(String airDate,DateTime now){
+  final date=DateTime.tryParse(airDate);
   if(date==null)return true; // Some otherwise available provider records omit dates.
-  if(ep.airDate.length==10){
+  if(airDate.length==10){
     return !date.isAfter(DateTime(now.year,now.month,now.day));
   }
   return !date.isAfter(now);

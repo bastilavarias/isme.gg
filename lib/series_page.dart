@@ -1,3 +1,4 @@
+import 'source_availability.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'design.dart';
@@ -226,6 +227,7 @@ class _SeriesPageState extends State<SeriesPage> {
   }
   @override Widget build(BuildContext context){
     final show=widget.show,tv=widget.engine.tv,ep=_highlight;
+    final selectedMedia=ep!=null&&_season!=null?episodeMovie(show,_season!,ep):null;
     final art=ep?.thumbnail.isNotEmpty==true?ep!.thumbnail:show.art;
     final date=ep==null?'':episodeDateLabel(context,ep.airDate);
     final info=[if(_season!=null&&ep!=null)'S$_season · E${ep.number}',if(ep!=null&&ep.runtime>0)'${ep.runtime} min',if(date.isNotEmpty)date].join('  ·  ');
@@ -247,6 +249,9 @@ class _SeriesPageState extends State<SeriesPage> {
             child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[
               Text(show.title,maxLines:2,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:tv?36:28,fontWeight:FontWeight.w800,height:1.1)),
               const SizedBox(height:6),Text(show.metadata,style:const TextStyle(color:CinemaColors.muted,fontSize:12)),
+              if(selectedMedia!=null&&ep!=null)SourceAvailabilityIndicator(
+                mediaKey:selectedMedia.id,lookup:()=>widget.engine.checkSourceAvailability(selectedMedia),
+                comingSoon:!aired(ep,DateTime.now()),allowRetry:!tv),
               const SizedBox(height:14),
               AnimatedSwitcher(duration:_motion,layoutBuilder:(current,previous)=>Stack(alignment:Alignment.topLeft,children:[...previous,if(current!=null)current]),
                 child:Column(key:ValueKey('$_season:${ep?.number}'),crossAxisAlignment:CrossAxisAlignment.start,children:[

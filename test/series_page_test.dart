@@ -3,11 +3,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ismegg/engine.dart';
+import 'package:ismegg/source_availability.dart';
 import 'package:ismegg/series_page.dart';
 import 'package:ismegg/design.dart';
 
 class SeriesEngine extends NativeEngine {
   SeriesEngine(){tv=true;}
+  final checked=<String>[];
+  @override Future<String> checkSourceAvailability(Movie movie) async {
+    checked.add(movie.id);
+    return movie.id.endsWith(':e2')?'limited':'found';
+  }
   @override Future<List<Season>> seasons(Movie show) async=>const [Season(0,'Specials'),Season(1,'Season 1'),Season(2,'Season 2')];
   @override Future<List<Episode>> episodes(Movie show,int season) async=>[
     Episode(number:1,title:'Season $season first',description:'First episode',runtime:24),
@@ -15,6 +21,12 @@ class SeriesEngine extends NativeEngine {
   ];
 }
 void main(){
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    // Restore the process-wide cache outside the per-test fake clock.
+    await SourceAvailabilityService.shared.check(
+      '', () async => throw StateError('Unexpected lookup'), isCurrent: () => false);
+  });
   test('placeholder episode titles are not repeated',(){
     expect(distinctEpisodeTitle(const Episode(number:1,title:'Episode 1')),isEmpty);
     expect(distinctEpisodeTitle(const Episode(number:2,title:' EP. 2 ')),isEmpty);
@@ -47,6 +59,10 @@ void main(){
     await tester.pumpAndSettle();
     expect(width(1),100);
     expect(width(2),252);
+    await tester.pump(const Duration(milliseconds:300));
+    await tester.pumpAndSettle();
+    expect(engine.checked.last,'tmdb:tv:123:s1:e2');
+    expect(find.text('Limited source availability'),findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
     expect(width(2),100);
@@ -76,7 +92,7 @@ void main(){
     final engine=SeriesEngine();
     addTearDown(engine.dispose);
     await tester.pumpWidget(MaterialApp(theme:cinemaTheme(),home:SeriesPage(
-      show:const Movie(id:'tmdb:tv:123',title:'Example',type:'Anime',tmdbId:123),
+      show:const Movie(id:'tmdb:tv:124',title:'Example',type:'Anime',tmdbId:124),
       engine:engine,history:history)));
     await tester.pumpAndSettle();
     expect(find.text('Season 1 first'),findsWidgets);
@@ -85,6 +101,10 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.text('Season 2 first'),findsWidgets);
     expect(find.text('Season 1 first'),findsNothing);
+    await tester.pump(const Duration(milliseconds:300));
+    await tester.pumpAndSettle();
+    expect(engine.checked.last,'tmdb:tv:124:s2:e1');
+    expect(find.text('Source found'),findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

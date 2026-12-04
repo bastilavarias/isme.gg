@@ -1,7 +1,8 @@
 class DesktopEpisode {
   final int season,number;
-  final String title,id,thumbnail,description;
-  const DesktopEpisode(this.season,this.number,this.title,this.id,{this.thumbnail='',this.description=''});
+  final String title,id,thumbnail,description,airDate;
+  const DesktopEpisode(this.season,this.number,this.title,this.id,
+    {this.thumbnail='',this.description='',this.airDate=''});
 }
 
 /// Use the catalog's explicit episode order, never invent an episode number.

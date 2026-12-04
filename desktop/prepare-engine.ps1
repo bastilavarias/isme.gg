@@ -21,6 +21,7 @@ try {
 
 function Test-EngineFiles {
     foreach ($file in @('classes\gg\isme\desktop\DesktopServer.class',
+        'classes\gg\isme\desktop\AvailabilityCheck.class',
         'native\lib\x86_64\libtorrent4j.dll','runtime\bin\java.exe','runtime\lib\modules')) {
         if (!(Test-Path -LiteralPath (Join-Path $target $file) -PathType Leaf)) { return $false }
     }

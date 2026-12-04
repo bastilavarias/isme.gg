@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ismegg/main.dart';
 import 'package:ismegg/design.dart';
 import 'package:ismegg/engine.dart';
+import 'package:ismegg/source_availability.dart';
 import 'package:ismegg/mobile/mobile_home.dart';
 import 'package:ismegg/mobile/mobile_library.dart';
 import 'package:ismegg/mobile/mobile_details.dart';
@@ -16,10 +17,21 @@ class MobileTestEngine extends NativeEngine{
     CatalogSnapshot(['trending','weekly_movies'].contains(collection)?[film]:['series','weekly_tv'].contains(collection)?[show]:[],cacheHit:true,stale:false);
   @override Future<List<WatchProvider>> watchPlatforms({String mode='normal',bool artworkOnly=false})async=>[];
   @override Future<String?> providerFor(Movie movie) async=>null;
+  final availabilityIds=<String>[];
+  @override Future<String> checkSourceAvailability(Movie item) async {
+    availabilityIds.add(item.id);
+    return item.id.endsWith(':s2:e1')?'limited':'found';
+  }
   @override Future<List<Season>> seasons(Movie show) async=>const [Season(1,'Season 1'),Season(2,'Season 2')];
   @override Future<List<Episode>> episodes(Movie show,int season)async=>[Episode(number:1,title:'Pilot $season'),const Episode(number:2,title:'Episode 2')];
 }
 void main(){
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    // Restore the process-wide cache outside the per-test fake clock.
+    await SourceAvailabilityService.shared.check(
+      '', () async => throw StateError('Unexpected lookup'), isCurrent: () => false);
+  });
   test('TV always keeps its existing shell; phone uses a separate shell',()async{
     SharedPreferences.setMockInitialValues({});
     final history=History.inMemory(await SharedPreferences.getInstance());
@@ -124,6 +136,29 @@ void main(){
     expect(prefs.containsKey('isme-mobile-searches'),isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('movie details keep artwork and play controls stable in both orientations',(tester)async{
+    SharedPreferences.setMockInitialValues({});
+    final engine=MobileTestEngine();addTearDown(engine.dispose);
+    final library=MobileLibrary(History.inMemory(await SharedPreferences.getInstance()));
+    tester.view.devicePixelRatio=1;
+    tester.view.physicalSize=const Size(360,780);
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(theme:cinemaTheme(),home:MobileDetails(
+      movie:MobileTestEngine.film,engine:engine,library:library)));
+    final play=find.widgetWithText(FilledButton,'Watch now');
+    final original= tester.getRect(play);
+    expect(tester.widget<FilledButton>(play).onPressed,isNotNull);
+    await tester.pump(const Duration(milliseconds:300));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(play),original);
+    expect(find.text('Source found'),findsOneWidget);
+    expect(engine.availabilityIds,[MobileTestEngine.film.id]);
+    tester.view.physicalSize=const Size(780,360);
+    await tester.pumpAndSettle();
+    expect(find.text('Source found'),findsOneWidget);
+    expect(tester.widget<FilledButton>(play).onPressed,isNotNull);
+    expect(tester.takeException(),isNull);
+  });
   testWidgets('mobile episodes list and season sheet work without TV focus widgets',(tester)async{
     SharedPreferences.setMockInitialValues({});
     final engine=MobileTestEngine();addTearDown(engine.dispose);
@@ -140,6 +175,10 @@ void main(){
     await tester.tap(find.text('Season 1'));await tester.pumpAndSettle();
     await tester.tap(find.text('Season 2'));await tester.pumpAndSettle();
     expect(find.text('Pilot 2'),findsOneWidget);
+    await tester.pump(const Duration(milliseconds:300));
+    await tester.pumpAndSettle();
+    expect(find.text('Limited source availability'),findsOneWidget);
+    expect(engine.availabilityIds.last,'imdb:tt1234568:s2:e1');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

@@ -71,6 +71,10 @@ final class WatchProviders {
     }
 
     static JSONObject get(String path, String token) throws Exception {
+        return get(path, token, 0);
+    }
+
+    static JSONObject get(String path, String token, long deadline) throws Exception {
         if(token.isEmpty()||token.length()>2048||!token.matches("[A-Za-z0-9._~+/-]+=*"))throw new IOException("Valid TMDB read token required");
         // Existing v3 keys use a query parameter; v4 read tokens use Bearer.
         // Never include the authenticated URL in error messages or logs.
@@ -80,7 +84,8 @@ final class WatchProviders {
         try{c=(HttpURLConnection)new URL("https://api.themoviedb.org/3"+requestPath).openConnection();}
         catch(IOException e){throw new IOException("Provider connection failed");}
         c.setInstanceFollowRedirects(false);
-        c.setConnectTimeout(8000);c.setReadTimeout(8000);
+        int timeout = SourceProviders.remainingTimeout(deadline, deadline == 0 ? 8000 : 1500);
+        c.setConnectTimeout(timeout);c.setReadTimeout(timeout);
         if(!apiKey)c.setRequestProperty("Authorization","Bearer "+token);
         c.setRequestProperty("Accept","application/json");
         try {
@@ -89,9 +94,11 @@ final class WatchProviders {
             try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
                 byte[] buffer=new byte[4096];int n;
                 while((n=in.read(buffer))!=-1){
+                    SourceProviders.remainingTimeout(deadline, timeout);
                     if(out.size()+n>512*1024)throw new IOException("Provider response too large");
                     out.write(buffer,0,n);
                 }
+                SourceProviders.remainingTimeout(deadline, timeout);
                 return new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
             }
         } catch(IOException e){

@@ -28,24 +28,38 @@ final class MediaCatalog {
     }
 
     private static JSONObject getJson(String address, int maxBytes, int connectMs, int readMs) throws Exception {
+        return getJson(address, maxBytes, connectMs, readMs, 0);
+    }
+
+    private static JSONObject getJson(String address, int maxBytes, int connectMs, int readMs,
+                                      long deadline) throws Exception {
         URL url = new URL(address);
         if (!"https".equalsIgnoreCase(url.getProtocol())) throw new IOException("HTTPS required");
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
-        connection.setConnectTimeout(connectMs);
-        connection.setReadTimeout(readMs);
+        connection.setConnectTimeout(SourceProviders.remainingTimeout(deadline, connectMs));
+        connection.setReadTimeout(SourceProviders.remainingTimeout(deadline, readMs));
+        if (deadline != 0) connection.setInstanceFollowRedirects(false);
         connection.setRequestProperty("Accept", "application/json");
         connection.setRequestProperty("User-Agent", "isme-tv/1.0");
         try {
             if (connection.getResponseCode() != 200) throw new IOException("Provider HTTP " + connection.getResponseCode());
+            if (deadline != 0) {
+                String contentType = connection.getContentType();
+                String mime = contentType == null ? "" : contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+                if (!mime.equals("application/json") && !mime.endsWith("+json"))
+                    throw new IOException("Discovery response must be JSON");
+            }
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             try (InputStream in = connection.getInputStream()) {
                 byte[] b = new byte[8192];
                 int n;
                 while ((n = in.read(b)) != -1) {
+                    SourceProviders.remainingTimeout(deadline, readMs);
                     if (bytes.size() + n > maxBytes) throw new IOException("Provider data too large");
                     bytes.write(b, 0, n);
                 }
             }
+            SourceProviders.remainingTimeout(deadline, readMs);
             return new JSONObject(bytes.toString("UTF-8"));
         } finally { connection.disconnect(); }
     }
@@ -137,6 +151,40 @@ final class MediaCatalog {
                 .put("quality", quality).put("seeders", seeders)
                 .put("bytes", bytes > 0 ? bytes : JSONObject.NULL);
         }
+    }
+
+    static String availability(String imdbId, String title, long deadline) {
+        boolean episodic = imdbId.matches("tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}");
+        if (!episodic && !imdbId.matches("tt[0-9]{7,10}")) return "unverified";
+        String path = "/stream/" + (episodic ? "series" : "movie") + "/" + imdbId + ".json";
+        return SourceProviders.inspectUntil(provider -> {
+            JSONObject result = getJson(provider.base + path, 2 * 1024 * 1024, 1200, 1500, deadline);
+            return parseAvailabilitySources(result, title, episodic);
+        }, source -> source.seeders > 0, deadline);
+    }
+
+    static List<Source> parseAvailabilitySources(JSONObject result, String title, boolean episodic) throws Exception {
+        JSONArray streams = result.optJSONArray("streams");
+        if (streams == null) throw new IOException("Invalid discovery response");
+        JSONArray torrents = new JSONArray();
+        boolean malformed = false;
+        for (int i = 0; i < streams.length(); i++) {
+            JSONObject row = streams.optJSONObject(i);
+            if (row == null) {
+                malformed = true;
+            } else if (row.has("infoHash")) {
+                if (row.opt("infoHash") instanceof String hash && hash.matches("(?i)[a-f0-9]{40}"))
+                    torrents.put(row);
+                else
+                    malformed = true;
+            } else if (java.util.stream.Stream.of("url", "externalUrl", "ytId", "nzbUrl")
+                .noneMatch(key -> row.opt(key) instanceof String value && !value.trim().isEmpty())) {
+                malformed = true;
+            }
+        }
+        List<Source> sources = parseSources(new JSONObject().put("streams", torrents), title, episodic);
+        if (sources.isEmpty() && malformed) throw new IOException("Invalid discovery stream");
+        return sources;
     }
 
     static List<Source> resolve(String imdbId, String title) throws Exception {

@@ -187,7 +187,7 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
       final thumbnail=Uri.tryParse(row['thumbnail']?.toString()??'');
       result.add(DesktopEpisode(season,number,row['title']?.toString()??'Episode $number','$id:$season:$number',
         thumbnail:thumbnail!=null&&thumbnail.scheme=='https'&&thumbnail.host.isNotEmpty?thumbnail.toString():'',
-        description:row['overview']?.toString()??''));
+        description:row['overview']?.toString()??'',airDate:row['released']?.toString()??''));
     }
     result.sort((a,b)=>a.season==b.season?a.number.compareTo(b.number):a.season.compareTo(b.season));
     return result;

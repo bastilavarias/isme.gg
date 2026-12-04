@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:ismegg/next_episode.dart';
+import 'package:ismegg/source_availability.dart';
 import 'package:ismegg/design.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/offline_downloads.dart';
@@ -22,13 +24,14 @@ class DesktopTitlePage extends StatefulWidget {
   final DesktopCatalog catalog;
   final Future<bool> Function() onSave;
   final Future<void> Function(String episode) onPlay;
+  final Future<String> Function(String episode)? availabilityCheck;
   final VoidCallback onBack;
   final List<Movie> related;
   final String relatedHeading;
   final Widget Function(Movie) relatedPoster;
   const DesktopTitlePage({super.key,required this.movie,required this.prefs,this.library,this.downloads,
     required this.initialSaved,required this.playbackAvailable,required this.catalog,
-    required this.onSave,required this.onPlay,required this.onBack,
+    required this.onSave,required this.onPlay,required this.onBack,this.availabilityCheck,
     required this.related,required this.relatedPoster,this.relatedHeading='More like this'});
   @override State<DesktopTitlePage> createState()=>_DesktopTitlePageState();
 }
@@ -37,6 +40,7 @@ class _DesktopTitlePageState extends State<DesktopTitlePage> {
   late bool saved=widget.initialSaved;
   late Future<List<DesktopEpisode>> episodes=loadEpisodes();
   final episodeAnchor=GlobalKey();
+  final _availabilityIndicatorKey=GlobalKey();
   int? season;
   bool saving=false,launching=false;
 
@@ -113,6 +117,7 @@ class _DesktopTitlePageState extends State<DesktopTitlePage> {
     final showPoster=width>=800;
     final coverWidth=(width*.20).clamp(210.0,300.0).toDouble();
     final selected=preferredEpisode(all);
+    final availabilityCheck=widget.availabilityCheck;
     final isSeries=m.episodic;
     final history=progress(selected?.id??'');
     final continuing=isSeries&&selected!=null&&selected.id==lastEpisode;
@@ -175,6 +180,10 @@ class _DesktopTitlePageState extends State<DesktopTitlePage> {
         if(!showPoster&&m.poster.isNotEmpty)IconButton(tooltip:'View cover',onPressed:cover,
           icon:const Icon(Icons.image_outlined)),
       ]),
+      if(availabilityCheck!=null&&widget.playbackAvailable&&(!isSeries||selected!=null))
+        Padding(padding:const EdgeInsets.only(top:5),child:SourceAvailabilityIndicator(
+          key:_availabilityIndicatorKey,mediaKey:'${m.id}:${selected?.id??""}',lookup:()=>availabilityCheck(selected?.id??''),
+          comingSoon:selected!=null&&!airDateHasPassed(selected.airDate,DateTime.now()))),
       if(!widget.playbackAvailable)const Padding(padding:EdgeInsets.only(top:12),
         child:Text('Online playback requires the native desktop engine.',
           style:TextStyle(fontSize:13,color:DesktopStyle.muted))),

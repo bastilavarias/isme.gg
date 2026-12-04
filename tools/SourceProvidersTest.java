@@ -59,6 +59,25 @@ public final class SourceProvidersTest {
             require(Thread.interrupted(), "interrupt restored");
         }
 
+        require("unavailable".equals(SourceProviders.<Integer>inspect(p -> List.of(), n -> n > 0, 1000)), "all providers empty");
+        require("unverified".equals(SourceProviders.<Integer>inspect(p -> {
+            if (p == SourceProviders.Provider.TORRENTIO) throw new IOException("offline");
+            return List.of();
+        }, n -> n > 0, 1000)), "partial provider failure not unavailable");
+        require("found".equals(SourceProviders.inspect(p -> List.of(5), n -> n > 0, 1000)), "source found");
+        require("limited".equals(SourceProviders.inspect(p -> List.of(0), n -> n > 0, 1000)), "unreported seed availability");
+
+        require(MediaCatalog.parseAvailabilitySources(
+            new JSONObject("{\"streams\":[{\"ytId\":\"fixture\"}]}"), "Big Buck Bunny", false).isEmpty(),
+            "valid unsupported stream is an empty compatible result");
+        for (String malformed : List.of("{}", "{\"streams\":[null]}", "{\"streams\":[{\"url\":42}]}",
+            "{\"streams\":[{\"infoHash\":\"invalid\"}]}")) {
+            try {
+                MediaCatalog.parseAvailabilitySources(new JSONObject(malformed), "Big Buck Bunny", false);
+                throw new AssertionError("Malformed discovery response accepted");
+            } catch (IOException expected) {}
+        }
+
         JSONObject p2p = new JSONObject().put("name", "MediaFusion 1080p")
             .put("description", "WEBRip\n500 MB 👤 7").put("infoHash", HASH)
             .put("behaviorHints", new JSONObject().put("filename", "Big.Buck.Bunny.1080p.mp4")

@@ -309,6 +309,37 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),26);
   });
+  testWidgets('v0.4.2 approved mobile modal acknowledges once and preserves settings',(t)async{
+    final p=await open(t,version:'0.4.2',code:27,saved:{
+      WhatsNewController.acknowledgedKey:26,AppPreferences.nativeDirectKey:false,
+      AppPreferences.fastStartupKey:false,AppPreferences.adaptiveBufferingKey:false,
+    });
+    for(final label in ["What's new in v0.4.2",'Know before you watch','See whether a source has been found before pressing Play.',
+      'Lightweight availability checks','Quick, unobtrusive checks without interrupting your browsing experience.',
+      'Coming soon',"Know when upcoming episodes haven't aired yet."]){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.tap(find.text("Let's watch!"));await t.pumpAndSettle();
+    expect(p.getInt(WhatsNewController.acknowledgedKey),27);
+    expect(AppPreferences.nativeDirect(p),isFalse);
+    expect(AppPreferences.fastStartup(p),isFalse);
+    expect(AppPreferences.adaptiveBuffering(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.4.2 TV remote acknowledges the focused modal',(t)async{
+    final p=await open(t,version:'0.4.2',code:27,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),27);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);
