@@ -16,6 +16,27 @@ void main() {
     expect(const Movie(id:'fixture',title:'Fixture',year:'2026')
       .comingSoonAt(DateTime(2026,12,4)),isFalse);
   });
+  testWidgets('shared loading bar renders unknown and measured progress', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Center(
+      child: PlaybackLoadingBar()))));
+    final bar=find.byType(LinearProgressIndicator);
+    expect(bar,findsOneWidget);
+    expect(tester.widget<LinearProgressIndicator>(bar).value,isNull);
+    expect(tester.getSize(bar).width,240);
+    await tester.pump(const Duration(milliseconds:500));
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Center(
+      child: PlaybackLoadingBar(progress:.42)))));
+    expect(tester.widget<LinearProgressIndicator>(bar).value,.42);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(),isNull);
+  });
+  testWidgets('shared loading bar fits narrow mobile layouts', (tester) async {
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Center(
+      child: SizedBox(width:160, child: PlaybackLoadingBar())))));
+    expect(tester.getSize(find.byType(LinearProgressIndicator)).width,160);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(tester.takeException(),isNull);
+  });
   test('closing and recovery messages take precedence', () {
     for(final caption in ['Closing playback…','Recovering playback…','Retrying playback…']){
       expect(playbackLoadingCaption(caption,const Duration(seconds:40)),caption);

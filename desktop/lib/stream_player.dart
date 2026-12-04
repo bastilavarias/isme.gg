@@ -410,8 +410,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           Text(message,textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge)
         else PlaybackLoadingCaption(caption:message,style:Theme.of(context).textTheme.titleLarge),
         if(status!='error'&&status!='completed')...[
-          const SizedBox(height:18),SizedBox(width:240,child:LinearProgressIndicator(
-            value:percent>0?percent/100:null)),
+          const SizedBox(height:12),PlaybackLoadingBar(progress:percent>0?percent/100:null),
           const SizedBox(height:12),Text('$peers peers',style:const TextStyle(color:CinemaColors.muted)),
         ],
         if(status=='completed')...[

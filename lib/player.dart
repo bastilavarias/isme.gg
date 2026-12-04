@@ -1011,6 +1011,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         if(percentage!=null)Text(percentage,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w600)),
         const SizedBox(height:8),
         PlaybackLoadingCaption(caption:caption,style:TextStyle(fontSize:widget.engine.tv?16:14,color:CinemaColors.muted)),
+        const SizedBox(height:12),
+        PlaybackLoadingBar(progress:percentage==null?null:progress/100),
         if(peerLabel!=null)...[
           const SizedBox(height:8),
           Text(peerLabel,textAlign:TextAlign.center,style:TextStyle(

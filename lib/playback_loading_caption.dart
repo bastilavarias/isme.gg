@@ -1,5 +1,24 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'design.dart';
+
+/// Shared visual feedback for mobile, TV and desktop. Null means unknown progress.
+class PlaybackLoadingBar extends StatelessWidget {
+  final double? progress;
+  const PlaybackLoadingBar({super.key, this.progress});
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 240,
+    child: LinearProgressIndicator(
+      value: progress,
+      minHeight: 4,
+      borderRadius: const BorderRadius.all(Radius.circular(4)),
+      color: CinemaColors.accent,
+      backgroundColor: const Color(0xFF35312E),
+      semanticsLabel: 'Playback loading',
+    ),
+  );
+}
 
 /// Presentation only: never changes playback deadlines or reports fake progress.
 String playbackLoadingCaption(String caption, Duration elapsed) {
