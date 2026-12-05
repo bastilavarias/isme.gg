@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/presence.dart';
+import 'package:ismegg/performance_recovery.dart';
 import 'package:ismegg/offline_downloads.dart';
 import 'package:ismegg/offline_ui.dart';
 import 'offline_transport.dart';
@@ -58,7 +59,11 @@ class DesktopApp extends StatelessWidget{
   const DesktopApp({super.key,required this.prefs,required this.catalog,this.library});
   @override Widget build(BuildContext context)=>MaterialApp(
     title:'isme.gg Desktop',debugShowCheckedModeBanner:false,
-    theme:DesktopStyle.theme(),home:DesktopHome(prefs:prefs,catalog:catalog,library:library));
+    theme:DesktopStyle.theme(),home:PerformanceRecoveryGate(
+      clear:()=>clearPerformanceCaches(()async{
+        final service=DesktopMetadata(prefs,store:library);
+        try{await service.clearCache();}finally{service.close();}
+      }),child:DesktopHome(prefs:prefs,catalog:catalog,library:library)));
 }
 
 class DesktopHome extends StatefulWidget{
@@ -734,6 +739,11 @@ class _DesktopHomeState extends State<DesktopHome>{
         const Text('Subscription availability: JustWatch via TMDB. Metadata is not a playback source.',
           style:TextStyle(fontSize:12,color:DesktopStyle.muted)),
       ]else if(settingsSection=='Storage')...[
+        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Performance recovery'),
+          subtitle:const Text('Clear temporary data while keeping your library and preferences.'),
+          trailing:const Icon(Icons.speed),onTap:()=>showPerformanceRecovery(context,
+            clear:()=>clearPerformanceCaches(metadata.clearCache))),
+        const Divider(),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Clear catalog cache'),
           subtitle:const Text('Keeps watch history, preferences and My List.'),
           trailing:const Icon(Icons.cleaning_services_outlined),onTap:()async{

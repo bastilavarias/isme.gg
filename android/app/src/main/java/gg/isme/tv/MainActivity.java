@@ -19,7 +19,7 @@ import io.flutter.embedding.engine.FlutterEngine;
 import io.flutter.plugin.common.MethodChannel;
 
 public final class MainActivity extends FlutterActivity {
-    private LocalCinemaServer cinema;
+    private volatile LocalCinemaServer cinema;
     private LocalCinemaServer offlineCinema;
     private volatile boolean destroying;
     private synchronized Map<String,Object> offlineConnect() throws Exception {
@@ -102,6 +102,12 @@ public final class MainActivity extends FlutterActivity {
                     switch (call.method) {
                         case "open":
                             result.success(library.open(call.argument("bookmarks"), call.argument("history")));
+                            break;
+                        case "clearIdlePlaybackCache":
+                            LocalCinemaServer playback = cinema;
+                            if (playback != null && !playback.clearIdlePlaybackCache()) {
+                                result.error("CACHE_BUSY", "Playback cache is busy or could not be cleared", null);
+                            } else { result.success(null); }
                             break;
                         case "clearCatalogCache":
                             database.getWritableDatabase().delete("entries", null, null);

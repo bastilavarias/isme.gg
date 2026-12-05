@@ -638,6 +638,22 @@ final class TorrentEngine {
         }
     }
 
+    // Never delete files belonging to an active or incompletely retired session.
+    boolean clearIdleCache() {
+        synchronized (lock) {
+            if (!"idle".equals(status) || session != null || activePath != null) return false;
+            if (cleanup != null) {
+                if (!cleanup.isDone()) return false;
+                try { if (!Boolean.TRUE.equals(cleanup.get())) return false; }
+                catch (Exception e) { return false; }
+            }
+            removeRecursively(root);
+            choiceId = "";
+            choiceSnapshot.clear();
+            return !root.exists();
+        }
+    }
+
     void stop() { synchronized (lock) { discardPreparationLocked(); stopLocked(); sequence++; } }
 
     private void stopLocked() {

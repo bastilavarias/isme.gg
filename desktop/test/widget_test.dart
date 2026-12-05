@@ -52,6 +52,9 @@ void main(){
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(DesktopApp(prefs:prefs,catalog:FakeCatalog()));
     await tester.pumpAndSettle();
+    expect(find.text('Is isme.gg getting slower?'),findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     for(final label in ['Home','Search','Movies','TV Series','Anime','K-Drama','Pinoy','My List']){
       expect(find.byTooltip(label),findsWidgets);
     }
@@ -79,6 +82,29 @@ void main(){
     expect(find.text('Advanced playback & diagnostics'),findsNothing);
     expect(tester.takeException(),isNull);
   });
+  testWidgets('startup recovery clears metadata but keeps user preferences',(tester)async{
+    SharedPreferences.setMockInitialValues({
+      'desktop.metadata.v1.test':'cached','desktop.region':'PH',
+      'desktop.saved.v1':<String>[],'source.availability.v2':'{}',
+    });
+    final prefs=await SharedPreferences.getInstance();
+    tester.view.physicalSize=const Size(1280,800);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(DesktopApp(prefs:prefs,catalog:FakeCatalog()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear Local Data'));
+    await tester.pumpAndSettle();
+    expect(find.text("You're all set!"),findsOneWidget);
+    expect(prefs.containsKey('desktop.metadata.v1.test'),isFalse);
+    expect(prefs.containsKey('source.availability.v2'),isFalse);
+    expect(prefs.getString('desktop.region'),'PH');
+    expect(prefs.getStringList('desktop.saved.v1'),isEmpty);
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('desktop-sidebar')),findsOneWidget);
+  });
   testWidgets('fresh install opens home without setup or credential input',(tester)async{
     SharedPreferences.setMockInitialValues({});
     final prefs=await SharedPreferences.getInstance();
@@ -87,6 +113,9 @@ void main(){
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(DesktopApp(prefs:prefs,catalog:FakeCatalog()));
+    await tester.pumpAndSettle();
+    expect(find.text('Is isme.gg getting slower?'),findsOneWidget);
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(find.byType(CinemaScene),findsOneWidget);
     expect(find.byKey(const ValueKey('desktop-sidebar')),findsOneWidget);
@@ -110,6 +139,9 @@ void main(){
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(DesktopApp(prefs:prefs,catalog:FakeCatalog()));
+    await tester.pumpAndSettle();
+    expect(find.text('Is isme.gg getting slower?'),findsOneWidget);
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(find.byType(CinemaScene),findsOneWidget);
     await tester.tap(find.descendant(of:find.byType(CinemaScene),matching:find.byTooltip('Add to My List')));

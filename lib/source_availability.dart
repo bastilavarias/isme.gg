@@ -34,6 +34,20 @@ class SourceAvailabilityService {
   Future<void>? _restoreTask;
   bool _restored = false;
   SharedPreferences? _prefs;
+  int _epoch=0;
+  Future<void> _writes=Future.value();
+  Future<void> clear() async {
+    if(persist&&!_restored)await (_restoreTask??=_restore());
+    _epoch++;
+    _cache.clear();
+    await _writes;
+    if(persist){
+      _prefs=await SharedPreferences.getInstance();
+      if(!await _prefs!.remove(_storageKey)) {
+        throw StateError('Could not clear source availability cache');
+      }
+    }
+  }
   Future<void> _restore() async {
     try {
       _prefs = await SharedPreferences.getInstance();
@@ -54,12 +68,16 @@ class SourceAvailabilityService {
       _restored = true;
     }
   }
-  Future<void> _save() async {
-    try {
-      await _prefs?.setString(_storageKey, jsonEncode({
-        for (final row in _cache.entries) row.key: [row.value.status.name, row.value.until.millisecondsSinceEpoch],
-      }));
-    } catch (_) {}
+  void _save() {
+    final epoch=_epoch;
+    _writes=_writes.then((_)async{
+      if(epoch!=_epoch)return;
+      try {
+        await _prefs?.setString(_storageKey, jsonEncode({
+          for (final row in _cache.entries) row.key: [row.value.status.name, row.value.until.millisecondsSinceEpoch],
+        }));
+      } catch (_) {}
+    });
   }
   Future<SourceAvailability> check(String key, Future<String> Function() lookup,
       {bool force = false, bool Function()? isCurrent}) async {
@@ -75,13 +93,15 @@ class SourceAvailabilityService {
     final task = Future<String>.sync(lookup).then(SourceAvailability.parse,
       onError: (Object _) => SourceAvailability.unverified);
     _inFlight[key] = task;
+    final epoch=_epoch;
     try {
       final result = await task;
+      if(epoch!=_epoch)return result;
       _cache.removeWhere((_, value) => !value.until.isAfter(clock()));
       _cache.remove(key);
       _cache[key] = (status: result, until: clock().add(result.ttl));
       while (_cache.length > 150) { _cache.remove(_cache.keys.first); }
-      unawaited(_save());
+      _save();
       return result;
     } finally { _inFlight.remove(key); }
   }

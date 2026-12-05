@@ -1,4 +1,5 @@
 import 'source_availability.dart';
+import 'performance_recovery.dart';
 import 'presence.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -51,7 +52,8 @@ class _IsmeAppState extends State<IsmeApp> {
     home:engine==null?Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
       const Wordmark(size:48),const SizedBox(height:24),
       if(error==null)const CircularProgressIndicator() else ...[Text(error!),TextButton(onPressed:(){setState(()=>error=null);boot();},child:const Text('Retry'))]
-    ]))):WhatsNewGate(engine:engine!,prefs:history!.prefs,child:deviceHome(engine!,history!)));
+    ]))):PerformanceRecoveryGate(clear:()=>clearPerformanceCaches(engine!.clearPerformanceCache),
+      child:WhatsNewGate(engine:engine!,prefs:history!.prefs,child:deviceHome(engine!,history!))));
 }
 /// Device classification comes from Android's UI mode, not screen orientation.
 Widget deviceHome(NativeEngine engine,History history)=>engine.tv?CinemaHome(engine:engine,history:history):MobileHome(engine:engine,history:history);

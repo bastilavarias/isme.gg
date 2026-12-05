@@ -435,6 +435,7 @@ final class LocalCinemaServer {
         }
     }
 
+    boolean clearIdlePlaybackCache(){return torrents.clearIdleCache();}
     void stopTransfer(){torrents.stop();}
     void close() {
         running = false;

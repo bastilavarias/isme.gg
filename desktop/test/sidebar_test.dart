@@ -15,6 +15,9 @@ void main(){
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(DesktopApp(prefs:prefs,catalog:FakeCatalog()));
     await tester.pumpAndSettle();
+    expect(find.text('Is isme.gg getting slower?'),findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     final sidebar=find.byKey(const ValueKey('desktop-sidebar'));
     expect(tester.getSize(sidebar).width,224);
     expect(find.descendant(of:sidebar,matching:find.text('Movies')),findsOneWidget);

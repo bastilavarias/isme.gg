@@ -322,6 +322,10 @@ class NativeEngine {
     await SqliteLibraryPersistence.channel.invokeMethod<void>('clearCatalogCache');
     _providerMemo.clear();providerRevision.value++;
   }
+  Future<void> clearPerformanceCache() async {
+    await SqliteLibraryPersistence.channel.invokeMethod<void>('clearIdlePlaybackCache');
+    await clearCatalogCache();
+  }
   Future<bool> clearLocalData() async=>await channel.invokeMethod<bool>('clearLocalData')??false;
   Future<bool> setPlaybackScreenOn(bool active) async =>
     await channel.invokeMethod<bool>('setPlaybackScreenOn',{'active':active})??false;

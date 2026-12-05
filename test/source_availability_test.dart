@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ismegg/source_availability.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('memoizes and expires negative results, and supports retry', () async {
@@ -31,6 +32,30 @@ void main() {
     expect(await same, SourceAvailability.found);
     expect(await b, SourceAvailability.limited);
     expect(calls, 1);
+  });
+  test('persistent cleanup preserves unrelated preferences', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    SharedPreferences.setMockInitialValues({
+      'source.availability.v2':'{}','my-list':'saved','device-id':'kept','subtitles':true,
+    });
+    final prefs=await SharedPreferences.getInstance();
+    final service=SourceAvailabilityService();
+    await service.clear();
+    expect(prefs.containsKey('source.availability.v2'),isFalse);
+    expect(prefs.getString('my-list'),'saved');
+    expect(prefs.getString('device-id'),'kept');
+    expect(prefs.getBool('subtitles'),isTrue);
+  });
+  test('clearing invalidates cached and in-flight results', () async {
+    final service=SourceAvailabilityService(persist:false);
+    await service.check('old',()async=>'found');
+    final pending=Completer<String>();
+    final lookup=service.check('pending',()=>pending.future);
+    await service.clear();
+    pending.complete('found');
+    await lookup;
+    expect(await service.check('old',()async=>'unavailable'),SourceAvailability.unavailable);
+    expect(await service.check('pending',()async=>'limited'),SourceAvailability.limited);
   });
   test('network failures and unknown responses are not unavailable', () async {
     final service = SourceAvailabilityService(persist: false);
