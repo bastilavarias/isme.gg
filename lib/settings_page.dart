@@ -49,6 +49,12 @@ class _SettingsPageState extends State<SettingsPage>{
       if(!await history.prefs.setString(AppPreferences.subtitleLanguageKey,value))throw StateError('Preference write failed');
     });
   }
+  Future<void> audioLanguage() async{
+    final value=await choose('Preferred audio language',AppPreferences.audioLanguages,AppPreferences.audio(history.prefs));
+    if(value!=null&&mounted)await run(()async{
+      if(!await history.prefs.setString(AppPreferences.audioLanguageKey,value))throw StateError('Preference write failed');
+    });
+  }
   Future<void> size() async{
     final value=await choose('Subtitle size',AppPreferences.sizes.asMap(),AppPreferences.size(history.prefs));
     if(value!=null&&mounted)await run(()async{
@@ -113,6 +119,7 @@ class _SettingsPageState extends State<SettingsPage>{
             ],
           ],
           section('Subtitles'),
+          row(Icons.audiotrack,'Preferred audio language',audioLanguage,subtitle:'Uses embedded audio when available',trailing:Text(AppPreferences.audioLanguages[AppPreferences.audio(p)]!)),
           row(Icons.translate,'Preferred subtitle language',language,subtitle:'English or Filipino; availability varies',trailing:Text(AppPreferences.languages[AppPreferences.subtitles(p)]!)),
           row(Icons.format_size,'Subtitle size',size,trailing:Text(AppPreferences.sizes[AppPreferences.size(p)])),
           section('General'),

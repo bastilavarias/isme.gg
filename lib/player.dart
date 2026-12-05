@@ -853,10 +853,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       if(!c.isAudioTrackSupportAvailable())return;
       final tracks=await c.getAudioTracks();
       if(!valid())return;
-      recommendedAudioId=compatibleAudioTrack(tracks)?.id;
+      recommendedAudioId=preferredAudioTrack(tracks,AppPreferences.audio(widget.history.prefs))?.id;
       // IDs belong to the current media instance. Preserve a manual
       // preference using metadata rather than assuming an old ID is valid.
-      final chosen=tracks.where((t)=>audioTrackLabel(t)==audioChoice).firstOrNull??compatibleAudioTrack(tracks);
+      final chosen=tracks.where((t)=>audioTrackLabel(t)==audioChoice).firstOrNull??preferredAudioTrack(tracks,AppPreferences.audio(widget.history.prefs));
       if(chosen!=null&&!chosen.isSelected&&!settingsOpen){
         await c.selectAudioTrack(chosen.id);
       }

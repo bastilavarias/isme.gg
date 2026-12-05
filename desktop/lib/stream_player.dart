@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:ismegg/design.dart';
+import 'package:ismegg/app_preferences.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/media_identity.dart';
 import 'package:ismegg/playback_mascot.dart';
@@ -32,6 +33,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   late final DesktopLibrary library=widget.library??DesktopLibrary.legacy(widget.prefs);
   late final Player player;
   late final AutomaticSubtitles subtitles;
+  late final AutomaticAudio audio;
   late final ExternalSubtitleSession externalSubtitles;
   late final VideoController video;
   DesktopNativeEngine? engine;
@@ -70,6 +72,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     super.initState();
     player=Player();video=VideoController(player);
     subtitles=AutomaticSubtitles.forPlayer(player);
+    audio=AutomaticAudio(player);
     externalSubtitles=ExternalSubtitleSession(ExternalSubtitleService(),subtitles);
     errors=player.stream.error.listen((error){
       if(mounted&&ready&&!opening)unawaited(fail(generation,'Playback failed. Try another source.',cause:error));
@@ -143,7 +146,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     final completionGen=++generation;
     externalSubtitles.reset();
     poll?.cancel();
-    unawaited(subtitles.stop());
+    unawaited(subtitles.stop());unawaited(audio.stop());
     lastSaved=player.state.duration.inSeconds;
     setState((){ready=false;opening=true;status='completed';message='Playback finished';});
     await episodeLookup;
@@ -169,7 +172,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     if(!mounted||completionGen!=generation)return;
     setState((){countdownSeconds=0;opening=true;});
     try{
-      await subtitles.stop().timeout(const Duration(seconds:3));
+      await Future.wait([subtitles.stop(),audio.stop()]).timeout(const Duration(seconds:3));
       await player.stop().timeout(const Duration(seconds:5));
       final current=engine;
       if(current!=null&&current.connected)await current.request('/api/stop',body:{});
@@ -185,7 +188,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     final failureGen=++generation;
     externalSubtitles.reset();
     poll?.cancel();
-    final subtitleStop=subtitles.stop();
+    final subtitleStop=Future.wait([subtitles.stop(),audio.stop()]);
     final wasReady=ready;
     if(wasReady){lastSaved=player.state.position.inSeconds;recoveryDeadline=DateTime.now().add(const Duration(minutes:4));}
     final next=cause!=null&&withinRecoveryDeadline?recovery.next(current:source,
@@ -223,7 +226,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     final gen=++generation;
     externalSubtitles.reset();
     poll?.cancel();countdown?.cancel();
-    final subtitleStop=subtitles.stop();
+    final subtitleStop=Future.wait([subtitles.stop(),audio.stop()]);
     final wasReady=ready;
     if(wasReady)lastSaved=player.state.position.inSeconds;
     final saved=wasReady?saveResume():historyWrites;
@@ -283,6 +286,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
             .timeout(const Duration(seconds:45));
           if(!mounted||gen!=generation)return;
           decoderOpenMs=decoderClock.elapsedMilliseconds;
+          audio.start(AppPreferences.audio(widget.prefs));
           final language=DesktopPlaybackPreferences.language(widget.prefs);
           subtitles.start(language:language);
           final resume=library.getInt(resumeKey)??0;
@@ -337,7 +341,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     final current=engine;engine=null;
     // Stop the sidecar even if media_kit takes too long to dispose.
     unawaited(()async{
-      try{await subtitles.dispose().timeout(const Duration(seconds:3));}catch(_){}
+      try{await Future.wait([subtitles.dispose(),audio.dispose()]).timeout(const Duration(seconds:3));}catch(_){}
       try{await player.dispose().timeout(const Duration(seconds:8));}
       catch(_){}
       finally{await current?.close();}
@@ -379,7 +383,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     backgroundColor:CinemaColors.black,
     appBar:AppBar(backgroundColor:CinemaColors.black,title:Text(displayTitle),
       actions:[IconButton(tooltip:'Playback diagnostics',onPressed:()=>unawaited(showDiagnostics()),icon:const Icon(Icons.info_outline)),if(ready)...[
-        PlaybackTrackMenu(player:player,subtitles:false),DesktopSubtitleButton(player:player,session:externalSubtitles),
+        PlaybackTrackMenu(player:player,subtitles:false,automaticAudio:audio),DesktopSubtitleButton(player:player,session:externalSubtitles),
         if(nextEpisode!=null)IconButton(tooltip:'Next episode',icon:const Icon(Icons.skip_next),
           onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id))),
       ],if(sources.isNotEmpty||(ready&&activePlaybackSource!=null))PopupMenuButton<int>(

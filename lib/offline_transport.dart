@@ -78,8 +78,26 @@ class AndroidOfflineTransfer implements OfflineTransfer{
     final info=await AndroidOfflineTransfer.info();
     final path=info['path'];
     if(path is! String||path.isEmpty)throw const OfflineException('Offline storage unavailable.');
-    return OfflineDownloads(Directory(path),transfer:()=>AndroidOfflineTransfer(engine),
-      wifi:()async=>(await AndroidOfflineTransfer.info())['wifi']==true);
+    final manager=OfflineDownloads(Directory(path),transfer:()=>AndroidOfflineTransfer(engine),
+      wifi:()async=>(await AndroidOfflineTransfer.info())['wifi']==true,
+      beginQueue:()=>channel.invokeMethod<void>('beginQueue'),
+      endQueue:()=>channel.invokeMethod<void>('endQueue'),
+      onDispose:()=>channel.setMethodCallHandler(null));
+    channel.setMethodCallHandler((call)async{
+      if(call.method=='pauseQueue'){manager.pauseAll();return;}
+      throw MissingPluginException();
+    });
+    final clock=Stopwatch()..start();
+    manager.addListener((){
+      final job=manager.active;
+      if(job==null||clock.elapsedMilliseconds<1000)return;
+      clock.reset();
+      final queued=manager.jobs.where((j)=>j.status==OfflineStatus.queued).length;
+      unawaited(channel.invokeMethod<void>('queueProgress',{
+        'percent':job.progress==null?-1:(job.progress!*100).round(),'queued':queued
+      }).catchError((Object _){}));
+    });
+    return manager;
   }
   Map<String,String> get _headers=>{'x-isme-token':_token};
   Future<Map<String,dynamic>> _request(String path,{Map<String,dynamic>? body})async{
@@ -132,6 +150,7 @@ class AndroidOfflineTransfer implements OfflineTransfer{
   @override Future<void> close()async{
     if(_closed)return;
     _closed=true;_client.close();
+    if(engine.tv)return;
     try{await _connect;}catch(_){}
     try{await _starting;}catch(_){}
     // Wait for any connection/start request already sent on this transport.

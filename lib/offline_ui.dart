@@ -1,12 +1,19 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'app_preferences.dart';
+import 'player_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'design.dart';
 import 'engine.dart';
 import 'offline_downloads.dart';
 
 typedef OfflinePlayback = Future<void> Function(BuildContext context,String path);
+const _offlineShortcuts=<ShortcutActivator,Intent>{
+  SingleActivator(LogicalKeyboardKey.select,includeRepeats:false):ActivateIntent(),
+};
 String offlineBytes(int bytes){
   if(bytes>=1024*1024*1024)return (bytes/(1024*1024*1024)).toStringAsFixed(2)+' GiB';
   return (bytes/(1024*1024)).toStringAsFixed(1)+' MiB';
@@ -23,7 +30,7 @@ String offlineState(OfflineJob job){
   switch(job.status){
     case OfflineStatus.queued:return 'Queued';
     case OfflineStatus.resolving:return 'Preparing media…';
-    case OfflineStatus.paused:return 'Paused';
+    case OfflineStatus.paused:return job.error.isEmpty?'Paused':'Paused · '+job.error;
     case OfflineStatus.failed:return job.error.isEmpty?'Transfer interrupted':job.error;
     case OfflineStatus.complete:return 'Available offline';
     case OfflineStatus.downloading:
@@ -39,16 +46,47 @@ Future<void> confirmOfflineDownload(BuildContext context,OfflineDownloads manage
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Already in Downloads.')));
     return;
   }
-  final accepted=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+  final accepted=await showDialog<bool>(context:context,builder:(ctx)=>Shortcuts(shortcuts:_offlineShortcuts,child:AlertDialog(
     title:const Text('Download for offline viewing?'),
-    content:Text(movie.title+'\n\nOnly download media you have permission to save. The transfer uses device storage and your network connection. Keep the app open; downloads pause or stop when it closes.'),
+    content:Text(movie.title+'\n\nOnly download media you have permission to save. The transfer uses device storage and your network connection. Downloads can continue while minimized. Closing or force-stopping the app may interrupt downloads.'),
     actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
-      FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Download'))]));
+      FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Download'))])));
   if(accepted!=true||!context.mounted)return;
   try{
     manager.enqueue(movie,episode:episode);
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Added to Downloads.')));
   }catch(_){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not add download. Check storage.')));}
+}
+
+/// Select a batch of already-aired episodes; platform adapters retain their own identity format.
+Future<void> confirmOfflineBatch(BuildContext context,OfflineDownloads manager,
+    List<(Movie,String,String)> episodes)async{
+  final available=episodes.where((e)=>!manager.contains(e.$1,e.$2)).toList();
+  if(available.isEmpty){
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('All available episodes are already in Downloads.')));
+    return;
+  }
+  final selected=<int>{for(var i=0;i<available.length;i++)i};
+  final accepted=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(
+    builder:(ctx,update)=>Shortcuts(shortcuts:_offlineShortcuts,child:AlertDialog(
+      title:const Text('Download episodes'),
+      content:SizedBox(width:420,height:320,child:Column(children:[
+        const Text('Only save media you have permission to download. Episodes transfer one at a time.'),
+        CheckboxListTile(title:const Text('Select all'),value:selected.length==available.length,
+          onChanged:(v)=>update((){selected.clear();if(v==true)selected.addAll(List.generate(available.length,(i)=>i));})),
+        Expanded(child:ListView.builder(itemCount:available.length,itemBuilder:(_,i)=>CheckboxListTile(
+          title:Text(available[i].$3),value:selected.contains(i),
+          onChanged:(v)=>update((){if(v==true)selected.add(i);else selected.remove(i);}))))
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
+        FilledButton(onPressed:selected.isEmpty?null:()=>Navigator.pop(ctx,true),child:Text('Download ${selected.length} episodes'))]))));
+  if(accepted!=true||!context.mounted)return;
+  try{
+    final count=manager.enqueueBatch([for(var i=0;i<available.length;i++)if(selected.contains(i))(available[i].$1,available[i].$2)]);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('$count episodes added to Downloads.')));
+  }catch(error){
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error is OfflineException?error.message:'Could not add downloads. Check storage.')));
+  }
 }
 
 class OfflineTray extends StatelessWidget{
@@ -88,10 +126,10 @@ class OfflinePage extends StatelessWidget{
     }
   }
   Future<void> remove(BuildContext context,OfflineJob job)async{
-    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(
+    final confirm=await showDialog<bool>(context:context,builder:(ctx)=>Shortcuts(shortcuts:_offlineShortcuts,child:AlertDialog(
       title:const Text('Remove download?'),content:Text(offlineTitle(job)+' will be removed from local storage.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Keep')),
-        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Remove'))]));
+        FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Remove'))])));
     if(confirm!=true||!context.mounted)return;
     try{manager.remove(job);}catch(_){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not remove download.')));}
   }
@@ -101,9 +139,15 @@ class OfflinePage extends StatelessWidget{
       return ListView(padding:const EdgeInsets.all(16),children:[
         if(!standalone)const Text('Downloads',style:TextStyle(fontSize:24,fontWeight:FontWeight.w700)),
         Text('Saved on this device · '+offlineBytes(manager.usedBytes)+' used'),
-        const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('Keep isme.gg open while downloading. Interrupted downloads can be resumed from this page.')),
-        if(manager.mobile)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Wi-Fi only'),value:manager.wifiOnly,
+        const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('Downloads can continue while minimized. If interrupted, resume them here.')),
+        if(manager.mobile)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Wi-Fi or Ethernet only'),value:manager.wifiOnly,
           onChanged:(value)=>saveAction(context,()=>manager.setWifiOnly(value))),
+        if(jobs.isNotEmpty)Wrap(spacing:8,children:[
+          TextButton.icon(onPressed:jobs.any((j)=>j.status==OfflineStatus.queued||j.status==OfflineStatus.resolving||j.status==OfflineStatus.downloading)?()=>saveAction(context,manager.pauseAll):null,
+            icon:const Icon(Icons.pause),label:const Text('Pause all')),
+          TextButton.icon(onPressed:jobs.any((j)=>!manager.busy(j)&&(j.status==OfflineStatus.paused||j.status==OfflineStatus.failed))?()=>saveAction(context,manager.resumeAll):null,
+            icon:const Icon(Icons.play_arrow),label:const Text('Resume all')),
+        ]),
         if(jobs.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:40),child:Center(child:Text('No downloads yet. Open a title to download authorized media.'))),
         for(final job in jobs)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(offlineTitle(job),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w600)),
@@ -126,7 +170,7 @@ class OfflinePage extends StatelessWidget{
         ]))),
       ]);
     });
-    return standalone?Scaffold(appBar:AppBar(title:const Text('Downloads')),body:body):body;
+    return Shortcuts(shortcuts:_offlineShortcuts,child:standalone?Scaffold(appBar:AppBar(title:const Text('Downloads')),body:body):body);
   }
 }
 
@@ -143,11 +187,38 @@ class _OfflineVideoState extends State<_OfflineVideo>{
   bool ready=false,failed=false;
   @override void initState(){super.initState();unawaited(open());}
   Future<void> open()async{
-    try{await controller.initialize();if(!mounted)return;setState(()=>ready=true);await controller.play();}
-    catch(_){if(mounted)setState(()=>failed=true);}
+    try{
+      await controller.initialize();if(!mounted)return;
+      try{
+        final prefs=await SharedPreferences.getInstance();
+        if(!mounted)return;
+        if(controller.isAudioTrackSupportAvailable()){
+          final tracks=await controller.getAudioTracks();
+          final preferred=preferredAudioTrack(tracks,AppPreferences.audio(prefs));
+          if(mounted&&preferred!=null&&!preferred.isSelected)await controller.selectAudioTrack(preferred.id);
+        }
+      }catch(_){/* Keep the decoder's default audio. */}
+      if(!mounted)return;
+      setState(()=>ready=true);await controller.play();
+    }catch(_){if(mounted)setState(()=>failed=true);}
+  }
+  Future<void> chooseAudio()async{
+    try{
+      final tracks=await controller.getAudioTracks();
+      if(!mounted)return;
+      final id=await showDialog<String>(context:context,builder:(ctx)=>Shortcuts(shortcuts:_offlineShortcuts,child:SimpleDialog(
+        title:const Text('Audio tracks'),children:[
+          for(final t in tracks)TextButton(autofocus:t.isSelected,onPressed:()=>Navigator.pop(ctx,t.id),
+            child:Text('${audioTrackLabel(t).isEmpty?t.id:audioTrackLabel(t)}${t.isSelected?' (selected)':''}')),
+          TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close')),
+        ])));
+      if(mounted&&id!=null)await controller.selectAudioTrack(id);
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not switch audio track.')));}
   }
   @override void dispose(){unawaited(controller.dispose());super.dispose();}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Offline playback')),
+  @override Widget build(BuildContext context)=>Shortcuts(shortcuts:_offlineShortcuts,child:Scaffold(appBar:AppBar(title:const Text('Offline playback'),actions:[
+    if(ready&&controller.isAudioTrackSupportAvailable())IconButton(tooltip:'Audio tracks',onPressed:chooseAudio,icon:const Icon(Icons.audiotrack))
+  ]),
     body:failed?const Center(child:Text('Unable to play this file on this device.')):!ready?const Center(child:CircularProgressIndicator()):
       ValueListenableBuilder<VideoPlayerValue>(valueListenable:controller,builder:(context,v,_)=>Column(children:[
         Expanded(child:Center(child:AspectRatio(aspectRatio:v.aspectRatio,child:VideoPlayer(controller)))),
@@ -157,5 +228,5 @@ class _OfflineVideoState extends State<_OfflineVideo>{
             icon:Icon(v.isPlaying?Icons.pause:Icons.play_arrow),iconSize:40),
           if(v.hasError)const Text('Playback unavailable for this file.'),
         ]))
-      ])));
+      ]))));
 }

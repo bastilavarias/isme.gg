@@ -276,6 +276,10 @@ class _DesktopTitlePageState extends State<DesktopTitlePage> {
             value:active,borderRadius:BorderRadius.circular(10),
             items:[for(final s in seasons)DropdownMenuItem(value:s,child:Text(s==0?'Specials':'Season $s'))],
             onChanged:(s)=>setState(()=>season=s)),
+          if(widget.downloads!=null&&widget.playbackAvailable&&shown.isNotEmpty)
+            TextButton.icon(onPressed:shown.any((e)=>airDateHasPassed(e.airDate,DateTime.now()))?()=>unawaited(confirmOfflineBatch(context,widget.downloads!,[
+              for(final e in shown)if(airDateHasPassed(e.airDate,DateTime.now()))(widget.movie,e.id,'Episode ${e.number}: ${e.title}')
+            ])):null,icon:const Icon(Icons.download_outlined),label:const Text('Download episodes')),
           if(shown.isNotEmpty)Text('${shown.length} episode${shown.length==1?'':'s'}',
             style:const TextStyle(color:DesktopStyle.muted,fontSize:13)),
         ]),
