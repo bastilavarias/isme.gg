@@ -277,6 +277,20 @@ void main(){
       reopened.dispose();
     }finally{messenger.setMockMethodCallHandler(channel,null);}
   });
+  testWidgets('closing the download view cancels an outstanding request deadline',(tester)async{
+    final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final channel=AndroidOfflineLibrary.channel;
+    final response=Completer<String>();
+    messenger.setMockMethodCallHandler(channel,(_)=>response.future);
+    final library=AndroidOfflineLibrary();
+    final request=library.refresh();
+    final checked=expectLater(request,throwsA(isA<OfflineException>()));
+    library.dispose();
+    await checked;
+    response.complete('{}');
+    await tester.pump();
+    messenger.setMockMethodCallHandler(channel,null);
+  });
   test('batch deduplicates and shares one queue lease across episodes',()async{
     var starts=0,stops=0;
     final manager=OfflineDownloads(root,transfer:()=>FakeTransfer(),

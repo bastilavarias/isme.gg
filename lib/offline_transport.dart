@@ -88,6 +88,7 @@ class AndroidOfflineLibrary extends OfflineLibrary {
   bool _wifiOnly=true,_disposed=false,_polling=false;
   int _revision=-1;
   Timer? _timer;
+  final _pending=<Completer<String?>,Timer>{};
   @override List<OfflineJob> get jobs=>List.unmodifiable(_jobs);
   @override OfflineJob? get active=>_jobs.where((j)=>j.id==_activeId).firstOrNull;
   @override bool get wifiOnly=>_wifiOnly;
@@ -98,7 +99,17 @@ class AndroidOfflineLibrary extends OfflineLibrary {
   Future<Map<String,dynamic>> _call(String method,[Map<String,dynamic> args=const {}])async{
     if(_disposed)throw const OfflineException('Downloads view closed.');
     try{
-      final raw=await channel.invokeMethod<String>(method,jsonEncode(args)).timeout(const Duration(seconds:90));
+      final pending=Completer<String?>();
+      _pending[pending]=Timer(const Duration(seconds:90),(){
+        if(!pending.isCompleted)pending.completeError(TimeoutException('Download worker deadline'));
+      });
+      unawaited(channel.invokeMethod<String>(method,jsonEncode(args)).then<void>((value){
+        if(!pending.isCompleted)pending.complete(value);
+      },onError:(Object error,StackTrace stack){
+        if(!pending.isCompleted)pending.completeError(error,stack);
+      }));
+      final String? raw;
+      try{raw=await pending.future;}finally{_pending.remove(pending)?.cancel();}
       final response=jsonDecode(raw!) as Map<String,dynamic>;
       if(response['snapshot'] case final Map<String,dynamic> snapshot){
         _apply(snapshot);
@@ -154,7 +165,16 @@ class AndroidOfflineLibrary extends OfflineLibrary {
   @override Future<void> resumeAll()async{await _call('resumeAll');}
   @override Future<void> remove(OfflineJob job)async{await _call('remove',{'id':job.id});}
   @override Future<String?> playablePath(OfflineJob job)async=>(await _call('play',{'id':job.id}))['path'] as String?;
-  @override void dispose(){_disposed=true;_timer?.cancel();super.dispose();}
+  @override void dispose(){
+    if(_disposed)return;
+    _disposed=true;_timer?.cancel();
+    for(final entry in _pending.entries){
+      entry.value.cancel();
+      if(!entry.key.isCompleted)entry.key.completeError(const OfflineException('Downloads view closed.'));
+    }
+    _pending.clear();
+    super.dispose();
+  }
 }
 
 /// Root entry point of the independent Flutter engine. No Activity, widget tree,

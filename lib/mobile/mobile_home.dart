@@ -25,15 +25,19 @@ class MobileHome extends StatefulWidget{
   @override State<MobileHome> createState()=>_MobileHomeState();
 }
 class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
-  AndroidOfflineLibrary? downloads;
+  AndroidOfflineLibrary? downloads,_initialDownloads;
   List<String> get navigation=>['Home','Search','My List',if(downloads!=null)'Downloads'];
   Future<void> loadDownloads()async{
+    if(engine.tv)return;
+    final manager=AndroidOfflineLibrary();
+    _initialDownloads=manager;
     try{
-      final manager=await AndroidOfflineTransfer.create(engine);
-      if(!mounted){manager?.dispose();return;}
-      manager?.setVisible(WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed);
+      await manager.refresh();
+      if(!mounted)return;
+      manager.setVisible(WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed);
       setState(()=>downloads=manager);
-    }catch(_){/* Keep browsing available if the offline store cannot open. */}
+    }catch(_){manager.dispose();/* Keep browsing available if the offline store cannot open. */}
+    finally{if(identical(_initialDownloads,manager))_initialDownloads=null;}
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     downloads?.setVisible(state==AppLifecycleState.resumed);
@@ -83,7 +87,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
     unawaited(load());unawaited(loadDirectory());
   }
   @override void dispose(){
-    WidgetsBinding.instance.removeObserver(this);downloads?.dispose();
+    WidgetsBinding.instance.removeObserver(this);_initialDownloads?.dispose();downloads?.dispose();
     revision++;searchRevision++;directoryRevision++;debounce?.cancel();
     for(final s in [homeScroll,searchScroll]){s.dispose();}
     query.dispose();searchFocus.dispose();super.dispose();
