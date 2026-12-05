@@ -4,7 +4,7 @@ Use your normal Windows checkout. Keep tracked Gradle configuration portable acr
 
 ## Shared versions
 
-[`toolchain.json`](toolchain.json) is the version contract for Windows and both Android workflows. It specifies Flutter and its bundled Dart SDK, Java, Gradle, Android Gradle Plugin, Kotlin, and Android SDK and Build Tools. Update the contract, shared Gradle files and tracked dependency lockfile together when upgrading Flutter.
+[`toolchain.json`](../toolchain.json) is the version contract for Windows and both Android workflows. It specifies Flutter and its bundled Dart SDK, Java, Gradle, Android Gradle Plugin, Kotlin, and Android SDK and Build Tools. Update the contract, shared Gradle files and tracked dependency lockfile together when upgrading Flutter.
 
 Use the specified [Flutter SDK](https://docs.flutter.dev/install/archive) and [Temurin JDK](https://adoptium.net/temurin/releases/). Install the specified Android SDK Platform and Build Tools in Android Studio. The launcher can find Flutter on `PATH`, through `ISME_FLUTTER_DIR`, or with `-FlutterDir`. Use `ISME_JDK_DIR` or `-JdkDir` for JDK discovery.
 

@@ -42,7 +42,7 @@ Browsing requires external metadata services. Watch history, playback settings a
 
 ## Development and support
 
-Start with [DEVELOPMENT.md](DEVELOPMENT.md) for the pinned Android and Flutter toolchain and emulator instructions. [RELEASE_UPDATES.md](RELEASE_UPDATES.md) explains release signing and updater verification. Include your app version, Android version, device model and reproduction steps in a [bug report](https://github.com/bastilavarias/isme.gg/issues/new).
+Start with the [documentation index](docs/README.md) for architecture, development, testing and release notes. The [development guide](docs/DEVELOPMENT.md) covers the pinned Android and Flutter toolchain and emulator instructions; the [release guide](docs/RELEASE_UPDATES.md) explains release signing and updater verification. Include your app version, Android version, device model and reproduction steps in a [bug report](https://github.com/bastilavarias/isme.gg/issues/new).
 
 ## Preview credits
 

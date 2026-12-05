@@ -1,6 +1,6 @@
 # isme.gg v0.4.0 — Reliability and Offline Mode
 
-Status: local stabilization and fixture QA completed. Device and provider acceptance are still open. See the [QA report](docs/V0_4_0_QA_REPORT.md) and [progress ledger](docs/V0_4_0_QA_PROGRESS.md) for evidence and test scope. The local debug build still uses v0.3.2+24.
+Status: local stabilization and fixture QA completed. Device and provider acceptance are still open. See the [QA report](V0_4_0_QA_REPORT.md) and [progress ledger](V0_4_0_QA_PROGRESS.md) for evidence and test scope. The local debug build still uses v0.3.2+24.
 
 ## P0 — Correct media identity
 

@@ -3,7 +3,7 @@
 ## Checkpoint recovery — 2026-12-03 (Asia/Manila)
 
 - Active worktree: `%USERPROFILE%/Desktop/Projects/isme.gg-v040-showcase`, branch `release/v0.4.0`. HEAD and the locally recorded remote-tracking branch both point to `7ce3be2c75f21fadec008730838ebfb856530d17`.
-- The interrupted session left 18 staged files (544 insertions, 28 deletions), including [the QA report](V0_4_0_QA_REPORT.md), the [roadmap](../V0_4_0_ROADMAP.md), and Android and Windows stabilization changes. No unstaged tracked edits, untracked files or staged whitespace errors were present at recovery. The separate `main` checkout had unrelated edits.
+- The interrupted session left 18 staged files (544 insertions, 28 deletions), including [the QA report](V0_4_0_QA_REPORT.md), the [roadmap](V0_4_0_ROADMAP.md), and Android and Windows stabilization changes. No unstaged tracked edits, untracked files or staged whitespace errors were present at recovery. The separate `main` checkout had unrelated edits.
 - Local evidence folder: `%USERPROFILE%/Documents/ChatGPT/isme.gg/qa-v0.4.0`. The repository report documents the original test scope and fixture conditions.
 - Build artifacts recovered: Android `build/app/outputs/flutter-apk/app-debug.apk`, saved `validated-app-debug.apk`, Windows `desktop/build/windows/x64/runner/Debug/ismegg_desktop.exe` and its runtime files, the curated `site/isme.gg` preview, plus three Android QA harness APKs. The debug builds are distinct from release packaging and signed-upgrade verification.
 
