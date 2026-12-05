@@ -45,7 +45,7 @@ class CompatibilityDecoder extends CinemaDecoder{
 /// Experimental desktop-inspired decoder. Keep media_kit lazy so a device
 /// with an incompatible native library can still open the app via ExoPlayer.
 class NativeCinemaDecoder extends CinemaDecoder{
-  NativeCinemaDecoder(this.uri,this.headers,{required this.tv}){
+  NativeCinemaDecoder(this.uri,this.headers,{required this.tv,this.embeddedSubtitleLanguage}){
     mk.MediaKit.ensureInitialized();
     _player=mk.Player(configuration:mk.PlayerConfiguration(
       bufferSize:tv?16*1024*1024:32*1024*1024));
@@ -67,6 +67,16 @@ class NativeCinemaDecoder extends CinemaDecoder{
   final Uri uri;
   final Map<String,String> headers;
   final bool tv;
+  // Only local playback enables embedded subtitles; streaming retains its overlay.
+  final String? embeddedSubtitleLanguage;
+  List<mk.SubtitleTrack> get embeddedSubtitleTracks=>_player.state.tracks.subtitle;
+  String get selectedEmbeddedSubtitle=>_player.state.track.subtitle.id;
+  Future<void> selectEmbeddedSubtitle(String id)async{
+    if(id=='no'){await _player.setSubtitleTrack(mk.SubtitleTrack.no());return;}
+    if(id=='auto'){await _player.setSubtitleTrack(mk.SubtitleTrack.auto());return;}
+    final track=embeddedSubtitleTracks.where((t)=>t.id==id).firstOrNull;
+    if(track!=null)await _player.setSubtitleTrack(track);
+  }
   late final mk.Player _player;
   late final mv.VideoController _video;
   StreamSubscription<String>? _errors;
@@ -98,8 +108,15 @@ class NativeCinemaDecoder extends CinemaDecoder{
       await Future<void>.delayed(const Duration(milliseconds:60));
     }
     if(_released)throw StateError('Decoder released');
-    // Android's existing external caption overlay stays the single renderer.
-    await _player.setSubtitleTrack(mk.SubtitleTrack.no());
+    // Streaming's external caption overlay stays its single renderer.
+    final language=embeddedSubtitleLanguage;
+    if(language==null||language=='off'){
+      await _player.setSubtitleTrack(mk.SubtitleTrack.no());
+    }else{
+      final aliases=language=='fil'?const ['fil','tgl','tl']:const ['eng','en'];
+      final match=embeddedSubtitleTracks.where((t)=>aliases.contains(t.language?.toLowerCase())).firstOrNull;
+      await _player.setSubtitleTrack(match??mk.SubtitleTrack.auto());
+    }
     if(_released)throw StateError('Decoder released');
     _initialized=true;_sync();
     _sample=Timer.periodic(const Duration(milliseconds:150),(_)=>_sync());

@@ -82,8 +82,9 @@ class _DesktopHomeState extends State<DesktopHome>{
         ? error.message : 'Could not open offline storage.');
     }
   }
-  Future<void> playOffline(BuildContext context,String path)async{
-    await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>DesktopLocalPlayer(path:path,prefs:widget.prefs)));
+  Future<void> playOffline(BuildContext context,String path,OfflineJob job)async{
+    await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>DesktopLocalPlayer(path:path,prefs:widget.prefs,
+      title:offlineTitle(job),resumeKey:'isme.offline.resume.${job.id}')));
   }
   void openDownloads(){
     final manager=downloads;

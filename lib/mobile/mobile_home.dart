@@ -470,7 +470,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
   }
   @override Widget build(BuildContext context){
     final manager=downloads;
-    final page=tab==3&&manager!=null?OfflinePage(manager:manager,play:playAndroidOffline,standalone:false):tab==2?MyList(store:widget.history.bookmarks,engine:engine,onOpen:(ctx,movie)=>open(movie,routeContext:ctx)):tab==1?searchPage():home();
+    final page=tab==3&&manager!=null?OfflinePage(manager:manager,play:(ctx,path,job)=>playAndroidOffline(ctx,path,job,engine:engine,prefs:widget.history.prefs),standalone:false):tab==2?MyList(store:widget.history.bookmarks,engine:engine,onOpen:(ctx,movie)=>open(movie,routeContext:ctx)):tab==1?searchPage():home();
     final landscape=MediaQuery.orientationOf(context)==Orientation.landscape;
     final keyboard=MediaQuery.viewInsetsOf(context).bottom>0;
     final content=Column(children:[

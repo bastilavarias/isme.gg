@@ -36,11 +36,12 @@ class OfflineJob {
   OfflineStatus status;
   String identity='', extension='', digest='', error='';
   int total=0, received=0;
+  String verifiedStamp='';
   double speed=0;
   OfflineJob(this.id, this.movie, this.episode, {this.status=OfflineStatus.queued});
   double? get progress => total>0 ? (received/total).clamp(0.0,1.0).toDouble() : null;
   Map<String,dynamic> toJson()=>{'id':id,'movie':movie.toJson(),'episode':episode,
-    'status':status.name,'identity':identity,'extension':extension,'digest':digest,'total':total};
+    'status':status.name,'identity':identity,'extension':extension,'digest':digest,'total':total,'verifiedStamp':verifiedStamp};
   static OfflineJob fromJson(Map<String,dynamic> row){
     final id=row['id'] as String;
     if(!RegExp(r'^[a-f0-9]{32}$').hasMatch(id))throw const FormatException('Invalid download record');
@@ -49,6 +50,7 @@ class OfflineJob {
     job.identity=row['identity'] as String? ?? '';
     job.extension=row['extension'] as String? ?? '';
     job.digest=row['digest'] as String? ?? '';
+    job.verifiedStamp=row['verifiedStamp'] as String? ?? '';
     job.total=row['total'] as int? ?? 0;
     if(job.total<0||job.total>OfflineDownloads.maxFileBytes||
         (job.extension.isNotEmpty&&!OfflineDownloads.validExtension(job.extension))) {
@@ -184,13 +186,35 @@ class OfflineDownloads extends ChangeNotifier {
     }
     _jobs.remove(job);
   }
-  Future<String?> playablePath(OfflineJob job)async{
-    if(job.status!=OfflineStatus.complete||!validExtension(job.extension))return null;
+  // A successful full verification is reusable only for the same file metadata.
+  // Small files are cheap to hash; always check them. Large app-private files
+  // avoid multi-GiB reads on every playback. This is not an adversarial tamper proof.
+  static const verificationCacheMinBytes=8*1024*1024;
+  static String _stamp(FileStat stat)=>'${stat.size}:${stat.modified.microsecondsSinceEpoch}:${stat.changed.microsecondsSinceEpoch}';
+  Future<String?> playablePath(OfflineJob job,{bool forceVerify=false})async{
+    if(_disposed||!_jobs.contains(job)||job.status!=OfflineStatus.complete||!validExtension(job.extension))return null;
     try{
       final file=_complete(job);
-      if(!await file.exists()||await file.length()!=job.total)return null;
+      final before=await file.stat();
+      if(before.type!=FileSystemEntityType.file||before.size!=job.total||
+          !RegExp(r'^[a-f0-9]{64}$').hasMatch(job.digest))return null;
+      final stamp=_stamp(before);
+      if(!forceVerify&&job.total>=verificationCacheMinBytes&&job.verifiedStamp==stamp){
+        _rejectLink(file.path);
+        return !_disposed&&_jobs.contains(job)?file.path:null;
+      }
       final hash=(await sha256.bind(file.openRead()).first).toString();
-      return hash==job.digest&&_jobs.contains(job)?file.path:null;
+      final after=await file.stat();
+      _rejectLink(file.path);
+      if(hash!=job.digest||_stamp(after)!=stamp||after.type!=FileSystemEntityType.file||
+          _disposed||!_jobs.contains(job)){
+        job.verifiedStamp='';
+        if(!_disposed&&_jobs.contains(job)){try{_save();}catch(_){}}
+        return null;
+      }
+      job.verifiedStamp=stamp;
+      try{_save();}catch(_){} // Failed cache persistence must not block verified playback.
+      return file.path;
     }catch(_){return null;}
   }
   void _abort(){
@@ -290,10 +314,15 @@ class OfflineDownloads extends ChangeNotifier {
       await output.close();output=null;
       if(await part.length()!=job.total)throw const OfflineException('Incomplete media file.');
       if(!_current(job))return;
+      final beforeHash=await part.stat();
       job.digest=(await sha256.bind(part.openRead()).first).toString();
+      if(_stamp(await part.stat())!=_stamp(beforeHash))throw const OfflineException('Media changed during verification.');
       if(!_current(job))return;
       _persist();
-      part.renameSync(_complete(job).path);
+      final completed=part.renameSync(_complete(job).path);
+      final finalized=completed.statSync();
+      if(finalized.type==FileSystemEntityType.file&&finalized.size==job.total&&
+          finalized.modified==beforeHash.modified){job.verifiedStamp=_stamp(finalized);}
       job.status=OfflineStatus.complete;job.speed=0;job.error='';_persist();
     }catch(error){
       if(_current(job)){

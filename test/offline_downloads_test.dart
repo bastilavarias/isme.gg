@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -55,6 +56,52 @@ void main(){
     restored.remove(restored.jobs.single);
     expect(restored.jobs,isEmpty);
     expect(File(path).existsSync(),isFalse);
+    restored.dispose();
+  });
+  test('large verified downloads reuse persisted stamps and reject changed bytes',()async{
+    final total=OfflineDownloads.verificationCacheMinBytes;
+    final manager=OfflineDownloads(root,transfer:()=>FakeTransfer(total:total));
+    manager.enqueue(fixture);
+    await until(()=>manager.active==null&&manager.jobs.single.status==OfflineStatus.complete);
+    final job=manager.jobs.single;
+    expect(job.verifiedStamp,isNotEmpty);
+    final path=await manager.playablePath(job);
+    expect(path,isNotNull);
+    final stamp=job.verifiedStamp;
+    manager.dispose();
+    final restored=OfflineDownloads(root,transfer:()=>FakeTransfer());
+    final saved=restored.jobs.single;
+    expect(saved.verifiedStamp,stamp);
+    expect(await restored.playablePath(saved),path);
+    expect(await restored.playablePath(saved,forceVerify:true),path);
+    final file=File(path!);
+    final oldModified=file.lastModifiedSync();
+    final altered=file.readAsBytesSync()..[0]=9;
+    file.writeAsBytesSync(altered);
+    // Use an explicit timestamp change to avoid filesystem granularity races.
+    file.setLastModifiedSync(oldModified.add(const Duration(seconds:2)));
+    expect(file.lengthSync(),total);
+    expect(await restored.playablePath(saved),isNull);
+    expect(saved.verifiedStamp,isEmpty);
+    restored.dispose();
+  });
+  test('legacy completed files without verification stamp are rechecked',()async{
+    final manager=OfflineDownloads(root,transfer:()=>FakeTransfer(total:OfflineDownloads.verificationCacheMinBytes));
+    manager.enqueue(fixture);
+    await until(()=>manager.active==null&&manager.jobs.single.status==OfflineStatus.complete);
+    manager.dispose();
+    final manifest=File('${root.path}/downloads.json');
+    final data=jsonDecode(manifest.readAsStringSync()) as Map<String,dynamic>;
+    (data['jobs'] as List).single.remove('verifiedStamp');
+    manifest.writeAsStringSync(jsonEncode(data));
+    final restored=OfflineDownloads(root,transfer:()=>FakeTransfer());
+    final job=restored.jobs.single;
+    expect(job.verifiedStamp,isEmpty);
+    final path=await restored.playablePath(job);
+    expect(path,isNotNull);
+    expect(job.verifiedStamp,isNotEmpty);
+    File(path!).deleteSync();
+    expect(await restored.playablePath(job),isNull);
     restored.dispose();
   });
   test('partial transfer cannot resume against a different file identity',()async{
@@ -176,7 +223,7 @@ void main(){
     await tester.tap(find.widgetWithText(FilledButton, 'Download'));
     await tester.pumpAndSettle();
     expect(manager.jobs, hasLength(1));
-    await tester.pumpWidget(MaterialApp(home: OfflinePage(manager: manager, play: (_, _) async {})));
+    await tester.pumpWidget(MaterialApp(home: OfflinePage(manager: manager, play: (_, _, _) async {})));
     expect(find.text('Saved on this device · 0.0 MiB used'), findsOneWidget);
     expect(find.textContaining('limit'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -239,7 +286,7 @@ void main(){
     final manager = OfflineDownloads(root, transfer: () => FakeTransfer());
     manager.suspend();
     manager.enqueue(fixture);
-    await tester.pumpWidget(MaterialApp(home: OfflinePage(manager: manager, play: (_, _) async {})));
+    await tester.pumpWidget(MaterialApp(home: OfflinePage(manager: manager, play: (_, _, _) async {})));
     expect(find.text('Paused'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());

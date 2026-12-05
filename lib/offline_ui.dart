@@ -1,12 +1,12 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:video_player/video_player.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'offline_player.dart';
 import 'design.dart';
 import 'engine.dart';
 import 'offline_downloads.dart';
 
-typedef OfflinePlayback = Future<void> Function(BuildContext context,String path);
+typedef OfflinePlayback = Future<void> Function(BuildContext context,String path,OfflineJob job);
 String offlineBytes(int bytes){
   if(bytes>=1024*1024*1024)return (bytes/(1024*1024*1024)).toStringAsFixed(2)+' GiB';
   return (bytes/(1024*1024)).toStringAsFixed(1)+' MiB';
@@ -74,11 +74,37 @@ class OfflineTray extends StatelessWidget{
   });
 }
 
-class OfflinePage extends StatelessWidget{
+class OfflinePage extends StatefulWidget{
   final OfflineDownloads manager;
   final OfflinePlayback play;
   final bool standalone;
   const OfflinePage({super.key,required this.manager,required this.play,this.standalone=true});
+  @override State<OfflinePage> createState()=>_OfflinePageState();
+}
+class _OfflinePageState extends State<OfflinePage>{
+  OfflineDownloads get manager=>widget.manager;
+  String? openingId;
+  Future<void> openDownload(OfflineJob job)async{
+    if(openingId!=null)return;
+    setState(()=>openingId=job.id);
+    try{
+      final path=await manager.playablePath(job);
+      if(!mounted)return;
+      if(path!=null){await widget.play(context,path,job);}
+      else{ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Local file is missing, incomplete or failed integrity verification.')));}
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open the downloaded video.')));
+    }finally{if(mounted)setState(()=>openingId=null);}
+  }
+  Future<void> verifyDownload(OfflineJob job)async{
+    if(openingId!=null)return;
+    setState(()=>openingId=job.id);
+    try{
+      final path=await manager.playablePath(job,forceVerify:true);
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(path==null?
+        'Local file is missing, incomplete or failed integrity verification.':'Download integrity verified.')));
+    }finally{if(mounted)setState(()=>openingId=null);}
+  }
   void saveAction(BuildContext context, VoidCallback action) {
     try {
       action();
@@ -99,7 +125,7 @@ class OfflinePage extends StatelessWidget{
     final body=ListenableBuilder(listenable:manager,builder:(context,_){
       final jobs=manager.jobs;
       return ListView(padding:const EdgeInsets.all(16),children:[
-        if(!standalone)const Text('Downloads',style:TextStyle(fontSize:24,fontWeight:FontWeight.w700)),
+        if(!widget.standalone)const Text('Downloads',style:TextStyle(fontSize:24,fontWeight:FontWeight.w700)),
         Text('Saved on this device · '+offlineBytes(manager.usedBytes)+' used'),
         const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('Keep isme.gg open while downloading. Interrupted downloads can be resumed from this page.')),
         if(manager.mobile)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Wi-Fi only'),value:manager.wifiOnly,
@@ -110,52 +136,28 @@ class OfflinePage extends StatelessWidget{
           const SizedBox(height:4),Text(offlineState(job)),
           if(_showProgress(job))...[const SizedBox(height:8),LinearProgressIndicator(value:job.progress)],
           Wrap(spacing:8,children:[
-            if(job.status==OfflineStatus.complete)TextButton.icon(icon:const Icon(Icons.play_arrow),label:const Text('Play offline'),onPressed:()async{
-              final path=await manager.playablePath(job);
-              if(!context.mounted)return;
-              if(path!=null){await play(context,path);}
-              else if(context.mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Local file is missing, incomplete or failed integrity verification.')));}
-            }),
+            if(job.status==OfflineStatus.complete)TextButton.icon(
+              icon:openingId==job.id?const SizedBox.square(dimension:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.play_arrow),
+              label:Text(openingId==job.id?'Checking download…':'Play offline'),
+              onPressed:openingId==null?()=>unawaited(openDownload(job)):null),
+            if(job.status==OfflineStatus.complete)TextButton.icon(icon:const Icon(Icons.verified_outlined),label:const Text('Verify file'),
+              onPressed:openingId==null?()=>unawaited(verifyDownload(job)):null),
             if(job.status==OfflineStatus.queued||job.status==OfflineStatus.resolving||job.status==OfflineStatus.downloading)
               TextButton.icon(onPressed:()=>manager.pause(job),icon:const Icon(Icons.pause),label:const Text('Pause')),
             if(job.status==OfflineStatus.failed||job.status==OfflineStatus.paused)
               TextButton.icon(onPressed:manager.busy(job)?null:()=>saveAction(context,()=>manager.resume(job)),icon:const Icon(Icons.play_arrow),label:const Text('Resume')),
-            TextButton.icon(onPressed:()=>remove(context,job),icon:const Icon(Icons.delete_outline),
+            TextButton.icon(onPressed:openingId==job.id?null:()=>remove(context,job),icon:const Icon(Icons.delete_outline),
               label:Text(job.status==OfflineStatus.complete?'Delete':'Cancel')),
           ])
         ]))),
       ]);
     });
-    return standalone?Scaffold(appBar:AppBar(title:const Text('Downloads')),body:body):body;
+    return widget.standalone?Scaffold(appBar:AppBar(title:const Text('Downloads')),body:body):body;
   }
 }
 
-Future<void> playAndroidOffline(BuildContext context,String path) async{
-  await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>_OfflineVideo(path)));
-}
-class _OfflineVideo extends StatefulWidget{
-  final String path;
-  const _OfflineVideo(this.path);
-  @override State<_OfflineVideo> createState()=>_OfflineVideoState();
-}
-class _OfflineVideoState extends State<_OfflineVideo>{
-  late final VideoPlayerController controller=VideoPlayerController.file(File(widget.path));
-  bool ready=false,failed=false;
-  @override void initState(){super.initState();unawaited(open());}
-  Future<void> open()async{
-    try{await controller.initialize();if(!mounted)return;setState(()=>ready=true);await controller.play();}
-    catch(_){if(mounted)setState(()=>failed=true);}
-  }
-  @override void dispose(){unawaited(controller.dispose());super.dispose();}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('Offline playback')),
-    body:failed?const Center(child:Text('Unable to play this file on this device.')):!ready?const Center(child:CircularProgressIndicator()):
-      ValueListenableBuilder<VideoPlayerValue>(valueListenable:controller,builder:(context,v,_)=>Column(children:[
-        Expanded(child:Center(child:AspectRatio(aspectRatio:v.aspectRatio,child:VideoPlayer(controller)))),
-        SafeArea(top:false,child:Column(children:[
-          VideoProgressIndicator(controller,allowScrubbing:true,padding:const EdgeInsets.all(12)),
-          IconButton(tooltip:v.isPlaying?'Pause':'Play',onPressed:()=>v.isPlaying?controller.pause():controller.play(),
-            icon:Icon(v.isPlaying?Icons.pause:Icons.play_arrow),iconSize:40),
-          if(v.hasError)const Text('Playback unavailable for this file.'),
-        ]))
-      ])));
+Future<void> playAndroidOffline(BuildContext context,String path,OfflineJob job,
+    {required NativeEngine engine,required SharedPreferences prefs}) async{
+  await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>OfflineCinemaPlayer(
+    path:path,title:offlineTitle(job),resumeKey:'isme.offline.resume.${job.id}',engine:engine,prefs:prefs)));
 }
