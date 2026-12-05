@@ -58,7 +58,28 @@ class OfflineJob {
   }
 }
 
-class OfflineDownloads extends ChangeNotifier {
+/// Shared UI contract. Android's service-backed implementation never writes
+/// the manifest from the visible Flutter engine; desktop uses the local queue.
+abstract class OfflineLibrary extends ChangeNotifier {
+  List<OfflineJob> get jobs;
+  OfflineJob? get active;
+  bool get wifiOnly;
+  bool get mobile;
+  int get usedBytes;
+  bool busy(OfflineJob job);
+  bool contains(Movie movie,String episode);
+  FutureOr<void> enqueue(Movie movie,{String episode=''});
+  FutureOr<int> enqueueBatch(Iterable<(Movie,String)> items);
+  FutureOr<void> setWifiOnly(bool value);
+  FutureOr<void> pause(OfflineJob job);
+  FutureOr<void> resume(OfflineJob job);
+  FutureOr<void> pauseAll();
+  FutureOr<void> resumeAll();
+  FutureOr<void> remove(OfflineJob job);
+  Future<String?> playablePath(OfflineJob job);
+}
+
+class OfflineDownloads extends OfflineLibrary {
   static const maxFileBytes=7*1024*1024*1024;
   static const blockBytes=512*1024;
   final Directory root;
@@ -344,7 +365,10 @@ class OfflineDownloads extends ChangeNotifier {
     }catch(error){
       if(_current(job)){
         job.status=OfflineStatus.failed;job.speed=0;
-        job.error=error is OfflineException?error.message:'Transfer interrupted. Check storage and connectivity, then retry.';
+        debugPrint('Offline transfer interrupted: ${error.runtimeType}');
+        job.error=error is OfflineException?error.message:error is FileSystemException?
+          'Could not write local media. Check available storage and resume.':
+          'Transfer interrupted. Verified progress saved; resume to retry.';
         _notify();
       }
     }finally{

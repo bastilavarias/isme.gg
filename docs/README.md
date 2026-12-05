@@ -30,6 +30,7 @@ Use this index to find engineering documentation. Keep guides and test evidence 
 - [Home](HOME_TESTING.md)
 - [Categories](CATEGORY_TESTING.md)
 - [Mobile](MOBILE_TESTING.md)
+- [Offline downloads and background lifecycle](OFFLINE_DOWNLOADS_TESTING.md)
 - [Platform catalogs](PLATFORM_CATALOG_TESTING.md)
 - [Player](PLAYER_TESTING.md)
 - [Series](SERIES_TESTING.md)

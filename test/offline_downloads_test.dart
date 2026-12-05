@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -250,6 +251,32 @@ void main(){
       }finally{await transfer.close();}
     }finally{messenger.setMockMethodCallHandler(channel,null);}
   });
+  testWidgets('Android UI disposal does not pause worker and reopened UI sees progress',(tester)async{
+    final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final channel=AndroidOfflineLibrary.channel;
+    final calls=<String>[];
+    var revision=0,received=1024;
+    final job=OfflineJob('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',fixture,'',status:OfflineStatus.downloading)
+      ..total=4096;
+    messenger.setMockMethodCallHandler(channel,(call)async{
+      calls.add(call.method);
+      return jsonEncode({'count':1,'snapshot':{'revision':++revision,'active':job.id,'wifiOnly':true,
+        'jobs':[{...job.toJson(),'received':received,'speed':512.0,'error':''}]}});
+    });
+    try{
+      final first=await AndroidOfflineTransfer.create(NativeEngine());
+      expect(first!.active!.received,1024);
+      first.dispose();
+      expect(calls,['snapshot']);
+      received=3072;
+      final reopened=await AndroidOfflineTransfer.create(NativeEngine());
+      expect(reopened!.active!.received,3072);
+      expect(reopened.active!.progress,.75);
+      await reopened.pauseAll();
+      expect(calls,['snapshot','snapshot','pauseAll']);
+      reopened.dispose();
+    }finally{messenger.setMockMethodCallHandler(channel,null);}
+  });
   test('batch deduplicates and shares one queue lease across episodes',()async{
     var starts=0,stops=0;
     final manager=OfflineDownloads(root,transfer:()=>FakeTransfer(),
@@ -293,6 +320,26 @@ void main(){
     expect(find.byType(LinearProgressIndicator), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     manager.dispose();
+  });
+  test('transient range failure retries without accepting unverified bytes',()async{
+    var calls=0;
+    final result=await retryOfflineRange(()async{
+      if(++calls<3)throw TimeoutException('fixture deadline');
+      return Uint8List.fromList([1,2,3]);
+    },()=>false,delay:(_)async{});
+    expect(result,[1,2,3]);
+    expect(calls,3);
+    calls=0;
+    await expectLater(retryOfflineRange(()async{
+      calls++;throw const OfflineException('Invalid media byte range response.');
+    },()=>false,delay:(_)async{}),throwsA(isA<OfflineException>()));
+    expect(calls,1);
+    var closed=false;
+    calls=0;
+    await expectLater(retryOfflineRange(()async{
+      calls++;throw TimeoutException('fixture deadline');
+    },()=>closed,delay:(_)async{closed=true;}),throwsA(isA<OfflineException>()));
+    expect(calls,1);
   });
   test('range reader rejects incorrect length or identity and accepts exact local ranges',()async{
     final origin=Uri.parse('http://127.0.0.1:9000');

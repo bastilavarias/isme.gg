@@ -15,7 +15,7 @@ class MobileDetails extends StatefulWidget {
   final Movie movie;
   final NativeEngine engine;
   final MobileLibrary library;
-  final OfflineDownloads? downloads;
+  final OfflineLibrary? downloads;
   const MobileDetails({super.key,required this.movie,required this.engine,required this.library,this.downloads});
   @override State<MobileDetails> createState()=>_MobileDetailsState();
 }

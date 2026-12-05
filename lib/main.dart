@@ -23,6 +23,10 @@ import 'bookmark_button.dart';
 import 'my_list.dart';
 import 'app_preferences.dart';
 import 'whats_new/whats_new_controller.dart';
+import 'offline_transport.dart';
+
+@pragma('vm:entry-point')
+Future<void> offlineWorkerMain() => runAndroidOfflineWorker();
 
 void main(){ WidgetsFlutterBinding.ensureInitialized(); PaintingBinding.instance.imageCache.maximumSizeBytes=48*1024*1024; PaintingBinding.instance.imageCache.maximumSize=120; runApp(const PresenceScope(child:IsmeApp())); }
 class IsmeApp extends StatefulWidget {

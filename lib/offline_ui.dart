@@ -26,6 +26,16 @@ bool _showProgress(OfflineJob job) => job.status != OfflineStatus.complete &&
     (job.progress != null || job.status == OfflineStatus.resolving ||
       job.status == OfflineStatus.downloading);
 
+Widget _offlineProgress(OfflineJob job,{double minHeight=4})=>LinearProgressIndicator(
+    value:job.progress,minHeight:minHeight,color:CinemaColors.accent,backgroundColor:const Color(0xFF403A34));
+
+Future<void> _saveOfflineAction(BuildContext context,FutureOr<void> Function() action)async{
+  try{await action();}catch(error){
+    if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
+      error is OfflineException?error.message:'Could not save download settings or state. Check storage.')));
+  }
+}
+
 String offlineState(OfflineJob job){
   switch(job.status){
     case OfflineStatus.queued:return 'Queued';
@@ -41,25 +51,26 @@ String offlineState(OfflineJob job){
       return base+' · '+(job.speed/(1024*1024)).toStringAsFixed(1)+' MiB/s · '+eta;
   }
 }
-Future<void> confirmOfflineDownload(BuildContext context,OfflineDownloads manager,Movie movie,{String episode=''})async{
+Future<void> confirmOfflineDownload(BuildContext context,OfflineLibrary manager,Movie movie,{String episode=''})async{
   if(manager.contains(movie,episode)){
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Already in Downloads.')));
     return;
   }
   final accepted=await showDialog<bool>(context:context,builder:(ctx)=>Shortcuts(shortcuts:_offlineShortcuts,child:AlertDialog(
     title:const Text('Download for offline viewing?'),
-    content:Text(movie.title+'\n\nOnly download media you have permission to save. The transfer uses device storage and your network connection. Downloads can continue while minimized. Closing or force-stopping the app may interrupt downloads.'),
+    content:Text(movie.title+'\n\nOnly download media you have permission to save. The transfer uses device storage and your network connection. ${manager.mobile?'Downloads can continue when you leave the app. Force-stopping or system restrictions may interrupt them.':'Downloads can continue while minimized. Exiting isme.gg may interrupt them.'}'),
     actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
       FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Download'))])));
   if(accepted!=true||!context.mounted)return;
   try{
-    manager.enqueue(movie,episode:episode);
+    await manager.enqueue(movie,episode:episode);
+    if(!context.mounted)return;
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Added to Downloads.')));
-  }catch(_){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not add download. Check storage.')));}
+  }catch(error){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error is OfflineException?error.message:'Could not add download. Check storage.')));}
 }
 
 /// Select a batch of already-aired episodes; platform adapters retain their own identity format.
-Future<void> confirmOfflineBatch(BuildContext context,OfflineDownloads manager,
+Future<void> confirmOfflineBatch(BuildContext context,OfflineLibrary manager,
     List<(Movie,String,String)> episodes)async{
   final available=episodes.where((e)=>!manager.contains(e.$1,e.$2)).toList();
   if(available.isEmpty){
@@ -82,15 +93,15 @@ Future<void> confirmOfflineBatch(BuildContext context,OfflineDownloads manager,
         FilledButton(onPressed:selected.isEmpty?null:()=>Navigator.pop(ctx,true),child:Text('Download ${selected.length} episodes'))]))));
   if(accepted!=true||!context.mounted)return;
   try{
-    final count=manager.enqueueBatch([for(var i=0;i<available.length;i++)if(selected.contains(i))(available[i].$1,available[i].$2)]);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('$count episodes added to Downloads.')));
+    final count=await manager.enqueueBatch([for(var i=0;i<available.length;i++)if(selected.contains(i))(available[i].$1,available[i].$2)]);
+    if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('$count episodes added to Downloads.')));
   }catch(error){
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error is OfflineException?error.message:'Could not add downloads. Check storage.')));
+    if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error is OfflineException?error.message:'Could not add downloads. Check storage.')));
   }
 }
 
 class OfflineTray extends StatelessWidget{
-  final OfflineDownloads manager;
+  final OfflineLibrary manager;
   final VoidCallback onOpen;
   const OfflineTray({super.key,required this.manager,required this.onOpen});
   @override Widget build(BuildContext context)=>ListenableBuilder(listenable:manager,builder:(context,_){
@@ -104,34 +115,27 @@ class OfflineTray extends StatelessWidget{
             Text(active==null?'Downloads':offlineTitle(active),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w600)),
             Text(active==null?'$queued queued':offlineState(active),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:11)),
           ])),
-          if(active!=null&&active.status!=OfflineStatus.paused)IconButton(tooltip:'Pause download',onPressed:()=>manager.pause(active),icon:const Icon(Icons.pause)),
+          if(active!=null&&active.status!=OfflineStatus.paused)IconButton(tooltip:'Pause download',onPressed:()=>_saveOfflineAction(context,()=>manager.pause(active)),icon:const Icon(Icons.pause)),
           IconButton(tooltip:'Open Downloads',onPressed:onOpen,icon:const Icon(Icons.expand_less)),
         ]),
-        if(active!=null&&_showProgress(active))LinearProgressIndicator(value:active.progress,minHeight:3),
+        if(active!=null&&_showProgress(active))_offlineProgress(active,minHeight:3),
       ]))));
   });
 }
 
 class OfflinePage extends StatelessWidget{
-  final OfflineDownloads manager;
+  final OfflineLibrary manager;
   final OfflinePlayback play;
   final bool standalone;
   const OfflinePage({super.key,required this.manager,required this.play,this.standalone=true});
-  void saveAction(BuildContext context, VoidCallback action) {
-    try {
-      action();
-    } catch (_) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not save download settings or state. Check storage.')));
-    }
-  }
+  Future<void> saveAction(BuildContext context, FutureOr<void> Function() action) => _saveOfflineAction(context,action);
   Future<void> remove(BuildContext context,OfflineJob job)async{
     final confirm=await showDialog<bool>(context:context,builder:(ctx)=>Shortcuts(shortcuts:_offlineShortcuts,child:AlertDialog(
       title:const Text('Remove download?'),content:Text(offlineTitle(job)+' will be removed from local storage.'),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Keep')),
         FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Remove'))])));
     if(confirm!=true||!context.mounted)return;
-    try{manager.remove(job);}catch(_){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not remove download.')));}
+    await saveAction(context,()=>manager.remove(job));
   }
   @override Widget build(BuildContext context){
     final body=ListenableBuilder(listenable:manager,builder:(context,_){
@@ -139,7 +143,7 @@ class OfflinePage extends StatelessWidget{
       return ListView(padding:const EdgeInsets.all(16),children:[
         if(!standalone)const Text('Downloads',style:TextStyle(fontSize:24,fontWeight:FontWeight.w700)),
         Text('Saved on this device · '+offlineBytes(manager.usedBytes)+' used'),
-        const Padding(padding:EdgeInsets.symmetric(vertical:8),child:Text('Downloads can continue while minimized. If interrupted, resume them here.')),
+        Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(manager.mobile?'Downloads can continue when you leave the app. If interrupted, resume them here.':'Downloads can continue while minimized. If interrupted, resume them here.')),
         if(manager.mobile)SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Wi-Fi or Ethernet only'),value:manager.wifiOnly,
           onChanged:(value)=>saveAction(context,()=>manager.setWifiOnly(value))),
         if(jobs.isNotEmpty)Wrap(spacing:8,children:[
@@ -152,16 +156,17 @@ class OfflinePage extends StatelessWidget{
         for(final job in jobs)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(offlineTitle(job),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w600)),
           const SizedBox(height:4),Text(offlineState(job)),
-          if(_showProgress(job))...[const SizedBox(height:8),LinearProgressIndicator(value:job.progress)],
+          if(_showProgress(job))...[const SizedBox(height:8),_offlineProgress(job)],
           Wrap(spacing:8,children:[
             if(job.status==OfflineStatus.complete)TextButton.icon(icon:const Icon(Icons.play_arrow),label:const Text('Play offline'),onPressed:()async{
-              final path=await manager.playablePath(job);
+              String? path;
+              try{path=await manager.playablePath(job);}catch(_){/* Show the same safe local-file error below. */}
               if(!context.mounted)return;
               if(path!=null){await play(context,path);}
               else if(context.mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Local file is missing, incomplete or failed integrity verification.')));}
             }),
             if(job.status==OfflineStatus.queued||job.status==OfflineStatus.resolving||job.status==OfflineStatus.downloading)
-              TextButton.icon(onPressed:()=>manager.pause(job),icon:const Icon(Icons.pause),label:const Text('Pause')),
+              TextButton.icon(onPressed:()=>saveAction(context,()=>manager.pause(job)),icon:const Icon(Icons.pause),label:const Text('Pause')),
             if(job.status==OfflineStatus.failed||job.status==OfflineStatus.paused)
               TextButton.icon(onPressed:manager.busy(job)?null:()=>saveAction(context,()=>manager.resume(job)),icon:const Icon(Icons.play_arrow),label:const Text('Resume')),
             TextButton.icon(onPressed:()=>remove(context,job),icon:const Icon(Icons.delete_outline),

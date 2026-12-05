@@ -19,7 +19,8 @@ import java.util.concurrent.TimeUnit;
 /**
  * A user-initiated data-sync foreground lease for the existing verified
  * offline queue. The Flutter coordinator owns the manifest and file writes.
- * Closing the activity or force-stopping the process leaves resumable files.
+ * Activity destruction and task removal do not stop the queue. Force-stopping
+ * the process leaves resumable files.
  */
 public final class OfflineDownloadService extends Service {
     private static final String CHANNEL = "isme_offline_downloads";
@@ -140,7 +141,7 @@ public final class OfflineDownloadService extends Service {
 
     // Android 15+ dataSync foreground-service time budget.
     @Override public void onTimeout(int startId, int fgsType) { interruptQueue(); }
-    @Override public void onTaskRemoved(Intent rootIntent) { interruptQueue(); }
+    @Override public void onTaskRemoved(Intent rootIntent) { super.onTaskRemoved(rootIntent); }
 
     @Override public void onDestroy() {
         if (current == this) {

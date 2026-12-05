@@ -11,7 +11,6 @@ import '../home_sections.dart';
 import '../category_catalog.dart';
 import '../back_navigation.dart';
 import '../next_episode.dart';
-import '../offline_downloads.dart';
 import '../offline_transport.dart';
 import '../offline_ui.dart';
 import 'mobile_details.dart';
@@ -26,19 +25,18 @@ class MobileHome extends StatefulWidget{
   @override State<MobileHome> createState()=>_MobileHomeState();
 }
 class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
-  OfflineDownloads? downloads;
+  AndroidOfflineLibrary? downloads;
   List<String> get navigation=>['Home','Search','My List',if(downloads!=null)'Downloads'];
   Future<void> loadDownloads()async{
     try{
       final manager=await AndroidOfflineTransfer.create(engine);
       if(!mounted){manager?.dispose();return;}
-      if(manager!=null&&WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed)manager.suspend();
+      manager?.setVisible(WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed);
       setState(()=>downloads=manager);
     }catch(_){/* Keep browsing available if the offline store cannot open. */}
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state==AppLifecycleState.detached){downloads?.suspend();}
-    else if(state==AppLifecycleState.resumed){downloads?.foreground();}
+    downloads?.setVisible(state==AppLifecycleState.resumed);
   }
   final verifiedWeekly=<String>{};
   bool get mainHome=>category=='Home'&&!filtered;

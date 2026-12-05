@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'engine.dart';
 import 'media_identity.dart';
@@ -44,6 +45,26 @@ class OfflineRangeReader {
   }
 }
 
+/// Retry only transient failures of the same verified byte range. Never retry
+/// malformed identity/range metadata or append a partially returned block.
+Future<Uint8List> retryOfflineRange(Future<Uint8List> Function() read,bool Function() closed,
+    {Future<void> Function(Duration)? delay})async{
+  for(var attempt=0;attempt<3;attempt++){
+    if(closed())throw const OfflineException('Transfer stopped.');
+    try{return await read();}
+    catch(error){
+      final retryable=error is TimeoutException||error is SocketException||error is http.ClientException||
+        (error is OfflineException&&error.message=='Incomplete verified media range.');
+      if(!retryable)rethrow;
+      if(closed())throw const OfflineException('Transfer stopped.');
+      if(attempt==2)throw const OfflineException('Media data timed out. Verified progress saved; resume to retry.');
+      final wait=Duration(seconds:attempt+1);
+      if(delay==null){await Future<void>.delayed(wait);}else{await delay(wait);}
+    }
+  }
+  throw StateError('Unreachable range retry');
+}
+
 OfflineReady offlineReady(Map<String,dynamic> state){
   final bytes=state['bytes'],identity=state['fileIdentity'],storage=state['storage'];
   final name=state['fileName'];
@@ -56,6 +77,132 @@ OfflineReady offlineReady(Map<String,dynamic> state){
     throw const OfflineException('Unsupported media or storage information.');
   }
   return OfflineReady(identity,extension,bytes,available);
+}
+
+/// A view-only client. The application-scoped worker is the sole owner of
+/// downloads.json, partial files and the native transfer session.
+class AndroidOfflineLibrary extends OfflineLibrary {
+  static const channel=MethodChannel('gg.isme/offline_ui');
+  List<OfflineJob> _jobs=[];
+  String? _activeId;
+  bool _wifiOnly=true,_disposed=false,_polling=false;
+  int _revision=-1;
+  Timer? _timer;
+  @override List<OfflineJob> get jobs=>List.unmodifiable(_jobs);
+  @override OfflineJob? get active=>_jobs.where((j)=>j.id==_activeId).firstOrNull;
+  @override bool get wifiOnly=>_wifiOnly;
+  @override bool get mobile=>true;
+  @override int get usedBytes=>_jobs.fold(0,(n,j)=>n+j.received);
+  @override bool busy(OfflineJob job)=>job.id==_activeId;
+  @override bool contains(Movie movie,String episode)=>_jobs.any((j)=>j.movie.id==movie.id&&j.episode==episode);
+  Future<Map<String,dynamic>> _call(String method,[Map<String,dynamic> args=const {}])async{
+    if(_disposed)throw const OfflineException('Downloads view closed.');
+    try{
+      final raw=await channel.invokeMethod<String>(method,jsonEncode(args)).timeout(const Duration(seconds:90));
+      final response=jsonDecode(raw!) as Map<String,dynamic>;
+      if(response['snapshot'] case final Map<String,dynamic> snapshot){
+        _apply(snapshot);
+      }
+      return response;
+    }on PlatformException catch(error){
+      throw OfflineException(error.message??'Download service unavailable.');
+    }on TimeoutException{
+      throw const OfflineException('Download service is not responding. Reopen Downloads and retry.');
+    }
+  }
+  void _apply(Map<String,dynamic> snapshot){
+    if(_disposed)return;
+    final revision=snapshot['revision'] as int;
+    if(revision<=_revision)return;
+    final next=<OfflineJob>[];
+    for(final row in (snapshot['jobs'] as List).cast<Map<String,dynamic>>()){
+      final job=OfflineJob.fromJson(row);
+      job.status=OfflineStatus.values.byName(row['status'] as String);
+      job.received=row['received'] as int;
+      job.speed=(row['speed'] as num).toDouble();
+      job.error=row['error'] as String;
+      next.add(job);
+    }
+    _revision=revision;
+    _jobs=next;
+    _activeId=snapshot['active'] as String?;
+    _wifiOnly=snapshot['wifiOnly']==true;
+    notifyListeners();
+  }
+  Future<void> refresh()async{await _call('snapshot');}
+  Future<void> _poll()async{
+    if(_polling||_disposed)return;
+    _polling=true;
+    try{await refresh();}catch(_){/* Retain last known state. */}
+    finally{_polling=false;}
+  }
+  void setVisible(bool visible){
+    _timer?.cancel();_timer=null;
+    if(visible&&!_disposed){
+      unawaited(_poll());
+      _timer=Timer.periodic(const Duration(seconds:1),(_)=>unawaited(_poll()));
+    }
+  }
+  @override Future<void> enqueue(Movie movie,{String episode=''})async{await enqueueBatch([(movie,episode)]);}
+  @override Future<int> enqueueBatch(Iterable<(Movie,String)> items)async=>(await _call('enqueue',{
+    'items':[for(final item in items){'movie':item.$1.toJson(),'episode':item.$2}]
+  }))['count'] as int;
+  @override Future<void> setWifiOnly(bool value)async{await _call('wifi',{'value':value});}
+  @override Future<void> pause(OfflineJob job)async{await _call('pause',{'id':job.id});}
+  @override Future<void> resume(OfflineJob job)async{await _call('resume',{'id':job.id});}
+  @override Future<void> pauseAll()async{await _call('pauseAll');}
+  @override Future<void> resumeAll()async{await _call('resumeAll');}
+  @override Future<void> remove(OfflineJob job)async{await _call('remove',{'id':job.id});}
+  @override Future<String?> playablePath(OfflineJob job)async=>(await _call('play',{'id':job.id}))['path'] as String?;
+  @override void dispose(){_disposed=true;_timer?.cancel();super.dispose();}
+}
+
+/// Root entry point of the independent Flutter engine. No Activity, widget tree,
+/// or UI lifecycle is required for the verified queue to keep running.
+Future<void> runAndroidOfflineWorker()async{
+  WidgetsFlutterBinding.ensureInitialized();
+  const commands=MethodChannel('gg.isme/offline_worker');
+  try{
+    final engine=NativeEngine();
+    final credential=await AndroidOfflineTransfer.channel.invokeMethod<String>('credential')??'';
+    engine.configureProviders('PH',credential);
+    final manager=await AndroidOfflineTransfer.createWorker(engine);
+    var revision=0;
+    manager.addListener(()=>revision++);
+    Map<String,dynamic> snapshot()=>{'revision':revision,'active':manager.active?.id,
+      'wifiOnly':manager.wifiOnly,'jobs':[for(final job in manager.jobs){
+        ...job.toJson(),'received':job.received,'speed':job.speed,'error':job.error,
+      }]};
+    commands.setMethodCallHandler((call)async{
+      try{
+        final args=jsonDecode(call.arguments as String) as Map<String,dynamic>;
+        final job=manager.jobs.where((j)=>j.id==args['id']).firstOrNull;
+        final response=<String,dynamic>{};
+        switch(call.method){
+          case 'snapshot':break;
+          case 'enqueue':
+            response['count']=manager.enqueueBatch([
+              for(final row in (args['items'] as List).cast<Map<String,dynamic>>())
+                (Movie.fromJson(row['movie'] as Map<String,dynamic>),row['episode'] as String)
+            ]);break;
+          case 'wifi':manager.setWifiOnly(args['value']==true);break;
+          case 'pause':if(job!=null)manager.pause(job);break;
+          case 'resume':if(job!=null)manager.resume(job);break;
+          case 'pauseAll':manager.pauseAll();break;
+          case 'resumeAll':manager.resumeAll();break;
+          case 'remove':if(job!=null)manager.remove(job);break;
+          case 'play':response['path']=job==null?null:await manager.playablePath(job);break;
+          default:throw MissingPluginException();
+        }
+        return jsonEncode({...response,'snapshot':snapshot()});
+      }catch(error){
+        throw PlatformException(code:'OFFLINE',message:error is OfflineException?error.message:'Could not complete download action.');
+      }
+    });
+    await AndroidOfflineTransfer.channel.invokeMethod<void>('ready');
+  }catch(_){
+    await AndroidOfflineTransfer.channel.invokeMethod<void>('initError');
+  }
 }
 
 class AndroidOfflineTransfer implements OfflineTransfer{
@@ -73,8 +220,12 @@ class AndroidOfflineTransfer implements OfflineTransfer{
     if (info == null) throw const OfflineException('Offline storage unavailable.');
     return info;
   }
-  static Future<OfflineDownloads?> create(NativeEngine engine)async{
+  static Future<AndroidOfflineLibrary?> create(NativeEngine engine)async{
     if(engine.tv)return null;
+    final library=AndroidOfflineLibrary();
+    try{await library.refresh();return library;}catch(_){library.dispose();rethrow;}
+  }
+  static Future<OfflineDownloads> createWorker(NativeEngine engine)async{
     final info=await AndroidOfflineTransfer.info();
     final path=info['path'];
     if(path is! String||path.isEmpty)throw const OfflineException('Offline storage unavailable.');
@@ -142,7 +293,8 @@ class AndroidOfflineTransfer implements OfflineTransfer{
     }
     throw const OfflineException('Media preparation timed out.');
   }
-  @override Future<Uint8List> read(int start,int end,int total)=>_reader!.read(start,end,total);
+  @override Future<Uint8List> read(int start,int end,int total) =>
+    retryOfflineRange(()=>_reader!.read(start,end,total),()=>_closed);
   @override Future<int> available()async{
     final bytes=(await info())['availableBytes'];
     return bytes is int?bytes:0;
