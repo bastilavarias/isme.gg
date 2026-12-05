@@ -489,6 +489,37 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),32);
   });
+  testWidgets('v0.4.8 mobile presents approved source selection and acknowledges once',(t)async{
+    final p=await open(t,version:'0.4.8',code:33,saved:{
+      WhatsNewController.acknowledgedKey:32,AppPreferences.fastStartupKey:false,
+    });
+    for(final label in ["What's New",'Your downloads. Your choice.','v0.4.8',
+      'Manual source selection','Choose exactly which source you want to download.',
+      'Automatic downloads','Let isme.gg select a source for you.',
+      'Flexible bulk downloads','Select different sources for individual episodes.',
+      'Persistent source selection','Resume downloads without switching your selected source.',
+      'Available on mobile and Windows.']){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await confirm(t);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),33);
+    expect(AppPreferences.fastStartup(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.4.8 TV remote can acknowledge the modal',(t)async{
+    final p=await open(t,version:'0.4.8',code:33,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),33);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);
