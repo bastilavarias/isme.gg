@@ -9,10 +9,28 @@ import 'engine.dart';
 
 enum OfflineStatus { queued, resolving, downloading, paused, failed, complete }
 
+/// Raw engine source label and immutable source key. No synthetic quality
+/// categories or rank-based identity.
+class OfflineSource {
+  final String key,name;
+  const OfflineSource(this.key,this.name);
+  static OfflineSource? fromJson(Object? value){
+    if(value is! Map)return null;
+    final key=value['downloadKey'],name=value['name'];
+    if(key is! String||name is! String||!RegExp(r'^[a-f0-9]{40}:(?:-1|[0-9]{1,10})$').hasMatch(key))return null;
+    return OfflineSource(key,name);
+  }
+  Map<String,String> toJson()=>{'downloadKey':key,'name':name};
+  static List<OfflineSource> list(Object? rows)=>rows is List?
+    rows.map(fromJson).whereType<OfflineSource>().toList():[];
+}
+typedef OfflineSelections=Map<(String,String),OfflineSource>;
+
 class OfflineReady {
   final String identity, extension;
   final int bytes, availableBytes;
-  const OfflineReady(this.identity, this.extension, this.bytes, this.availableBytes);
+  final OfflineSource? source;
+  const OfflineReady(this.identity, this.extension, this.bytes, this.availableBytes,{this.source});
 }
 
 /// Transfer adapter owns an independent, authenticated local media session.
@@ -22,6 +40,10 @@ abstract interface class OfflineTransfer {
   Future<Uint8List> read(int start, int end, int total);
   Future<int> available();
   Future<void> close();
+}
+
+abstract interface class SelectableOfflineTransfer implements OfflineTransfer {
+  Future<OfflineReady> openSelected(Movie movie,String episode,{OfflineSource? source,String identity=''});
 }
 
 class OfflineException implements Exception {
@@ -34,18 +56,21 @@ class OfflineJob {
   final String id, episode;
   final Movie movie;
   OfflineStatus status;
+  OfflineSource? source;
   String identity='', extension='', digest='', error='';
   int total=0, received=0;
   double speed=0;
-  OfflineJob(this.id, this.movie, this.episode, {this.status=OfflineStatus.queued});
+  OfflineJob(this.id, this.movie, this.episode, {this.status=OfflineStatus.queued,this.source});
   double? get progress => total>0 ? (received/total).clamp(0.0,1.0).toDouble() : null;
   Map<String,dynamic> toJson()=>{'id':id,'movie':movie.toJson(),'episode':episode,
-    'status':status.name,'identity':identity,'extension':extension,'digest':digest,'total':total};
+    'status':status.name,'identity':identity,'extension':extension,'digest':digest,'total':total,
+    if(source!=null)'source':source!.toJson()};
   static OfflineJob fromJson(Map<String,dynamic> row){
     final id=row['id'] as String;
     if(!RegExp(r'^[a-f0-9]{32}$').hasMatch(id))throw const FormatException('Invalid download record');
     final job=OfflineJob(id,Movie.fromJson(row['movie'] as Map<String,dynamic>),row['episode'] as String? ?? '',
       status:OfflineStatus.paused);
+    job.source=OfflineSource.fromJson(row['source']);
     job.identity=row['identity'] as String? ?? '';
     job.extension=row['extension'] as String? ?? '';
     job.digest=row['digest'] as String? ?? '';
@@ -68,8 +93,10 @@ abstract class OfflineLibrary extends ChangeNotifier {
   int get usedBytes;
   bool busy(OfflineJob job);
   bool contains(Movie movie,String episode);
-  FutureOr<void> enqueue(Movie movie,{String episode=''});
-  FutureOr<int> enqueueBatch(Iterable<(Movie,String)> items);
+  bool get supportsSources=>false;
+  Future<List<OfflineSource>> sources(Movie movie,String episode)async=>[];
+  FutureOr<void> enqueue(Movie movie,{String episode='',OfflineSource? source});
+  FutureOr<int> enqueueBatch(Iterable<(Movie,String)> items,{OfflineSelections selections=const {}});
   FutureOr<void> setWifiOnly(bool value);
   FutureOr<void> pause(OfflineJob job);
   FutureOr<void> resume(OfflineJob job);
@@ -84,6 +111,7 @@ class OfflineDownloads extends OfflineLibrary {
   static const blockBytes=512*1024;
   final Directory root;
   final OfflineTransfer Function() transfer;
+  final Future<List<OfflineSource>> Function(Movie,String)? lookupSources;
   final Future<bool> Function()? wifi;
   final Future<void> Function()? beginQueue,endQueue;
   final VoidCallback? onDispose;
@@ -93,7 +121,7 @@ class OfflineDownloads extends OfflineLibrary {
   OfflineTransfer? _session;
   Future<void>? _closing;
   final Set<String> _deletePending={};
-  OfflineDownloads(this.root,{required this.transfer,this.wifi,this.beginQueue,this.endQueue,this.onDispose}){
+  OfflineDownloads(this.root,{required this.transfer,this.wifi,this.beginQueue,this.endQueue,this.onDispose,this.lookupSources}){
     _rejectLink(root.path);
     root.createSync(recursive:true);
     _restore();
@@ -165,8 +193,12 @@ class OfflineDownloads extends OfflineLibrary {
   void foreground(){_suspended=false;}
   bool busy(OfflineJob job)=>identical(job,_active);
   bool contains(Movie movie,String episode)=>_jobs.any((j)=>j.movie.id==movie.id&&j.episode==episode);
-  void enqueue(Movie movie,{String episode=''})=>enqueueBatch([(movie,episode)]);
-  int enqueueBatch(Iterable<(Movie,String)> items){
+  @override bool get supportsSources=>lookupSources!=null;
+  @override Future<List<OfflineSource>> sources(Movie movie,String episode)async=>
+    lookupSources==null?[]:await lookupSources!(movie,episode);
+  void enqueue(Movie movie,{String episode='',OfflineSource? source})=>enqueueBatch([(movie,episode)],
+    selections:{if(source!=null)(movie.id,episode):source});
+  int enqueueBatch(Iterable<(Movie,String)> items,{OfflineSelections selections=const {}}){
     if(_disposed)return 0;
     final seen=<(String,String)>{for(final job in _jobs)(job.movie.id,job.episode)};
     final pending=items.where((item)=>seen.add((item.$1.id,item.$2))).toList();
@@ -176,7 +208,8 @@ class OfflineDownloads extends OfflineLibrary {
     final added=[
       for(final item in pending) OfflineJob(
         List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join(),
-        item.$1,item.$2,status:_suspended?OfflineStatus.paused:OfflineStatus.queued)
+        item.$1,item.$2,status:_suspended?OfflineStatus.paused:OfflineStatus.queued,
+        source:selections[(item.$1.id,item.$2)])
     ];
     _jobs.addAll(added);
     try{_persist();}catch(_){_jobs.removeWhere(added.contains);rethrow;}
@@ -308,11 +341,17 @@ class OfflineDownloads extends OfflineLibrary {
       await _wifiCheck();
       if(!_current(job))return;
       final session=transfer();_session=session;
-      final ready=await session.open(job.movie,job.episode);
+      if(job.source!=null&&session is! SelectableOfflineTransfer)throw const OfflineException('Manual source selection unavailable.');
+      final ready=await (session is SelectableOfflineTransfer?
+        session.openSelected(job.movie,job.episode,source:job.source,identity:job.identity):
+        session.open(job.movie,job.episode));
       if(!_current(job))return;
       if(ready.bytes<=0||ready.bytes>maxFileBytes||!validExtension(ready.extension)||
          !RegExp(r'^[a-fA-F0-9]{40}:[0-9]+:[0-9]+$').hasMatch(ready.identity)){
         throw const OfflineException('Media file could not be verified.');
+      }
+      if(job.source!=null&&job.source!.key!=ready.source?.key){
+        throw const OfflineException('Selected download source changed. No data was appended.');
       }
       final part=_partial(job), existing=part.existsSync()?part.lengthSync():0;
       if(existing>0&&(ready.identity!=job.identity||ready.bytes!=job.total||
@@ -326,6 +365,7 @@ class OfflineDownloads extends OfflineLibrary {
       }
       await _verifyPartial(job, session, part, existing, ready.bytes);
       if (!_current(job)) return;
+      job.source=ready.source??job.source;
       job.identity=ready.identity;job.extension=ready.extension;
       job.total=ready.bytes;job.received=existing;job.status=OfflineStatus.downloading;
       _persist();

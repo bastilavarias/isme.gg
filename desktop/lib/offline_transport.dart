@@ -9,7 +9,7 @@ import 'package:ismegg/offline_transport.dart' show OfflineRangeReader, offlineR
 import 'package:path_provider/path_provider.dart';
 import 'native_engine.dart';
 
-class DesktopOfflineTransfer implements OfflineTransfer {
+class DesktopOfflineTransfer implements SelectableOfflineTransfer {
   final DesktopNativeEngine _engine=DesktopNativeEngine();
   final _client=http.Client();
   OfflineRangeReader? _reader;
@@ -28,17 +28,29 @@ class DesktopOfflineTransfer implements OfflineTransfer {
     if(!sameStorageVolume(root.absolute.path,Directory.systemTemp.absolute.path)){
       throw const OfflineException('Offline storage and temporary media must use the same drive.');
     }
-    return OfflineDownloads(root,transfer:DesktopOfflineTransfer.new);
+    return OfflineDownloads(root,transfer:DesktopOfflineTransfer.new,lookupSources:lookupSources);
   }
-  @override Future<OfflineReady> open(Movie movie,String episode)async{
+  static Future<List<OfflineSource>> lookupSources(Movie movie,String episode)async{
+    final engine=DesktopNativeEngine();
+    try{
+      await engine.connect();
+      final result=await engine.request('/api/offline-sources',body:{
+        'id':movie.id,'title':movie.title,'episode':episode
+      },timeout:const Duration(seconds:35));
+      return OfflineSource.list(result['sources']);
+    }finally{await engine.close();}
+  }
+  @override Future<OfflineReady> open(Movie movie,String episode)=>openSelected(movie,episode);
+  @override Future<OfflineReady> openSelected(Movie movie,String episode,{OfflineSource? source,String identity=''})async{
     if(_closed)throw const OfflineException('Transfer stopped.');
     await _engine.connect();
     if(_closed)throw const OfflineException('Transfer stopped.');
-    await _engine.request('/api/start',body:{'id':movie.id,'title':movie.title,'year':movie.year,'source':0,'episode':episode});
+    await _engine.request('/api/start',body:{'id':movie.id,'title':movie.title,'year':movie.year,'source':0,'episode':episode,
+      if(source!=null)'offlineKey':source.key,if(identity.isNotEmpty)'offlineIdentity':identity});
     final watch=Stopwatch()..start();
     while(!_closed&&watch.elapsed<const Duration(minutes:2)){
       final state=await _engine.request('/api/state');
-      if(state['status']=='error')throw const OfflineException('Could not prepare this media.');
+      if(state['status']=='error')throw OfflineException(source!=null||identity.isNotEmpty?'Could not prepare the saved source. Retry when available.':'Could not prepare this media.');
       if(state['status']=='ready'){
         if(!MediaIdentity.readyFor(state,movie.id,expectedEpisode:episode)){
           throw const OfflineException('Playback identity mismatch.');

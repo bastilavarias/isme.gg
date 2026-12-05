@@ -157,6 +157,9 @@ final class TorrentEngine {
         start(id,name,sourceIndex,directMagnet,episodeKey,fastStart,adaptive,year,null);
     }
     void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year, MobileQualityPolicy requestedPolicy) {
+        start(id,name,sourceIndex,directMagnet,episodeKey,fastStart,adaptive,year,requestedPolicy,"","");
+    }
+    void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year, MobileQualityPolicy requestedPolicy,String offlineKey,String offlineIdentity) {
         final long token;
         final MobileQualityPolicy policy;
         final List<MediaCatalog.Source> prior;
@@ -223,8 +226,7 @@ final class TorrentEngine {
                     if(found.isEmpty())found=MediaCatalog.resolve(imdb,name,policy);
                 }
                 if (found.isEmpty()) throw new IOException("No matching torrent sources found");
-                if (sourceIndex < 0 || sourceIndex >= found.size()) throw new IOException("Source index unavailable");
-                int selection = sourceIndex;
+                int selection = MediaCatalog.offlineSelection(found,sourceIndex,offlineKey,offlineIdentity);
                 MediaCatalog.Source chosen = found.get(selection);
                 // A prior decoder may have released its UI while libtorrent
                 // still owns gigabytes of disk. Do not race that cleanup.

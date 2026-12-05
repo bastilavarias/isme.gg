@@ -147,8 +147,9 @@ final class MediaCatalog {
             this.quality = quality; this.seeders = seeders; this.bytes = bytes; this.index = index;
             this.fileIndex=fileIndex;
         }
+        String downloadKey() { return hash.toLowerCase(Locale.ROOT)+":"+fileIndex; }
         JSONObject publicJson() throws Exception {
-            return new JSONObject().put("name", name).put("index", index)
+            return new JSONObject().put("name", name).put("index", index).put("downloadKey",downloadKey())
                 .put("quality", quality).put("seeders", seeders)
                 .put("bytes", bytes > 0 ? bytes : JSONObject.NULL);
         }
@@ -269,6 +270,25 @@ final class MediaCatalog {
             if (resultList.size() == 16) break;
         }
         return resultList;
+    }
+
+    // A download is identified by content and file index, never a mutable rank.
+    static int offlineSelection(List<Source> sources,int fallback,String key,String identity) throws IOException {
+        if(!key.isEmpty()){
+            for(int i=0;i<sources.size();i++)if(sources.get(i).downloadKey().equals(key))return i;
+            throw new IOException("Selected download source is unavailable");
+        }
+        if(!identity.isEmpty()){
+            String[] parts=identity.split(":");
+            if(parts.length!=3)throw new IOException("Invalid saved file identity");
+            String exact=parts[0].toLowerCase(Locale.ROOT)+":"+parts[1];
+            String unspecified=parts[0].toLowerCase(Locale.ROOT)+":-1";
+            for(int i=0;i<sources.size();i++)if(sources.get(i).downloadKey().equals(exact))return i;
+            for(int i=0;i<sources.size();i++)if(sources.get(i).downloadKey().equals(unspecified))return i;
+            throw new IOException("Saved download source is unavailable");
+        }
+        if(fallback<0||fallback>=sources.size())throw new IOException("Source index unavailable");
+        return fallback;
     }
 
     private static int score(Source src) {

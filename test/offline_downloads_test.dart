@@ -31,6 +31,16 @@ class FakeTransfer implements OfflineTransfer {
     if(hold&&!gate.isCompleted)gate.complete(Uint8List(0));
   }
 }
+const manualSource=OfflineSource('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0','Authorized.Fixture.Raw.Name');
+class SelectableFixture extends FakeTransfer implements SelectableOfflineTransfer {
+  final OfflineSource returned;
+  final void Function(OfflineSource?,String)? onSelect;
+  SelectableFixture({this.returned=manualSource,this.onSelect,super.hold,super.total,super.onRead});
+  @override Future<OfflineReady> openSelected(Movie movie,String episode,{OfflineSource? source,String identity=''})async{
+    onSelect?.call(source,identity);
+    return OfflineReady('$hash:0:$total','mp4',total,space,source:returned);
+  }
+}
 Future<void> until(bool Function() condition)async{
   for(var i=0;i<500;i++){
     if(condition())return;
@@ -182,6 +192,47 @@ void main(){
     expect(find.text('Saved on this device · 0.0 MiB used'), findsOneWidget);
     expect(find.textContaining('limit'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
+    manager.dispose();
+  });
+  testWidgets('manual picker preserves raw label and persists selection',(tester)async{
+    final manager=OfflineDownloads(root,transfer:SelectableFixture.new,lookupSources:(_,_)async=>[manualSource]);
+    manager.suspend();
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Builder(builder:(context)=>TextButton(
+      onPressed:()=>confirmOfflineDownload(context,manager,fixture),child:const Text('Open picker'))))));
+    await tester.tap(find.text('Open picker'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Download source'));await tester.pumpAndSettle();
+    expect(find.text(manualSource.name),findsOneWidget);
+    await tester.tap(find.text(manualSource.name));await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton,'Download'));await tester.pumpAndSettle();
+    expect(manager.jobs.single.source?.key,manualSource.key);
+    await tester.pumpWidget(const SizedBox.shrink());manager.dispose();
+    final restored=OfflineDownloads(root,transfer:SelectableFixture.new);
+    expect(restored.jobs.single.source?.name,manualSource.name);
+    restored.dispose();
+  });
+  test('manual source mismatch fails before reading any bytes',()async{
+    var reads=0;
+    final manager=OfflineDownloads(root,transfer:()=>SelectableFixture(
+      returned:const OfflineSource('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:0','Different fixture'),
+      onRead:()=>reads++));
+    manager.enqueue(fixture,source:manualSource);
+    await until(()=>manager.active==null&&manager.jobs.single.status==OfflineStatus.failed);
+    expect(reads,0);expect(manager.jobs.single.received,0);
+    expect(manager.jobs.single.source?.key,manualSource.key);
+    manager.dispose();
+  });
+  test('automatic pins resolved source for a resumed download',()async{
+    final seen=<(String?,String)>[];
+    var hold=true;
+    final manager=OfflineDownloads(root,transfer:()=>SelectableFixture(
+      total:OfflineDownloads.blockBytes+1024,hold:hold,onSelect:(source,identity)=>seen.add((source?.key,identity))));
+    manager.enqueue(fixture);
+    await until(()=>manager.active?.received==OfflineDownloads.blockBytes);
+    manager.pauseAll();await until(()=>manager.active==null);
+    hold=false;manager.resumeAll();
+    await until(()=>manager.active==null&&manager.jobs.single.status==OfflineStatus.complete);
+    expect(seen.first,(null,''));
+    expect(seen.last,(manualSource.key,manager.jobs.single.identity));
     manager.dispose();
   });
   test('queue rejects duplicate targets and stops at 100 entries', () {

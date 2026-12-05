@@ -73,6 +73,18 @@ public final class DesktopServer {
             String method = ex.getRequestMethod(), path = ex.getRequestURI().getPath();
             if ("GET".equals(method) && "/api/state".equals(path)) {
                 json(ex, 200, engine.state());
+            } else if ("POST".equals(method) && "/api/offline-sources".equals(path)) {
+                byte[] bytes=ex.getRequestBody().readNBytes(4097);
+                if(bytes.length>4096){empty(ex,413);return;}
+                JSONObject body=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+                String id=body.optString("id"),episode=body.optString("episode"),title=body.optString("title");
+                if(!id.matches("imdb:tt[0-9]{7,10}")||title.length()>512||
+                    (!episode.isEmpty()&&(!episode.matches("tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}")||
+                     !episode.startsWith(id.substring(5)+":")))){empty(ex,400);return;}
+                org.json.JSONArray sources=new org.json.JSONArray();
+                for(MediaCatalog.Source source:engine.lookupOfflineSources(episode.isEmpty()?id.substring(5):episode,title))
+                    sources.put(source.publicJson());
+                json(ex,200,new JSONObject().put("sources",sources));
             } else if ("POST".equals(method) && "/api/start".equals(path)) {
                 byte[] bytes = ex.getRequestBody().readNBytes(32769);
                 if (bytes.length > 32768) { empty(ex, 413); return; }
@@ -89,7 +101,11 @@ public final class DesktopServer {
                 if (!episode.isEmpty() && (!id.startsWith("imdb:") || !episode.startsWith(id.substring(5) + ":"))) {
                     empty(ex, 400); return;
                 }
-                engine.start(id, title, index, magnet, episode, true, true,body.optString("year",""));
+                String key=body.optString("offlineKey",""),identity=body.optString("offlineIdentity","");
+                if((!key.isEmpty()&&!key.matches("[a-f0-9]{40}:(?:-1|[0-9]{1,10})"))||
+                    (!identity.isEmpty()&&!identity.matches("[a-fA-F0-9]{40}:[0-9]+:[0-9]+"))||
+                    (!magnet.isEmpty()&&(!key.isEmpty()||!identity.isEmpty()))){empty(ex,400);return;}
+                engine.start(id,title,index,magnet,episode,true,true,body.optString("year",""),key,identity);
                 json(ex, 200, new JSONObject().put("accepted", true));
             } else if ("POST".equals(method) && "/api/prepare-next".equals(path)) {
                 byte[] bytes = ex.getRequestBody().readNBytes(4097);

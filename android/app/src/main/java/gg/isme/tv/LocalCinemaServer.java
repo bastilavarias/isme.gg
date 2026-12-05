@@ -226,6 +226,17 @@ final class LocalCinemaServer {
                 }
                 return;
             }
+            if (path.equals("/api/offline-sources") && method.equals("POST")) {
+                if(OfflineDownloadService.isTelevision(context)){
+                    sendJson(out,403,new JSONObject().put("error","Offline mode unavailable"));return;
+                }
+                JSONObject body=new JSONObject(new String(data,StandardCharsets.UTF_8));
+                JSONArray sources=new JSONArray();
+                String id=offlineLookupKey(body);
+                for(MediaCatalog.Source source:MediaCatalog.resolve(id,body.optString("title","")))
+                    sources.put(source.publicJson());
+                sendJson(out,200,new JSONObject().put("sources",sources));return;
+            }
             if (path.equals("/api/status") && method.equals("GET")) {
                 JSONObject state = torrents.state();
                 if (directPlayback && "ready".equals(state.optString("status"))) {
@@ -401,14 +412,23 @@ final class LocalCinemaServer {
         out.write(value.getBytes(StandardCharsets.US_ASCII));
     }
 
-    void startOffline(JSONObject body) throws Exception {
-        if(directPlayback)throw new IllegalStateException("Not an offline worker");
-        String id=body.optString("id", "");
+    private String offlineLookupKey(JSONObject body) throws Exception {
+        String id=body.optString("id","");
         java.util.regex.Matcher episode=java.util.regex.Pattern.compile("^(imdb:tt[0-9]{7,10}|tmdb:tv:[1-9][0-9]{0,8}):s([0-9]{1,5}):e([0-9]{1,5})$").matcher(id);
-        String episodeKey="";
-        if(episode.matches())episodeKey=series.imdbId(episode.group(1),body.optString("tmdbToken",""))+":"+episode.group(2)+":"+episode.group(3);
-        else if(!id.matches("imdb:tt[0-9]{7,10}"))throw new IllegalArgumentException("Unsupported media ID");
-        torrents.start(id,body.optString("title",id),0,"",episodeKey,false,false,body.optString("year",""));
+        if(episode.matches())return series.imdbId(episode.group(1),body.optString("tmdbToken",""))+":"+episode.group(2)+":"+episode.group(3);
+        if(!id.matches("imdb:tt[0-9]{7,10}"))throw new IllegalArgumentException("Unsupported media ID");
+        return id.substring(5);
+    }
+    void startOffline(JSONObject body) throws Exception {
+        if(directPlayback||OfflineDownloadService.isTelevision(context))throw new IllegalStateException("Not an offline worker");
+        String id=body.optString("id","");
+        String lookup=offlineLookupKey(body),episodeKey=lookup.contains(":")?lookup:"";
+        String key=body.optString("offlineKey",""),identity=body.optString("offlineIdentity","");
+        if((!key.isEmpty()&&!key.matches("[a-f0-9]{40}:(?:-1|[0-9]{1,10})"))||
+            (!identity.isEmpty()&&!identity.matches("[a-fA-F0-9]{40}:[0-9]+:[0-9]+")))
+            throw new IllegalArgumentException("Invalid offline source identity");
+        torrents.start(id,body.optString("title",id),0,"",episodeKey,false,false,body.optString("year",""),
+            MobileQualityPolicy.LEGACY,key,identity);
     }
     private String sourceAvailability(byte[] data) {
         long deadline = SourceProviders.deadlineAfter(4000);

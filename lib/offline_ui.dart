@@ -51,19 +51,72 @@ String offlineState(OfflineJob job){
       return base+' · '+(job.speed/(1024*1024)).toStringAsFixed(1)+' MiB/s · '+eta;
   }
 }
+/// A returned record with a null source means Automatic; a null record
+/// means the user cancelled. Source discovery is read-only and on demand.
+Future<({OfflineSource? source})?> chooseOfflineSource(BuildContext context,OfflineLibrary manager,
+    Movie movie,String episode,{OfflineSource? selected}) async{
+  Future<List<OfflineSource>> lookup()=>manager.sources(movie,episode);
+  var pending=lookup();
+  return showDialog<({OfflineSource? source})>(context:context,builder:(ctx)=>StatefulBuilder(
+    builder:(ctx,update)=>Shortcuts(shortcuts:_offlineShortcuts,child:AlertDialog(
+      title:const Text('Download source'),
+      content:SizedBox(width:520,height:360,child:Column(children:[
+        ListTile(
+          leading:Icon(selected==null?Icons.radio_button_checked:Icons.radio_button_off),
+          title:const Text('Automatic'),subtitle:const Text('Let isme.gg select the source'),
+          onTap:()=>Navigator.pop(ctx,(source:null as OfflineSource?))),
+        const Divider(),
+        Expanded(child:FutureBuilder<List<OfflineSource>>(future:pending,builder:(context,snapshot){
+          if(snapshot.connectionState!=ConnectionState.done){
+            return const Center(child:CircularProgressIndicator());
+          }
+          if(snapshot.hasError){
+            return Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
+              const Text('Could not load sources. You can retry or use Automatic.'),
+              TextButton(onPressed:()=>update(()=>pending=lookup()),child:const Text('Retry'))
+            ]));
+          }
+          final sources=snapshot.data??[];
+          if(sources.isEmpty)return const Center(child:Text('No sources available.'));
+          return ListView.builder(itemCount:sources.length,itemBuilder:(_,i){
+            final source=sources[i];
+            return ListTile(
+              leading:Icon(source.key==selected?.key?Icons.radio_button_checked:Icons.radio_button_off),
+              title:Text(source.name.isEmpty?'Unnamed source':source.name,softWrap:true),
+              onTap:()=>Navigator.pop(ctx,(source:source)));
+          });
+        }))
+      ])),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Cancel'))]))));
+}
+
 Future<void> confirmOfflineDownload(BuildContext context,OfflineLibrary manager,Movie movie,{String episode=''})async{
   if(manager.contains(movie,episode)){
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Already in Downloads.')));
     return;
   }
-  final accepted=await showDialog<bool>(context:context,builder:(ctx)=>Shortcuts(shortcuts:_offlineShortcuts,child:AlertDialog(
+  OfflineSource? selected;
+  final accepted=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,update)=>
+    Shortcuts(shortcuts:_offlineShortcuts,child:AlertDialog(
     title:const Text('Download for offline viewing?'),
-    content:Text(movie.title+'\n\nOnly download media you have permission to save. The transfer uses device storage and your network connection. ${manager.mobile?'Downloads can continue when you leave the app. Force-stopping or system restrictions may interrupt them.':'Downloads can continue while minimized. Exiting isme.gg may interrupt them.'}'),
+    content:SizedBox(width:440,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(movie.title+'\n\nOnly download media you have permission to save. The transfer uses device storage and your network connection. ${manager.mobile?'Downloads can continue when you leave the app. Force-stopping or system restrictions may interrupt them.':'Downloads can continue while minimized. Exiting isme.gg may interrupt them.'}'),
+      if(manager.supportsSources)...[
+        const SizedBox(height:12),
+        ListTile(contentPadding:EdgeInsets.zero,leading:const Icon(Icons.tune),title:const Text('Download source'),
+          subtitle:Text(selected?.name??'Automatic',maxLines:3,overflow:TextOverflow.ellipsis),
+          trailing:const Icon(Icons.chevron_right),
+          onTap:()async{
+            final choice=await chooseOfflineSource(ctx,manager,movie,episode,selected:selected);
+            if(choice!=null&&ctx.mounted)update(()=>selected=choice.source);
+          }),
+      ]
+    ])),
     actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
-      FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Download'))])));
+      FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Download'))]))));
   if(accepted!=true||!context.mounted)return;
   try{
-    await manager.enqueue(movie,episode:episode);
+    await manager.enqueue(movie,episode:episode,source:selected);
     if(!context.mounted)return;
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Added to Downloads.')));
   }catch(error){if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error is OfflineException?error.message:'Could not add download. Check storage.')));}
@@ -78,6 +131,7 @@ Future<void> confirmOfflineBatch(BuildContext context,OfflineLibrary manager,
     return;
   }
   final selected=<int>{for(var i=0;i<available.length;i++)i};
+  final selections=< (String,String),OfflineSource>{};
   final accepted=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(
     builder:(ctx,update)=>Shortcuts(shortcuts:_offlineShortcuts,child:AlertDialog(
       title:const Text('Download episodes'),
@@ -85,15 +139,29 @@ Future<void> confirmOfflineBatch(BuildContext context,OfflineLibrary manager,
         const Text('Only save media you have permission to download. Episodes transfer one at a time.'),
         CheckboxListTile(title:const Text('Select all'),value:selected.length==available.length,
           onChanged:(v)=>update((){selected.clear();if(v==true)selected.addAll(List.generate(available.length,(i)=>i));})),
-        Expanded(child:ListView.builder(itemCount:available.length,itemBuilder:(_,i)=>CheckboxListTile(
-          title:Text(available[i].$3),value:selected.contains(i),
-          onChanged:(v)=>update((){if(v==true)selected.add(i);else selected.remove(i);}))))
+        Expanded(child:ListView.builder(itemCount:available.length,itemBuilder:(_,i){
+          final item=available[i],key=(available[i].$1.id,available[i].$2);
+          return Row(children:[
+            Expanded(child:CheckboxListTile(
+              title:Text(item.$3),value:selected.contains(i),
+              subtitle:manager.supportsSources?Text(selections[key]?.name??'Automatic',maxLines:2,overflow:TextOverflow.ellipsis):null,
+              onChanged:(v)=>update((){if(v==true)selected.add(i);else selected.remove(i);}))),
+            if(manager.supportsSources)IconButton(tooltip:'Choose episode source',icon:const Icon(Icons.tune),
+              onPressed:!selected.contains(i)?null:()async{
+                final choice=await chooseOfflineSource(ctx,manager,item.$1,item.$2,selected:selections[key]);
+                if(choice!=null&&ctx.mounted)update((){
+                  final source=choice.source;
+                  if(source==null)selections.remove(key);else selections[key]=source;
+                });
+              }),
+          ]);
+        }))
       ])),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
         FilledButton(onPressed:selected.isEmpty?null:()=>Navigator.pop(ctx,true),child:Text('Download ${selected.length} episodes'))]))));
   if(accepted!=true||!context.mounted)return;
   try{
-    final count=await manager.enqueueBatch([for(var i=0;i<available.length;i++)if(selected.contains(i))(available[i].$1,available[i].$2)]);
+    final count=await manager.enqueueBatch([for(var i=0;i<available.length;i++)if(selected.contains(i))(available[i].$1,available[i].$2)],selections:selections);
     if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('$count episodes added to Downloads.')));
   }catch(error){
     if(context.mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(error is OfflineException?error.message:'Could not add downloads. Check storage.')));
@@ -156,6 +224,9 @@ class OfflinePage extends StatelessWidget{
         for(final job in jobs)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(offlineTitle(job),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w600)),
           const SizedBox(height:4),Text(offlineState(job)),
+          const SizedBox(height:4),
+          Text(job.source?.name??'Automatic',maxLines:4,overflow:TextOverflow.ellipsis,
+            style:TextStyle(color:Theme.of(context).colorScheme.onSurfaceVariant,fontSize:12)),
           if(_showProgress(job))...[const SizedBox(height:8),_offlineProgress(job)],
           Wrap(spacing:8,children:[
             if(job.status==OfflineStatus.complete)TextButton.icon(icon:const Icon(Icons.play_arrow),label:const Text('Play offline'),onPressed:()async{

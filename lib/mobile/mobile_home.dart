@@ -29,7 +29,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
   List<String> get navigation=>['Home','Search','My List',if(downloads!=null)'Downloads'];
   Future<void> loadDownloads()async{
     if(engine.tv)return;
-    final manager=AndroidOfflineLibrary();
+    final manager=AndroidOfflineLibrary(engine:engine);
     _initialDownloads=manager;
     try{
       await manager.refresh();

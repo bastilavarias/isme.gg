@@ -17,4 +17,12 @@ The v0.4.6 implementation held the queue and local worker in MainActivity; destr
 
 Record build/commit, device, Android version, exact navigation action and bytes before/after. For debugging, capture logcat filtered to IsmeOffline, AndroidRuntime and Flutter; redact credentials, source URLs and media IDs.
 
-CI tests exercise queue integrity, retry boundaries and the view-client contract. They do not establish real-device lifecycle behavior; the above acceptance is required before claiming background downloads work.
+## Manual download source selection
+
+- Keep Automatic as the default, including bulk queues. The source picker loads the engine's existing candidate list on demand without starting a media transfer. Display the original engine labels, not synthetic quality groups.
+- For a single title, open Download source, select a non-first candidate, confirm and verify the selected label in Downloads. Cancel the picker or confirmation and verify no job is added.
+- For a batch, choose a source for individual episodes using their source button; unmodified episodes stay Automatic.
+- Pause, close and reopen the mobile app, then resume. The selected key and verified file identity must survive. Test provider result reordering with fixtures; an absent selected source must fail rather than silently use a different file.
+- Existing v0.4.7 jobs without a saved key retain the verified file identity and must not append mismatched bytes.
+
+CI tests exercise queue integrity, retry boundaries, source selection and the view-client contract. They do not establish real-device lifecycle behavior; the above acceptance is required before claiming background downloads work.

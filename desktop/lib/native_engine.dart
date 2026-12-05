@@ -142,14 +142,14 @@ class DesktopNativeEngine {
       _origin=Uri(scheme:'http',host:'127.0.0.1',port:port);
     }catch(_){await close();rethrow;}
   }
-  Future<Map<String,dynamic>> request(String path,{Map<String,dynamic>? body})async{
+  Future<Map<String,dynamic>> request(String path,{Map<String,dynamic>? body,Duration timeout=const Duration(seconds:12)})async{
     if(!connected)throw StateError('Engine disconnected');
     final origin=_origin!;
     final uri=origin.resolve(path);
     if(uri.origin!=origin.origin||!uri.path.startsWith('/api/'))throw StateError('Invalid engine endpoint');
     final response=await (body==null?_client.get(uri,headers:headers):
       _client.post(uri,headers:{...headers,'content-type':'application/json'},body:jsonEncode(body)))
-      .timeout(const Duration(seconds:12));
+      .timeout(timeout);
     if(response.statusCode!=200)throw StateError('Native engine request failed');
     return jsonDecode(response.body) as Map<String,dynamic>;
   }

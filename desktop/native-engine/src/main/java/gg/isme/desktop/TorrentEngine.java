@@ -130,6 +130,9 @@ final class TorrentEngine {
         removeRecursively(root);
     }
 
+    List<MediaCatalog.Source> lookupOfflineSources(String key,String title) throws Exception {
+        return sourceLookup.resolve(key,title);
+    }
     boolean prepareNext(String current,String episode,String next,String name){
         return prepareNext(current,episode,next,()->sourceLookup.resolve(next,name));
     }
@@ -158,6 +161,9 @@ final class TorrentEngine {
         start(id,name,sourceIndex,directMagnet,episodeKey,fastStart,adaptive,"");
     }
     void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year) {
+        start(id,name,sourceIndex,directMagnet,episodeKey,fastStart,adaptive,year,"","");
+    }
+    void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year,String offlineKey,String offlineIdentity) {
         final long token;
         final String lookupKey = episodeKey.isEmpty() ? id : episodeKey;
         final List<MediaCatalog.Source> prior;
@@ -217,8 +223,7 @@ final class TorrentEngine {
                     if(found.isEmpty())found=sourceLookup.resolve(imdb,name);
                 }
                 if (found.isEmpty()) throw new IOException("No matching torrent sources found");
-                if (sourceIndex < 0 || sourceIndex >= found.size()) throw new IOException("Source index unavailable");
-                int selection = sourceIndex;
+                int selection = MediaCatalog.offlineSelection(found,sourceIndex,offlineKey,offlineIdentity);
                 MediaCatalog.Source chosen = found.get(selection);
                 synchronized (lock) {
                     if (token != sequence) return;

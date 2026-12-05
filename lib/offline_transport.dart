@@ -76,13 +76,30 @@ OfflineReady offlineReady(Map<String,dynamic> state){
   if(available is! int||!OfflineDownloads.validExtension(extension)){
     throw const OfflineException('Unsupported media or storage information.');
   }
-  return OfflineReady(identity,extension,bytes,available);
+  final selected=state['selectedSource'];
+  final rows=state['sources'];
+  OfflineSource? source;
+  if(rows is List&&selected is int){
+    for(final row in rows){
+      if(row is Map&&row['index']==selected){source=OfflineSource.fromJson(row);break;}
+    }
+  }
+  return OfflineReady(identity,extension,bytes,available,source:source);
 }
 
 /// A view-only client. The application-scoped worker is the sole owner of
 /// downloads.json, partial files and the native transfer session.
 class AndroidOfflineLibrary extends OfflineLibrary {
   static const channel=MethodChannel('gg.isme/offline_ui');
+  final NativeEngine? engine;
+  AndroidOfflineLibrary({this.engine});
+  @override bool get supportsSources=>engine!=null&&!engine!.tv;
+  @override Future<List<OfflineSource>> sources(Movie movie,String episode)async{
+    final native=engine;
+    if(native==null||native.tv)return [];
+    final result=await native.json('/api/offline-sources',body:native.offlineRequest(movie));
+    return OfflineSource.list(result['sources']);
+  }
   List<OfflineJob> _jobs=[];
   String? _activeId;
   bool _wifiOnly=true,_disposed=false,_polling=false;
@@ -154,9 +171,12 @@ class AndroidOfflineLibrary extends OfflineLibrary {
       _timer=Timer.periodic(const Duration(seconds:1),(_)=>unawaited(_poll()));
     }
   }
-  @override Future<void> enqueue(Movie movie,{String episode=''})async{await enqueueBatch([(movie,episode)]);}
-  @override Future<int> enqueueBatch(Iterable<(Movie,String)> items)async=>(await _call('enqueue',{
-    'items':[for(final item in items){'movie':item.$1.toJson(),'episode':item.$2}]
+  @override Future<void> enqueue(Movie movie,{String episode='',OfflineSource? source})async{
+    await enqueueBatch([(movie,episode)],selections:{if(source!=null)(movie.id,episode):source});
+  }
+  @override Future<int> enqueueBatch(Iterable<(Movie,String)> items,{OfflineSelections selections=const {}})async=>(await _call('enqueue',{
+    'items':[for(final item in items){'movie':item.$1.toJson(),'episode':item.$2,
+      if(selections[(item.$1.id,item.$2)] case final OfflineSource source)'source':source.toJson()}]
   }))['count'] as int;
   @override Future<void> setWifiOnly(bool value)async{await _call('wifi',{'value':value});}
   @override Future<void> pause(OfflineJob job)async{await _call('pause',{'id':job.id});}
@@ -201,10 +221,16 @@ Future<void> runAndroidOfflineWorker()async{
         switch(call.method){
           case 'snapshot':break;
           case 'enqueue':
-            response['count']=manager.enqueueBatch([
-              for(final row in (args['items'] as List).cast<Map<String,dynamic>>())
-                (Movie.fromJson(row['movie'] as Map<String,dynamic>),row['episode'] as String)
-            ]);break;
+            final items=<(Movie,String)>[];
+            final selections=< (String,String),OfflineSource>{};
+            for(final row in (args['items'] as List).cast<Map<String,dynamic>>()){
+              final movie=Movie.fromJson(row['movie'] as Map<String,dynamic>),episode=row['episode'] as String;
+              items.add((movie,episode));
+              final source=OfflineSource.fromJson(row['source']);
+              if(source!=null)selections[(movie.id,episode)]=source;
+              else if(row['source']!=null)throw const OfflineException('Invalid download source.');
+            }
+            response['count']=manager.enqueueBatch(items,selections:selections);break;
           case 'wifi':manager.setWifiOnly(args['value']==true);break;
           case 'pause':if(job!=null)manager.pause(job);break;
           case 'resume':if(job!=null)manager.resume(job);break;
@@ -225,7 +251,7 @@ Future<void> runAndroidOfflineWorker()async{
   }
 }
 
-class AndroidOfflineTransfer implements OfflineTransfer{
+class AndroidOfflineTransfer implements SelectableOfflineTransfer{
   static const channel=MethodChannel('gg.isme/offline');
   final NativeEngine engine;
   final _client=http.Client();
@@ -242,7 +268,7 @@ class AndroidOfflineTransfer implements OfflineTransfer{
   }
   static Future<AndroidOfflineLibrary?> create(NativeEngine engine)async{
     if(engine.tv)return null;
-    final library=AndroidOfflineLibrary();
+    final library=AndroidOfflineLibrary(engine:engine);
     try{await library.refresh();return library;}catch(_){library.dispose();rethrow;}
   }
   static Future<OfflineDownloads> createWorker(NativeEngine engine)async{
@@ -292,22 +318,27 @@ class AndroidOfflineTransfer implements OfflineTransfer{
     }
     _origin=uri;_token=token;
   }
-  @override Future<OfflineReady> open(Movie movie,String episode)async{
+  @override Future<OfflineReady> open(Movie movie,String episode)=>openSelected(movie,episode);
+  @override Future<OfflineReady> openSelected(Movie movie,String episode,{OfflineSource? source,String identity=''})async{
     if(engine.tv||_closed)throw const OfflineException('Offline mode unavailable.');
     _connect=_openConnection();await _connect;
     if(_closed)throw const OfflineException('Transfer stopped.');
-    _starting=channel.invokeMethod<void>('start',engine.offlineRequest(movie));
+    _starting=channel.invokeMethod<void>('start',{
+      ...engine.offlineRequest(movie),
+      if(source!=null)'offlineKey':source.key,
+      if(identity.isNotEmpty)'offlineIdentity':identity,
+    });
     await _starting;
     final watch=Stopwatch()..start();
     while(!_closed&&watch.elapsed<const Duration(minutes:2)){
       final state=await _request('/api/status');
-      if(state['status']=='error')throw const OfflineException('Could not prepare this media.');
+      if(state['status']=='error')throw OfflineException(source!=null||identity.isNotEmpty?'Could not prepare the saved source. Retry when available.':'Could not prepare this media.');
       if(state['status']=='ready'){
         if(!MediaIdentity.readyFor(state,movie.id))throw const OfflineException('Playback identity mismatch.');
         final ready=offlineReady(state);
         _reader=OfflineRangeReader(_client,_origin!,_headers,state['streamUrl'] as String);
         final available=await this.available();
-        return OfflineReady(ready.identity,ready.extension,ready.bytes,available);
+        return OfflineReady(ready.identity,ready.extension,ready.bytes,available,source:ready.source);
       }
       await Future<void>.delayed(const Duration(milliseconds:400));
     }
