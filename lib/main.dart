@@ -21,6 +21,9 @@ import 'back_navigation.dart';
 import 'next_episode.dart';
 import 'bookmark_button.dart';
 import 'my_list.dart';
+import 'offline_downloads.dart';
+import 'offline_transport.dart';
+import 'offline_ui.dart';
 import 'app_preferences.dart';
 import 'whats_new/whats_new_controller.dart';
 
@@ -66,7 +69,29 @@ class CinemaHome extends StatefulWidget {
   const CinemaHome({super.key,required this.engine,required this.history});
   @override State<CinemaHome> createState()=>_CinemaHomeState();
 }
-class _CinemaHomeState extends State<CinemaHome> {
+class _CinemaHomeState extends State<CinemaHome> with WidgetsBindingObserver {
+  OfflineDownloads? downloads;
+  final downloadsNav=FocusNode(debugLabel:'Downloads');
+  Future<void> loadDownloads()async{
+    try{
+      final manager=await AndroidOfflineTransfer.create(engine);
+      if(!mounted){manager?.dispose();return;}
+      setState(()=>downloads=manager);
+    }catch(_){/* Browsing remains available if offline storage cannot open. */}
+  }
+  @override void didChangeAppLifecycleState(AppLifecycleState state){
+    if(state==AppLifecycleState.detached)downloads?.suspend();
+    else if(state==AppLifecycleState.resumed)downloads?.foreground();
+  }
+  Future<void> showDownloads()async{
+    final manager=downloads;
+    if(manager==null)return;
+    await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>OfflinePage(manager:manager,play:(ctx,path)async{
+      manager.pauseAll();
+      await playAndroidOffline(ctx,path);
+    })));
+    if(mounted)downloadsNav.requestFocus();
+  }
   String section='Home';
   bool openingTitle=false;
   final verifiedWeekly=<String>{};
@@ -218,6 +243,7 @@ class _CinemaHomeState extends State<CinemaHome> {
       if(pinoyNav.hasFocus){showSection('Pinoy');return KeyEventResult.handled;}
       if(searchNav.hasFocus){showSearch();return KeyEventResult.handled;}
       if(myListNav.hasFocus){showMyList();return KeyEventResult.handled;}
+      if(downloadsNav.hasFocus){showDownloads();return KeyEventResult.handled;}
       if(menuNav.hasFocus){openNavMenu();return KeyEventResult.handled;}
     }
     if(key==LogicalKeyboardKey.arrowDown){
@@ -226,7 +252,7 @@ class _CinemaHomeState extends State<CinemaHome> {
       return KeyEventResult.handled;
     }
     if(key==LogicalKeyboardKey.arrowLeft||key==LogicalKeyboardKey.arrowRight){
-      final nodes=[homeNav,searchNav,myListNav,movieNav,seriesNav,animeNav,pinoyNav,menuNav];
+      final nodes=[homeNav,searchNav,myListNav,if(downloads!=null)downloadsNav,movieNav,seriesNav,animeNav,pinoyNav,menuNav];
       final current=nodes.indexWhere((n)=>n.hasFocus);
       if(current>=0){nodes[(current+(key==LogicalKeyboardKey.arrowRight?1:-1)).clamp(0,nodes.length-1).toInt()].requestFocus();return KeyEventResult.handled;}
     }
@@ -243,7 +269,7 @@ class _CinemaHomeState extends State<CinemaHome> {
   }
   Timer? debounce;int generation=0, catalogGeneration=0;bool searching=false;bool loading=true;bool searchBusy=false;List<Movie> results=[];String? searchError;
   NativeEngine get engine=>widget.engine;
-  @override void initState(){super.initState();load();loadPlatforms();}
+  @override void initState(){super.initState();WidgetsBinding.instance.addObserver(this);unawaited(loadDownloads());load();loadPlatforms();}
   Future<void> load({bool force=false}) async {
     final run=++catalogGeneration;
     final requested=Map<String,String>.of(collections);
@@ -380,8 +406,8 @@ class _CinemaHomeState extends State<CinemaHome> {
       final episode=EpisodeIdentity.parse(m);
       final title=episode?.parent(m)??m;
       await pushTitleRoute(target,title.episodic?
-        SeriesPage(show:title,engine:engine,history:widget.history,initialEpisode:episode):
-        Details(movie:title,engine:engine,history:widget.history),
+        SeriesPage(show:title,engine:engine,history:widget.history,initialEpisode:episode,downloads:downloads):
+        Details(movie:title,engine:engine,history:widget.history,downloads:downloads),
         resumePlayer:episode==null?null:CinemaPlayer(movie:m,engine:engine,history:widget.history));
     }catch(_){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Movie details unavailable. Check your metadata connection.')));
@@ -407,7 +433,7 @@ class _CinemaHomeState extends State<CinemaHome> {
     await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>CinemaPlayer(movie:const Movie(id:'manual',title:'Media source'),engine:engine,history:widget.history,magnet:value)));
     if(mounted)setState((){});
   }
-  @override void dispose(){debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();pinoyNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();platformStatusFocus.dispose();super.dispose();}
+  @override void dispose(){WidgetsBinding.instance.removeObserver(this);downloads?.dispose();downloadsNav.dispose();debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();pinoyNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();platformStatusFocus.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final tv=engine.tv;
     final nav=Focus(canRequestFocus:false,onKeyEvent:navKeys,child:Container(
@@ -420,6 +446,7 @@ class _CinemaHomeState extends State<CinemaHome> {
             navButton('Home',homeNav,!searching&&section=='Home',()=>showSection('Home'),category:'Home'),
             navButton('Search',searchNav,searching,showSearch,icon:Icons.search_rounded),
             navButton('My List',myListNav,false,showMyList,icon:Icons.bookmark_border),
+            if(downloads!=null)navButton('Downloads',downloadsNav,false,showDownloads,icon:Icons.download_outlined),
             navDivider(),
             navButton('Movies',movieNav,!searching&&section=='Movies',()=>showSection('Movies'),category:'Movies'),
             navButton('TV Series',seriesNav,!searching&&section=='Series',()=>showSection('Series'),category:'Series'),
@@ -555,7 +582,8 @@ class _CinemaHomeState extends State<CinemaHome> {
 }
 class Details extends StatelessWidget {
   final Movie movie;final NativeEngine engine;final History history;
-  const Details({super.key,required this.movie,required this.engine,required this.history});
+  final OfflineDownloads? downloads;
+  const Details({super.key,required this.movie,required this.engine,required this.history,this.downloads});
   @override Widget build(BuildContext context)=>BackNavigationScope(child:Scaffold(body:SafeArea(child:Stack(fit:StackFit.expand,children:[
     CinemaArt(movie.art,cacheWidth:1280),
     const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0x6611110F),CinemaColors.canvas],stops:[0,.86]))),
@@ -569,6 +597,7 @@ class Details extends StatelessWidget {
           FilledButton.icon(autofocus:true,onPressed:(){
             if(ModalRoute.of(context)?.isCurrent==true)Navigator.push(context,MaterialPageRoute(builder:(_)=>CinemaPlayer(movie:movie,engine:engine,history:history)));
           },icon:const Icon(Icons.play_arrow),label:Text(history.position(movie)>Duration.zero?'Resume':'Play')),
+          if(downloads!=null)OutlinedButton.icon(onPressed:movie.comingSoonAt(DateTime.now())?null:()=>confirmOfflineDownload(context,downloads!,movie),icon:const Icon(Icons.download_outlined),label:const Text('Download')),
           BookmarkButton(movie:movie,store:history.bookmarks,tv:engine.tv),
         ])
       ])))))

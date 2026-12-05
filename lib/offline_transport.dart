@@ -74,12 +74,29 @@ class AndroidOfflineTransfer implements OfflineTransfer{
     return info;
   }
   static Future<OfflineDownloads?> create(NativeEngine engine)async{
-    if(engine.tv)return null;
     final info=await AndroidOfflineTransfer.info();
     final path=info['path'];
     if(path is! String||path.isEmpty)throw const OfflineException('Offline storage unavailable.');
-    return OfflineDownloads(Directory(path),transfer:()=>AndroidOfflineTransfer(engine),
-      wifi:()async=>(await AndroidOfflineTransfer.info())['wifi']==true);
+    final manager=OfflineDownloads(Directory(path),transfer:()=>AndroidOfflineTransfer(engine),
+      wifi:()async=>(await AndroidOfflineTransfer.info())['wifi']==true,
+      beginQueue:()=>channel.invokeMethod<void>('beginQueue'),
+      endQueue:()=>channel.invokeMethod<void>('endQueue'),
+      onDispose:()=>channel.setMethodCallHandler(null));
+    channel.setMethodCallHandler((call)async{
+      if(call.method=='pauseQueue'){manager.pauseAll();return;}
+      throw MissingPluginException();
+    });
+    final clock=Stopwatch()..start();
+    manager.addListener((){
+      final job=manager.active;
+      if(job==null||clock.elapsedMilliseconds<1000)return;
+      clock.reset();
+      final queued=manager.jobs.where((j)=>j.status==OfflineStatus.queued).length;
+      unawaited(channel.invokeMethod<void>('queueProgress',{
+        'percent':job.progress==null?-1:(job.progress!*100).round(),'queued':queued
+      }).catchError((Object _){}));
+    });
+    return manager;
   }
   Map<String,String> get _headers=>{'x-isme-token':_token};
   Future<Map<String,dynamic>> _request(String path,{Map<String,dynamic>? body})async{
@@ -104,7 +121,7 @@ class AndroidOfflineTransfer implements OfflineTransfer{
     _origin=uri;_token=token;
   }
   @override Future<OfflineReady> open(Movie movie,String episode)async{
-    if(engine.tv||_closed)throw const OfflineException('Offline mode unavailable.');
+    if(_closed)throw const OfflineException('Offline mode unavailable.');
     _connect=_openConnection();await _connect;
     if(_closed)throw const OfflineException('Transfer stopped.');
     _starting=channel.invokeMethod<void>('start',engine.offlineRequest(movie));

@@ -7,6 +7,8 @@ import 'engine.dart';
 import 'player.dart';
 import 'next_episode.dart';
 import 'back_navigation.dart';
+import 'offline_downloads.dart';
+import 'offline_ui.dart';
 
 /// Ignore provider fallback names that merely repeat the episode number.
 String distinctEpisodeTitle(Episode ep){
@@ -28,7 +30,8 @@ class SeriesPage extends StatefulWidget {
   final NativeEngine engine;
   final History history;
   final EpisodeIdentity? initialEpisode;
-  const SeriesPage({super.key,required this.show,required this.engine,required this.history,this.initialEpisode});
+  final OfflineDownloads? downloads;
+  const SeriesPage({super.key,required this.show,required this.engine,required this.history,this.initialEpisode,this.downloads});
   @override State<SeriesPage> createState()=>_SeriesPageState();
 }
 class _SeriesPageState extends State<SeriesPage> {
@@ -243,6 +246,10 @@ class _SeriesPageState extends State<SeriesPage> {
             IconButton(focusNode:_back,onPressed:()=>Navigator.maybePop(context),icon:const Icon(Icons.arrow_back)),
             const SizedBox(width:12),
             BookmarkButton(movie:show,store:widget.history.bookmarks,tv:widget.engine.tv),
+            if(widget.downloads!=null&&_season!=null&&!_loading)
+              TextButton.icon(onPressed:_episodes.any((e)=>aired(e,DateTime.now()))?()=>confirmOfflineBatch(context,widget.downloads!,[
+                for(final e in _episodes)if(aired(e,DateTime.now()))(episodeMovie(show,_season!,e),'','Episode ${e.number}: ${e.title}')
+              ]):null,icon:const Icon(Icons.download_outlined),label:const Text('Download episodes')),
           ]),
           Expanded(child:Align(alignment:Alignment.bottomLeft,child:SingleChildScrollView(child:ConstrainedBox(
             constraints:BoxConstraints(maxWidth:tv?580:double.infinity),

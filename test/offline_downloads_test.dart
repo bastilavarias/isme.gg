@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -231,9 +232,53 @@ void main(){
     expect(manager.jobs.single.received, 0);
     manager.dispose();
   });
-  test('TV never creates an offline manager',()async{
-    final engine=NativeEngine()..tv=true;
-    expect(await AndroidOfflineTransfer.create(engine),isNull);
+  testWidgets('TV creates an offline manager through the same native storage channel',(tester)async{
+    final channel=AndroidOfflineTransfer.channel;
+    final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel,(call)async{
+      if(call.method=='info')return {'path':root.path,'wifi':true,'availableBytes':100000000};
+      return null;
+    });
+    try{
+      final manager=await AndroidOfflineTransfer.create(NativeEngine()..tv=true);
+      expect(manager,isNotNull);
+      expect(manager!.wifiOnly,isTrue);
+      manager.dispose();
+    }finally{messenger.setMockMethodCallHandler(channel,null);}
+  });
+  test('batch deduplicates and shares one queue lease across episodes',()async{
+    var starts=0,stops=0;
+    final manager=OfflineDownloads(root,transfer:()=>FakeTransfer(),
+      beginQueue:()async{starts++;},endQueue:()async{stops++;});
+    expect(manager.enqueueBatch([(fixture,'1:1:1'),(fixture,'1:1:1'),(fixture,'1:1:2')]),2);
+    expect(manager.enqueueBatch([(fixture,'1:1:1')]),0);
+    await until(()=>stops==1);
+    expect(starts,1);
+    expect(manager.jobs.map((j)=>j.status),[OfflineStatus.complete,OfflineStatus.complete]);
+    manager.dispose();
+  });
+  test('a failed background lease pauses all queued jobs without opening a transfer',()async{
+    var opened=false;
+    final manager=OfflineDownloads(root,transfer:(){opened=true;return FakeTransfer();},
+      beginQueue:()async{throw StateError('service denied');});
+    manager.enqueueBatch([(fixture,'1:1:1'),(fixture,'1:1:2')]);
+    await until(()=>manager.jobs.every((j)=>j.status==OfflineStatus.paused));
+    expect(opened,isFalse);
+    expect(manager.jobs.first.error,contains('service unavailable'));
+    manager.dispose();
+  });
+  test('pause all preserves queued episodes and resume all completes the batch',()async{
+    var hold=true;
+    final manager=OfflineDownloads(root,transfer:()=>FakeTransfer(total:OfflineDownloads.blockBytes+1024,hold:hold));
+    manager.enqueueBatch([(fixture,'1:1:1'),(fixture,'1:1:2')]);
+    await until(()=>manager.active?.received==OfflineDownloads.blockBytes);
+    manager.pauseAll();
+    await until(()=>manager.active==null);
+    expect(manager.jobs.every((j)=>j.status==OfflineStatus.paused),isTrue);
+    hold=false;
+    manager.resumeAll();
+    await until(()=>manager.active==null&&manager.jobs.every((j)=>j.status==OfflineStatus.complete));
+    manager.dispose();
   });
   testWidgets('paused downloads without bytes do not show a running progress indicator', (tester) async {
     final manager = OfflineDownloads(root, transfer: () => FakeTransfer());

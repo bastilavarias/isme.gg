@@ -7,6 +7,19 @@ class AppPreferences {
     regionKey='isme-provider-country', soundKey='isme-navigation-sounds',
     nativeDirectKey='isme-experimental-native-direct', fastStartupKey='isme-experimental-fast-startup',
     adaptiveBufferingKey='isme-experimental-adaptive-buffering', decoderKey='isme-playback-decoder';
+  static const audioLanguageKey='isme-audio-language';
+  static const audioLanguages={'auto':'Automatic','eng':'English','jpn':'Japanese','kor':'Korean','fil':'Filipino','spa':'Spanish','fra':'French','deu':'German','zho':'Chinese','hin':'Hindi'};
+  static String? audioLanguage(String? raw){
+    final value=raw?.trim().toLowerCase().split(RegExp(r'[-_]')).first;
+    if(value==null||value.isEmpty)return null;
+    const aliases={'en':'eng','english':'eng','ja':'jpn','japanese':'jpn','ko':'kor','korean':'kor',
+      'tl':'fil','tgl':'fil','tagalog':'fil','filipino':'fil','es':'spa','spanish':'spa',
+      'fr':'fra','fre':'fra','french':'fra','de':'deu','ger':'deu','german':'deu',
+      'zh':'zho','chi':'zho','chinese':'zho','hi':'hin','hindi':'hin'};
+    final normalized=aliases[value]??value;
+    return audioLanguages.containsKey(normalized)?normalized:null;
+  }
+  static String audio(SharedPreferences p)=>audioLanguage(p.getString(audioLanguageKey))??'auto';
   static const decoders={'compatibility':'Compatibility (ExoPlayer)','cinema':'Native Cinema (experimental)'};
   static String decoder(SharedPreferences p)=>(p.getString(decoderKey)??'cinema')=='cinema'?'cinema':'compatibility';
   static const languages={'eng':'English','fil':'Filipino','off':'Off'};

@@ -22,29 +22,51 @@ public final class MainActivity extends FlutterActivity {
     private volatile LocalCinemaServer cinema;
     private LocalCinemaServer offlineCinema;
     private volatile boolean destroying;
+    private volatile boolean offlineQueueLease;
+    private volatile boolean playbackActive;
+    private void beginOfflineQueue() throws Exception {
+        if (destroying || (tv && playbackActive)) throw new IllegalStateException("Offline queue unavailable during TV playback");
+        OfflineDownloadService.begin(this);
+        if(destroying||(tv&&playbackActive)){OfflineDownloadService.end(this);throw new IllegalStateException("Offline queue unavailable");}
+        offlineQueueLease = true;
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !tv &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !getPreferences(MODE_PRIVATE).getBoolean("offlineNotificationAsked", false)) {
+            runOnUiThread(() -> {
+                if (destroying || !foreground) return;
+                getPreferences(MODE_PRIVATE).edit().putBoolean("offlineNotificationAsked", true).apply();
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 4106);
+            });
+        }
+    }
+    private void endOfflineQueue() {
+        offlineQueueLease = false;
+        OfflineDownloadService.end(this);
+        closeOfflineWorker();
+    }
     private synchronized Map<String,Object> offlineConnect() throws Exception {
-        if(destroying||(getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)==Configuration.UI_MODE_TYPE_TELEVISION)
-            throw new IllegalStateException("Offline mode unavailable");
+        if(destroying)throw new IllegalStateException("Offline mode unavailable");
         if(offlineCinema==null)offlineCinema=new LocalCinemaServer(this,false,new java.io.File(getCacheDir(),"offline-worker"),false);
         Map<String,Object> info=new HashMap<>();
         info.put("origin",offlineCinema.url());info.put("token",offlineCinema.token());
         return info;
     }
     private synchronized void offlineStart(Map<?,?> args) throws Exception {
-        if(!offlineAllowed()||offlineCinema==null)throw new IllegalStateException("Offline engine unavailable");
+        if(!offlineAllowed()||!offlineQueueLease||!OfflineDownloadService.active()||offlineCinema==null)throw new IllegalStateException("Offline engine unavailable");
         offlineCinema.startOffline(new org.json.JSONObject(args));
     }
     private synchronized void offlineStop(){if(offlineCinema!=null)offlineCinema.stopTransfer();}
-    private synchronized void offlineClose(){destroying=true;if(offlineCinema!=null){offlineCinema.close();offlineCinema=null;}}
-    private boolean offlineAllowed(){return !destroying&&(getResources().getConfiguration().uiMode & Configuration.UI_MODE_TYPE_MASK)!=Configuration.UI_MODE_TYPE_TELEVISION;}
+    private synchronized void closeOfflineWorker(){if(offlineCinema!=null){offlineCinema.close();offlineCinema=null;}}
+    private synchronized void offlineClose(){destroying=true;closeOfflineWorker();}
+    private boolean offlineAllowed(){return !destroying;}
     private Map<String,Object> offlineInfo(){
-        if(!offlineAllowed())throw new IllegalStateException("Offline mode unavailable");
+        if(!offlineAllowed()||(offlineQueueLease&&!OfflineDownloadService.active()))throw new IllegalStateException("Offline mode unavailable");
         java.io.File path=new java.io.File(getFilesDir(),"offline-v1");
         android.net.ConnectivityManager cm=(android.net.ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
         android.net.NetworkCapabilities cap=cm==null?null:cm.getNetworkCapabilities(cm.getActiveNetwork());
         Map<String,Object> info=new HashMap<>();info.put("path",path.getAbsolutePath());
         info.put("availableBytes",StorageBudget.available(getFilesDir().getUsableSpace(),getFilesDir().getTotalSpace()));
-        info.put("wifi",cap!=null&&cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI));return info;
+        info.put("wifi",cap!=null&&(cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)||cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)));return info;
     }
     private UpdateFlow updater;
     private boolean tv;
@@ -134,11 +156,18 @@ public final class MainActivity extends FlutterActivity {
                     result.error("LIBRARY", "Could not access local library database", null);
                 }
             });
-        new MethodChannel(messenger,"gg.isme/offline",io.flutter.plugin.common.StandardMethodCodec.INSTANCE,messenger.makeBackgroundTaskQueue())
-            .setMethodCallHandler((call,result)->{
+        MethodChannel offlineChannel = new MethodChannel(messenger,"gg.isme/offline",io.flutter.plugin.common.StandardMethodCodec.INSTANCE,messenger.makeBackgroundTaskQueue());
+        OfflineDownloadService.setPauseListener(() -> offlineChannel.invokeMethod("pauseQueue", null));
+        offlineChannel.setMethodCallHandler((call,result)->{
                 try{
                     if(!offlineAllowed())throw new IllegalStateException("Offline mode unavailable");
                     switch(call.method){
+                        case "beginQueue": beginOfflineQueue();result.success(null);break;
+                        case "endQueue": endOfflineQueue();result.success(null);break;
+                        case "queueProgress":
+                            Number percent=call.argument("percent"),queued=call.argument("queued");
+                            OfflineDownloadService.progress(percent==null?-1:percent.intValue(),queued==null?0:queued.intValue());
+                            result.success(null);break;
                         case "info": result.success(offlineInfo());break;
                         case "connect": result.success(offlineConnect());break;
                         case "start": offlineStart((Map<?,?>)call.arguments);result.success(null);break;
@@ -213,7 +242,9 @@ public final class MainActivity extends FlutterActivity {
                 } else if ("setPlaybackScreenOn".equals(call.method)) {
                     result.success(setPlaybackScreenOn(Boolean.TRUE.equals(call.argument("active"))));
                 } else if ("setPlaybackActive".equals(call.method)) {
-                    if (updater != null) updater.playback(Boolean.TRUE.equals(call.argument("active")));
+                    playbackActive = Boolean.TRUE.equals(call.argument("active"));
+                    if (tv && playbackActive) OfflineDownloadService.pause();
+                    if (updater != null) updater.playback(playbackActive);
                     result.success(null);
                 } else { result.notImplemented(); }
             });
@@ -231,6 +262,9 @@ public final class MainActivity extends FlutterActivity {
         applyPlaybackScreenFlag();
         screenHandler.removeCallbacks(screenCheck);
         if (updater != null) updater.close();
+        destroying = true;
+        OfflineDownloadService.setPauseListener(null);
+        endOfflineQueue();
         offlineClose();
         if (cinema != null) cinema.close();
         super.onDestroy();

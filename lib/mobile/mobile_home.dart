@@ -37,7 +37,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
     }catch(_){/* Keep browsing available if the offline store cannot open. */}
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
-    if(state==AppLifecycleState.paused||state==AppLifecycleState.hidden||state==AppLifecycleState.detached){downloads?.suspend();}
+    if(state==AppLifecycleState.detached){downloads?.suspend();}
     else if(state==AppLifecycleState.resumed){downloads?.foreground();}
   }
   final verifiedWeekly=<String>{};

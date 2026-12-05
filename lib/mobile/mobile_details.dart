@@ -125,6 +125,11 @@ class _MobileDetailsState extends State<MobileDetails>{
           const Expanded(child:Text('Episodes',style:TextStyle(fontSize:20,fontWeight:FontWeight.w700))),
           if(seasons.isNotEmpty)TextButton.icon(onPressed:chooseSeason,icon:const Icon(Icons.expand_more),label:Text(seasons.where((s)=>s.number==season).firstOrNull?.name??'Season')),
         ]),
+        if(movie.episodic&&widget.downloads!=null&&!widget.engine.tv&&season!=null&&!busy)
+          Align(alignment:Alignment.centerLeft,child:TextButton.icon(
+            onPressed:episodes.any((e)=>aired(e,now))?()=>confirmOfflineBatch(context,widget.downloads!,[
+              for(final e in episodes)if(aired(e,now))(episodeMovie(movie,season!,e),'','Episode ${e.number}: ${e.title}')
+            ]):null,icon:const Icon(Icons.download_outlined),label:const Text('Download episodes'))),
         if(busy)const LinearProgressIndicator(),
         if(error!=null)Row(children:[Expanded(child:Text(error!)),TextButton(onPressed:()=>season==null?loadSeasons():loadEpisodes(season!),child:const Text('Retry'))]),
         if(movie.episodic&&!busy&&error==null&&episodes.isEmpty)const Text('No episodes listed.',style:TextStyle(color:CinemaColors.muted)),

@@ -32,6 +32,13 @@ String audioTrackLabel(VideoAudioTrack track) {
 
 /// Keep the player's default selection unless there is a stereo AAC track
 /// in the same language. Do not invent codecs or change dubbed language.
+VideoAudioTrack? preferredAudioTrack(List<VideoAudioTrack> tracks,String preference){
+  if(preference!='auto'){
+    final matching=tracks.where((t)=>AppPreferences.audioLanguage(t.language)==preference).toList();
+    if(matching.isNotEmpty)return compatibleAudioTrack(matching)??matching.first;
+  }
+  return compatibleAudioTrack(tracks);
+}
 VideoAudioTrack? compatibleAudioTrack(List<VideoAudioTrack> tracks) {
   final selected = tracks.where((t) => t.isSelected).firstOrNull;
   if (selected == null) return null;

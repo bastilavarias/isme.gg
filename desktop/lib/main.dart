@@ -4,6 +4,7 @@ import 'dart:io' show File,exit;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ismegg/engine.dart';
+import 'package:ismegg/app_preferences.dart';
 import 'package:ismegg/presence.dart';
 import 'package:ismegg/performance_recovery.dart';
 import 'package:ismegg/offline_downloads.dart';
@@ -708,6 +709,11 @@ class _DesktopHomeState extends State<DesktopHome>{
           subtitle:const Text('The native engine runs on this computer. Media is not hosted by isme.gg.'),
           leading:const Icon(Icons.memory)),
       ]else if(settingsSection=='Subtitles')...[
+        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Preferred audio language'),
+          subtitle:const Text('Uses embedded audio when available'),
+          trailing:DropdownButton<String>(value:AppPreferences.audio(widget.prefs),
+            items:[for(final item in AppPreferences.audioLanguages.entries)DropdownMenuItem(value:item.key,child:Text(item.value))],
+            onChanged:(value){if(value!=null){unawaited(widget.prefs.setString(AppPreferences.audioLanguageKey,value));setState((){});}})),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Preferred subtitle language'),
           subtitle:const Text('Applied to the available embedded subtitle tracks.'),
           trailing:DropdownButton<String>(value:DesktopPlaybackPreferences.language(widget.prefs),

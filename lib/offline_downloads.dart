@@ -64,13 +64,15 @@ class OfflineDownloads extends ChangeNotifier {
   final Directory root;
   final OfflineTransfer Function() transfer;
   final Future<bool> Function()? wifi;
+  final Future<void> Function()? beginQueue,endQueue;
+  final VoidCallback? onDispose;
   final List<OfflineJob> _jobs=[];
   bool _wifiOnly=true, _disposed=false, _running=false, _suspended=false;
   OfflineJob? _active;
   OfflineTransfer? _session;
   Future<void>? _closing;
   final Set<String> _deletePending={};
-  OfflineDownloads(this.root,{required this.transfer,this.wifi}){
+  OfflineDownloads(this.root,{required this.transfer,this.wifi,this.beginQueue,this.endQueue,this.onDispose}){
     _rejectLink(root.path);
     root.createSync(recursive:true);
     _restore();
@@ -142,14 +144,42 @@ class OfflineDownloads extends ChangeNotifier {
   void foreground(){_suspended=false;}
   bool busy(OfflineJob job)=>identical(job,_active);
   bool contains(Movie movie,String episode)=>_jobs.any((j)=>j.movie.id==movie.id&&j.episode==episode);
-  void enqueue(Movie movie,{String episode=''}){
-    if(_disposed||contains(movie,episode))return;
-    if(_jobs.length>=100)throw const OfflineException('Download library is full.');
+  void enqueue(Movie movie,{String episode=''})=>enqueueBatch([(movie,episode)]);
+  int enqueueBatch(Iterable<(Movie,String)> items){
+    if(_disposed)return 0;
+    final seen=<(String,String)>{for(final job in _jobs)(job.movie.id,job.episode)};
+    final pending=items.where((item)=>seen.add((item.$1.id,item.$2))).toList();
+    if(pending.isEmpty)return 0;
+    if(_jobs.length+pending.length>100)throw const OfflineException('Download library is full.');
     final random=Random.secure();
-    final id=List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
-    final job=OfflineJob(id,movie,episode,status:_suspended?OfflineStatus.paused:OfflineStatus.queued);
-    _jobs.add(job);
-    try{_persist();}catch(_){_jobs.remove(job);rethrow;}
+    final added=[
+      for(final item in pending) OfflineJob(
+        List.generate(16,(_)=>random.nextInt(256).toRadixString(16).padLeft(2,'0')).join(),
+        item.$1,item.$2,status:_suspended?OfflineStatus.paused:OfflineStatus.queued)
+    ];
+    _jobs.addAll(added);
+    try{_persist();}catch(_){_jobs.removeWhere(added.contains);rethrow;}
+    unawaited(_pump());
+    return added.length;
+  }
+  void pauseAll(){
+    if(_disposed)return;
+    final changed=_jobs.where((j)=>j.status==OfflineStatus.queued||
+      j.status==OfflineStatus.resolving||j.status==OfflineStatus.downloading).toList();
+    for(final job in changed){job.status=OfflineStatus.paused;job.speed=0;}
+    // Pause must take effect even if storage is temporarily unavailable.
+    if(_active!=null&&changed.contains(_active))_abort();
+    try{_persist();}catch(_){for(final job in changed)job.error='Could not save download state.';_notify();}
+  }
+  void resumeAll(){
+    if(_disposed||_suspended)return;
+    final changed=_jobs.where((j)=>!busy(j)&&(j.status==OfflineStatus.paused||j.status==OfflineStatus.failed)).toList();
+    final previous=[for(final job in changed)(job.status,job.error)];
+    for(final job in changed){job.status=OfflineStatus.queued;job.error='';}
+    try{_persist();}catch(_){
+      for(var i=0;i<changed.length;i++){changed[i].status=previous[i].$1;changed[i].error=previous[i].$2;}
+      rethrow;
+    }
     unawaited(_pump());
   }
   void resume(OfflineJob job){
@@ -200,7 +230,7 @@ class OfflineDownloads extends ChangeNotifier {
   bool _current(OfflineJob job)=>!_disposed&&!_suspended&&identical(_active,job)&&
       (job.status==OfflineStatus.resolving||job.status==OfflineStatus.downloading);
   Future<void> _wifiCheck()async{
-    if(_wifiOnly&&wifi!=null&&!await wifi!())throw const OfflineException('Waiting for Wi-Fi. Resume on Wi-Fi or change the setting.');
+    if(_wifiOnly&&wifi!=null&&!await wifi!())throw const OfflineException('Waiting for Wi-Fi or Ethernet. Reconnect or change the setting.');
   }
   Future<void> _verifyPartial(OfflineJob job, OfflineTransfer session,
       File part, int length, int total) async {
@@ -224,15 +254,31 @@ class OfflineDownloads extends ChangeNotifier {
     }
   }
   Future<void> _pump()async{
-    if(_running||_disposed||_suspended)return;
+    if(_running||_disposed||_suspended||!_jobs.any((j)=>j.status==OfflineStatus.queued))return;
     _running=true;
+    bool leased=false;
     try{
+      if(beginQueue!=null){
+        try{await beginQueue!();leased=true;}
+        catch(_){
+          for(final job in _jobs.where((j)=>j.status==OfflineStatus.queued)){
+            job.status=OfflineStatus.paused;
+            job.error='Background download service unavailable. Open isme.gg and resume.';
+          }
+          if(!_disposed){try{_persist();}catch(_){_notify();}}
+          return;
+        }
+      }
       while(!_disposed&&!_suspended){
         final job=_jobs.where((j)=>j.status==OfflineStatus.queued).firstOrNull;
         if(job==null)break;
         await _run(job);
       }
-    }finally{_running=false;}
+    }finally{
+      if(leased&&endQueue!=null){try{await endQueue!();}catch(_){}}
+      _running=false;
+      if(!_disposed&&!_suspended&&_jobs.any((j)=>j.status==OfflineStatus.queued))unawaited(_pump());
+    }
   }
   Future<void> _run(OfflineJob job)async{
     _active=job;job.status=OfflineStatus.resolving;job.speed=0;_notify();
@@ -311,6 +357,6 @@ class OfflineDownloads extends ChangeNotifier {
   }
   @override void dispose(){
     _disposed=true;_suspended=true;
-    _abort();super.dispose();
+    _abort();onDispose?.call();super.dispose();
   }
 }
