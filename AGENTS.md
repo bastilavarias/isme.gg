@@ -22,6 +22,9 @@ Desktop opens directly into Home. Never require viewers to enter TMDB/API keys o
 The owner confirmed desktop playback works and feels substantially faster than Android. Finish desktop first. After desktop completion, port the validated desktop playback pipeline to Android in a separate branch: evaluate media_kit/libmpv, authenticated local HTTP with verified-piece reads, and immediate decoder-managed startup without the extra adaptive startup hold. Benchmark identical authorized media and devices against the existing ExoPlayer/Native Direct baseline; preserve TV compatibility, source fallback, subtitles, audio, seeking, resume, wake lock and storage protection. Do not change Android now. The speed difference is an owner observation, not a controlled benchmark.
 
 
+## Offline download platform scope
+Offline media downloads, batch downloads and background download services are supported only on Android mobile/tablet and Windows desktop. Do not expose download navigation, actions or workers on Android TV or Google TV; retain native and Dart platform guards. Audio preferences and ordinary streaming playback remain available on TV.
+
 ## Livestream isolation (owner decision, 2026-12-02)
 Keep experimental desktop Livestream work on desktop/livestream-experiment, which preserves the original 35 commits through 55e8081. Do not reintroduce its UI, Go/Ace dependencies, source resolver or catalog tooling into main without explicit owner approval. Preserve the standard movie and series desktop experience on main.
 

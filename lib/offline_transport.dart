@@ -74,6 +74,7 @@ class AndroidOfflineTransfer implements OfflineTransfer{
     return info;
   }
   static Future<OfflineDownloads?> create(NativeEngine engine)async{
+    if(engine.tv)return null;
     final info=await AndroidOfflineTransfer.info();
     final path=info['path'];
     if(path is! String||path.isEmpty)throw const OfflineException('Offline storage unavailable.');
@@ -121,7 +122,7 @@ class AndroidOfflineTransfer implements OfflineTransfer{
     _origin=uri;_token=token;
   }
   @override Future<OfflineReady> open(Movie movie,String episode)async{
-    if(_closed)throw const OfflineException('Offline mode unavailable.');
+    if(engine.tv||_closed)throw const OfflineException('Offline mode unavailable.');
     _connect=_openConnection();await _connect;
     if(_closed)throw const OfflineException('Transfer stopped.');
     _starting=channel.invokeMethod<void>('start',engine.offlineRequest(movie));
@@ -149,6 +150,7 @@ class AndroidOfflineTransfer implements OfflineTransfer{
   @override Future<void> close()async{
     if(_closed)return;
     _closed=true;_client.close();
+    if(engine.tv)return;
     try{await _connect;}catch(_){}
     try{await _starting;}catch(_){}
     // Wait for any connection/start request already sent on this transport.

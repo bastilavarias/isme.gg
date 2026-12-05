@@ -36,8 +36,14 @@ public final class OfflineDownloadService extends Service {
     static void setPauseListener(Runnable listener) { pauseListener = listener; }
     static boolean active() { OfflineDownloadService service=current; return service!=null&&!service.normalStop&&!service.interrupted; }
 
+    static boolean isTelevision(Context context) {
+        return (context.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_TYPE_MASK)
+            == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
     // Called from the MethodChannel background task queue, never the UI thread.
     static void begin(Context context) throws Exception {
+        if (isTelevision(context)) throw new IllegalStateException("Offline mode unavailable on TV");
         CompletableFuture<Void> ready = new CompletableFuture<>();
         pending = ready;
         try {
@@ -52,13 +58,6 @@ public final class OfflineDownloadService extends Service {
         OfflineDownloadService service = current;
         if (service != null) service.normalStop = true;
         context.stopService(new Intent(context, OfflineDownloadService.class));
-    }
-
-    static void pause() {
-        MAIN.post(() -> {
-            OfflineDownloadService service = current;
-            if (service != null && active()) service.interruptQueue();
-        });
     }
 
     static void progress(int percent, int queued) {

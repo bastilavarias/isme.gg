@@ -232,18 +232,22 @@ void main(){
     expect(manager.jobs.single.received, 0);
     manager.dispose();
   });
-  testWidgets('TV creates an offline manager through the same native storage channel',(tester)async{
+  testWidgets('TV cannot create an offline manager or open a transfer',(tester)async{
     final channel=AndroidOfflineTransfer.channel;
     final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls=<String>[];
     messenger.setMockMethodCallHandler(channel,(call)async{
-      if(call.method=='info')return {'path':root.path,'wifi':true,'availableBytes':100000000};
+      calls.add(call.method);
       return null;
     });
     try{
-      final manager=await AndroidOfflineTransfer.create(NativeEngine()..tv=true);
-      expect(manager,isNotNull);
-      expect(manager!.wifiOnly,isTrue);
-      manager.dispose();
+      final engine=NativeEngine()..tv=true;
+      expect(await AndroidOfflineTransfer.create(engine),isNull);
+      final transfer=AndroidOfflineTransfer(engine);
+      try{
+        await expectLater(transfer.open(fixture,''),throwsA(isA<OfflineException>()));
+        expect(calls,isEmpty);
+      }finally{await transfer.close();}
     }finally{messenger.setMockMethodCallHandler(channel,null);}
   });
   test('batch deduplicates and shares one queue lease across episodes',()async{
