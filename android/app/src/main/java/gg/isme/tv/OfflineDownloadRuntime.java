@@ -95,7 +95,7 @@ final class OfflineDownloadRuntime {
                                     }
                                 }catch(Exception e){
                                     Log.w("IsmeOffline",call.method+" failed: "+e.getClass().getSimpleName());
-                                    result.error("OFFLINE","Shared storage unavailable. Original file retained when possible.",null);
+                                    result.error("OFFLINE_MEDIA",OfflineMediaStore.userError(e),null);
                                 }
                             });break;
                         case "connect":result.success(connect());break;

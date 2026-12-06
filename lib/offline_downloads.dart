@@ -164,7 +164,7 @@ class OfflineDownloads extends OfflineLibrary {
   @override Future<void> publish(OfflineJob job)async{
     final target=publication;
     if(target==null||_disposed||!_jobs.contains(job)||job.status!=OfflineStatus.complete||job.publishing)return;
-    job.publishing=true;_notify();
+    job.publishing=true;job.error='';_notify();
     try{
       final file=_complete(job);
       var alreadyPublished=false;
@@ -179,6 +179,9 @@ class OfflineDownloads extends OfflineLibrary {
       try{_persist();}catch(_){job.published=previous;rethrow;}
       // Never remove the private copy until the published locator is durable.
       try{await file.delete();}catch(_){/* Retry cleanup on next startup. */}
+    }catch(error){
+      job.error=error is OfflineException?error.message:'Could not save completed video to shared storage.';
+      rethrow;
     }finally{job.publishing=false;_notify();}
   }
   List<OfflineJob> get jobs=>List.unmodifiable(_jobs);

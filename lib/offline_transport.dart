@@ -263,13 +263,20 @@ class AndroidOfflinePublication implements OfflinePublication{
   Map<String,dynamic> args(OfflineJob job)=>{'id':job.id,'extension':job.extension,
     'name':offlineFileName(job),'size':job.total,'digest':job.digest,'locator':job.published};
   @override Future<String> publish(OfflineJob job,File file)async{
-    final uri=await channel.invokeMethod<String>('publishMedia',args(job));
-    if(uri==null||!uri.startsWith('content://media/'))throw const OfflineException('Could not save to gallery.');
-    return uri;
+    try{
+      final uri=await channel.invokeMethod<String>('publishMedia',args(job));
+      if(uri==null||!uri.startsWith('content://media/'))throw const OfflineException('Could not save to gallery.');
+      return uri;
+    }on PlatformException catch(error){
+      throw OfflineException('${error.message??'Could not save to gallery.'} Original download retained.');
+    }
   }
   @override Future<bool> readable(OfflineJob job)async=>
     await channel.invokeMethod<bool>('readMedia',args(job))==true;
-  @override Future<void> delete(OfflineJob job)=>channel.invokeMethod<void>('deleteMedia',args(job));
+  @override Future<void> delete(OfflineJob job)async{
+    try{await channel.invokeMethod<void>('deleteMedia',args(job));}
+    on PlatformException catch(error){throw OfflineException(error.message??'Could not delete shared video.');}
+  }
 }
 class AndroidOfflineTransfer implements SelectableOfflineTransfer{
   static const channel=MethodChannel('gg.isme/offline');

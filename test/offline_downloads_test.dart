@@ -104,8 +104,10 @@ void main(){
     await until(()=>manager.active==null&&manager.jobs.single.status==OfflineStatus.complete);
     final job=manager.jobs.single,privatePath=await manager.playablePath(manager.jobs.single);
     expect(job.published,isEmpty);expect(privatePath,isNotNull);
+    expect(job.error,'Storage full');
     publication.fail=false;
     await manager.migrateCompleted();
+    expect(job.error,isEmpty);
     expect(job.published,isNotEmpty);
     expect(File(privatePath!).existsSync(),isFalse);
     expect(await manager.playablePath(job),job.published);
@@ -325,6 +327,23 @@ void main(){
     expect(manager.jobs.single.error, contains('Wi-Fi'));
     expect(manager.jobs.single.received, 0);
     manager.dispose();
+  });
+  testWidgets('gallery export preserves native error and completed file',(tester)async{
+    final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final channel=AndroidOfflineTransfer.channel;
+    messenger.setMockMethodCallHandler(channel,(call)async{
+      expect(call.method,'publishMedia');
+      throw PlatformException(code:'OFFLINE_MEDIA',message:'Primary shared storage unavailable.');
+    });
+    final job=OfflineJob('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',fixture,'',status:OfflineStatus.complete)
+      ..extension='mp4'..total=1024;
+    final file=File('${root.path}/${job.id}.mp4')..writeAsBytesSync(List.filled(1024,7));
+    try{
+      await expectLater(AndroidOfflinePublication().publish(job,file),throwsA(
+        isA<OfflineException>().having((e)=>e.message,'message',contains('Primary shared storage unavailable.'))));
+      expect(file.lengthSync(),1024);
+      expect(job.published,isEmpty);
+    }finally{messenger.setMockMethodCallHandler(channel,null);}
   });
   testWidgets('TV cannot create an offline manager or open a transfer',(tester)async{
     final channel=AndroidOfflineTransfer.channel;

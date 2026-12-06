@@ -224,6 +224,8 @@ class OfflinePage extends StatelessWidget{
         for(final job in jobs)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(offlineTitle(job),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w600)),
           const SizedBox(height:4),Text(job.publishing?'Saving completed video…':offlineState(job)),
+          if(job.status==OfflineStatus.complete&&!job.publishing&&job.error.isNotEmpty)
+            Text(job.error,style:TextStyle(color:Theme.of(context).colorScheme.error,fontSize:12)),
           if(job.published.isNotEmpty)Text(manager.mobile?'Saved to gallery · Movies/isme.gg':'Saved to Downloads/isme.gg',
             style:const TextStyle(fontSize:12)),
           const SizedBox(height:4),
