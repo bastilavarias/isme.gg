@@ -76,7 +76,7 @@ void main(){
     expect(await restored.playablePath(restored.jobs.single),path);
     File(path!).writeAsBytesSync(List.filled(1024,9));
     expect(await restored.playablePath(restored.jobs.single),isNull);
-    restored.remove(restored.jobs.single);
+    await restored.remove(restored.jobs.single);
     expect(restored.jobs,isEmpty);
     expect(File(path).existsSync(),isFalse);
     restored.dispose();
@@ -126,7 +126,7 @@ void main(){
     await until(()=>job.status==OfflineStatus.failed&&manager.active==null);
     expect(job.error,contains('changed'));
     expect(job.received,OfflineDownloads.blockBytes);
-    manager.remove(job);manager.dispose();
+    await manager.remove(job);manager.dispose();
   });
   test('corrupted partial bytes cannot be finalized as an offline file', () async {
     var hold = true;

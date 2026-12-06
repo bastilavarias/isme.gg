@@ -312,10 +312,10 @@ class OfflineDownloads extends OfflineLibrary {
     if(busy(job))_abort();
     try{_persist();}catch(_){job.error='Could not save download state.';_notify();}
   }
-  FutureOr<void> remove(OfflineJob job){
+  Future<void> remove(OfflineJob job)async{
     if(!_jobs.contains(job))return;
     if(job.publishing)throw const OfflineException('Saving file. Try again when finished.');
-    if(job.published.isNotEmpty&&publication!=null)return _removePublished(job);
+    if(job.published.isNotEmpty&&publication!=null){await _removePublished(job);return;}
     if(busy(job)){_deletePending.add(job.id);pause(job);return;}
     _remove(job);_persist();
   }

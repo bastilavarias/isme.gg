@@ -520,6 +520,37 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),33);
   });
+  testWidgets('v0.4.9 mobile presents approved shared storage modal and acknowledges once',(t)async{
+    final p=await open(t,version:'0.4.9',code:34,saved:{
+      WhatsNewController.acknowledgedKey:33,AppPreferences.fastStartupKey:false,
+    });
+    for(final label in ["What's New",'Your downloads, anywhere.','v0.4.9',
+      'Save to gallery','Completed videos are saved to shared storage.',
+      'Open with your favorite player','Use compatible external video players on Android.',
+      'Easy file access','Access completed downloads outside isme.gg.',
+      'Existing download migration','Keep your previously downloaded videos without downloading again.',
+      'Shared storage is supported on Android 10+ and Windows.']){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await confirm(t);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),34);
+    expect(AppPreferences.fastStartup(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.4.9 TV remote can acknowledge the modal',(t)async{
+    final p=await open(t,version:'0.4.9',code:34,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),34);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);
