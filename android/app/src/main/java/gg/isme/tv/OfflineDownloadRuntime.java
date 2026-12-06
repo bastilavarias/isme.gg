@@ -26,6 +26,7 @@ final class OfflineDownloadRuntime {
     private boolean ready, failed;
     private volatile LocalCinemaServer cinema;
     private volatile boolean leased;
+    private final java.util.concurrent.ExecutorService mediaIO=java.util.concurrent.Executors.newSingleThreadExecutor();
     private OfflineDownloadRuntime(Context context) { app=context.getApplicationContext(); }
 
     // Accessed from the main thread only.
@@ -80,6 +81,23 @@ final class OfflineDownloadRuntime {
                             OfflineDownloadService.progress(percent==null?-1:percent.intValue(),queued==null?0:queued.intValue());
                             result.success(null);break;
                         case "info":result.success(info());break;
+                        case "publishMedia":
+                        case "readMedia":
+                        case "deleteMedia":
+                            mediaIO.execute(()->{
+                                try{
+                                    OfflineMediaStore media=new OfflineMediaStore(app);
+                                    Number size=call.argument("size");
+                                    switch(call.method){
+                                        case "publishMedia":result.success(media.publish(call.argument("id"),call.argument("extension"),call.argument("name"),size.longValue(),call.argument("digest")));break;
+                                        case "readMedia":result.success(media.readable(call.argument("id"),call.argument("locator"),size.longValue()));break;
+                                        case "deleteMedia":media.delete(call.argument("id"),call.argument("locator"));result.success(null);break;
+                                    }
+                                }catch(Exception e){
+                                    Log.w("IsmeOffline",call.method+" failed: "+e.getClass().getSimpleName());
+                                    result.error("OFFLINE","Shared storage unavailable. Original file retained when possible.",null);
+                                }
+                            });break;
                         case "connect":result.success(connect());break;
                         case "start":
                             if(!leased||!OfflineDownloadService.active()||cinema==null)throw new IllegalStateException("Offline engine unavailable");
@@ -119,6 +137,7 @@ final class OfflineDownloadRuntime {
         android.net.NetworkCapabilities cap=cm==null?null:cm.getNetworkCapabilities(cm.getActiveNetwork());
         Map<String,Object> result=new HashMap<>();
         result.put("path",path.getAbsolutePath());
+        result.put("sharedMedia",OfflineMediaStore.supported());
         result.put("availableBytes",StorageBudget.available(app.getFilesDir().getUsableSpace(),app.getFilesDir().getTotalSpace()));
         result.put("wifi",cap!=null&&(cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)||cap.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)));
         return result;

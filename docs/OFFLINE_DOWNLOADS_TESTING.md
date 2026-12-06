@@ -25,4 +25,12 @@ Record build/commit, device, Android version, exact navigation action and bytes 
 - Pause, close and reopen the mobile app, then resume. The selected key and verified file identity must survive. Test provider result reordering with fixtures; an absent selected source must fail rather than silently use a different file.
 - Existing v0.4.7 jobs without a saved key retain the verified file identity and must not append mismatched bytes.
 
+## Shared media and external playback
+
+- Android 10+: complete an authorized download and verify the actual file in Movies/isme.gg using Gallery or Files. Partial transfers must not appear. Some galleries omit MKV or unsupported codecs; use Files or an external player.
+- Verify Play offline with a MediaStore content URI, Open with, and deletion from the app. Android 9 keeps private storage and supports Open with without requesting broad storage permission.
+- On upgrade, verify an existing completed file migrates without network transfer. Simulate insufficient space or interrupted export: the private verified file remains, and Save to gallery retries. Publication requires temporary space for a second copy; after durable manifest commit the private copy is removed.
+- Windows: confirm Downloads/isme.gg contains completed media, Open folder works, deletion removes the app-owned file, and the prior private file is removed only after verified publication. Test unavailable Downloads folder and insufficient storage.
+- Verify missing shared files are reported, not streamed again. Shared files can be modified externally; playback checks locator ownership and length rather than rehashing them each time.
+
 CI tests exercise queue integrity, retry boundaries, source selection and the view-client contract. They do not establish real-device lifecycle behavior; the above acceptance is required before claiming background downloads work.

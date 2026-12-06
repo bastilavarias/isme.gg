@@ -84,7 +84,7 @@ OfflineReady offlineReady(Map<String,dynamic> state){
       if(row is Map&&row['index']==selected){source=OfflineSource.fromJson(row);break;}
     }
   }
-  return OfflineReady(identity,extension,bytes,available,source:source);
+  return OfflineReady(identity,extension,bytes,available,source:source,fileName:name);
 }
 
 /// A view-only client. The application-scoped worker is the sole owner of
@@ -94,6 +94,9 @@ class AndroidOfflineLibrary extends OfflineLibrary {
   final NativeEngine? engine;
   AndroidOfflineLibrary({this.engine});
   @override bool get supportsSources=>engine!=null&&!engine!.tv;
+  bool _sharedMedia=false;
+  @override bool get supportsPublication=>_sharedMedia;
+  @override Future<void> publish(OfflineJob job)async{await _call('publish',{'id':job.id},const Duration(minutes:15));}
   @override Future<List<OfflineSource>> sources(Movie movie,String episode)async{
     final native=engine;
     if(native==null||native.tv)return [];
@@ -113,11 +116,11 @@ class AndroidOfflineLibrary extends OfflineLibrary {
   @override int get usedBytes=>_jobs.fold(0,(n,j)=>n+j.received);
   @override bool busy(OfflineJob job)=>job.id==_activeId;
   @override bool contains(Movie movie,String episode)=>_jobs.any((j)=>j.movie.id==movie.id&&j.episode==episode);
-  Future<Map<String,dynamic>> _call(String method,[Map<String,dynamic> args=const {}])async{
+  Future<Map<String,dynamic>> _call(String method,[Map<String,dynamic> args=const {},Duration deadline=const Duration(seconds:90)])async{
     if(_disposed)throw const OfflineException('Downloads view closed.');
     try{
       final pending=Completer<String?>();
-      _pending[pending]=Timer(const Duration(seconds:90),(){
+      _pending[pending]=Timer(deadline,(){
         if(!pending.isCompleted)pending.completeError(TimeoutException('Download worker deadline'));
       });
       unawaited(channel.invokeMethod<String>(method,jsonEncode(args)).then<void>((value){
@@ -149,9 +152,11 @@ class AndroidOfflineLibrary extends OfflineLibrary {
       job.received=row['received'] as int;
       job.speed=(row['speed'] as num).toDouble();
       job.error=row['error'] as String;
+      job.publishing=row['publishing']==true;
       next.add(job);
     }
     _revision=revision;
+    _sharedMedia=snapshot['sharedMedia']==true;
     _jobs=next;
     _activeId=snapshot['active'] as String?;
     _wifiOnly=snapshot['wifiOnly']==true;
@@ -210,8 +215,8 @@ Future<void> runAndroidOfflineWorker()async{
     var revision=0;
     manager.addListener(()=>revision++);
     Map<String,dynamic> snapshot()=>{'revision':revision,'active':manager.active?.id,
-      'wifiOnly':manager.wifiOnly,'jobs':[for(final job in manager.jobs){
-        ...job.toJson(),'received':job.received,'speed':job.speed,'error':job.error,
+      'wifiOnly':manager.wifiOnly,'sharedMedia':manager.supportsPublication,'jobs':[for(final job in manager.jobs){
+        ...job.toJson(),'received':job.received,'speed':job.speed,'error':job.error,'publishing':job.publishing,
       }]};
     commands.setMethodCallHandler((call)async{
       try{
@@ -236,7 +241,8 @@ Future<void> runAndroidOfflineWorker()async{
           case 'resume':if(job!=null)manager.resume(job);break;
           case 'pauseAll':manager.pauseAll();break;
           case 'resumeAll':manager.resumeAll();break;
-          case 'remove':if(job!=null)manager.remove(job);break;
+          case 'remove':if(job!=null)await manager.remove(job);break;
+          case 'publish':if(job!=null)await manager.publish(job);break;
           case 'play':response['path']=job==null?null:await manager.playablePath(job);break;
           default:throw MissingPluginException();
         }
@@ -246,11 +252,25 @@ Future<void> runAndroidOfflineWorker()async{
       }
     });
     await AndroidOfflineTransfer.channel.invokeMethod<void>('ready');
+    unawaited(manager.migrateCompleted());
   }catch(_){
     await AndroidOfflineTransfer.channel.invokeMethod<void>('initError');
   }
 }
 
+class AndroidOfflinePublication implements OfflinePublication{
+  static const channel=AndroidOfflineTransfer.channel;
+  Map<String,dynamic> args(OfflineJob job)=>{'id':job.id,'extension':job.extension,
+    'name':offlineFileName(job),'size':job.total,'digest':job.digest,'locator':job.published};
+  @override Future<String> publish(OfflineJob job,File file)async{
+    final uri=await channel.invokeMethod<String>('publishMedia',args(job));
+    if(uri==null||!uri.startsWith('content://media/'))throw const OfflineException('Could not save to gallery.');
+    return uri;
+  }
+  @override Future<bool> readable(OfflineJob job)async=>
+    await channel.invokeMethod<bool>('readMedia',args(job))==true;
+  @override Future<void> delete(OfflineJob job)=>channel.invokeMethod<void>('deleteMedia',args(job));
+}
 class AndroidOfflineTransfer implements SelectableOfflineTransfer{
   static const channel=MethodChannel('gg.isme/offline');
   final NativeEngine engine;
@@ -276,6 +296,7 @@ class AndroidOfflineTransfer implements SelectableOfflineTransfer{
     final path=info['path'];
     if(path is! String||path.isEmpty)throw const OfflineException('Offline storage unavailable.');
     final manager=OfflineDownloads(Directory(path),transfer:()=>AndroidOfflineTransfer(engine),
+      publication:info['sharedMedia']==true?AndroidOfflinePublication():null,
       wifi:()async=>(await AndroidOfflineTransfer.info())['wifi']==true,
       beginQueue:()=>channel.invokeMethod<void>('beginQueue'),
       endQueue:()=>channel.invokeMethod<void>('endQueue'),
@@ -338,7 +359,7 @@ class AndroidOfflineTransfer implements SelectableOfflineTransfer{
         final ready=offlineReady(state);
         _reader=OfflineRangeReader(_client,_origin!,_headers,state['streamUrl'] as String);
         final available=await this.available();
-        return OfflineReady(ready.identity,ready.extension,ready.bytes,available,source:ready.source);
+        return OfflineReady(ready.identity,ready.extension,ready.bytes,available,source:ready.source,fileName:ready.fileName);
       }
       await Future<void>.delayed(const Duration(milliseconds:400));
     }

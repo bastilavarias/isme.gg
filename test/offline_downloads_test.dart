@@ -41,6 +41,18 @@ class SelectableFixture extends FakeTransfer implements SelectableOfflineTransfe
     return OfflineReady('$hash:0:$total','mp4',total,space,source:returned);
   }
 }
+class FixturePublication implements OfflinePublication{
+  final Directory root;
+  bool fail=false;
+  FixturePublication(this.root);
+  File target(OfflineJob job)=>File('${root.path}/shared-${job.id}.${job.extension}');
+  @override Future<String> publish(OfflineJob job,File file)async{
+    if(fail)throw const OfflineException('Storage full');
+    return (await file.copy(target(job).path)).path;
+  }
+  @override Future<bool> readable(OfflineJob job)async=>job.published==target(job).path&&await target(job).exists()&&await target(job).length()==job.total;
+  @override Future<void> delete(OfflineJob job)async{if(await target(job).exists())await target(job).delete();}
+}
 Future<void> until(bool Function() condition)async{
   for(var i=0;i<500;i++){
     if(condition())return;
@@ -68,6 +80,36 @@ void main(){
     expect(restored.jobs,isEmpty);
     expect(File(path).existsSync(),isFalse);
     restored.dispose();
+  });
+  test('completed publication persists before private copy removal and survives restore',()async{
+    final publication=FixturePublication(root);
+    final manager=OfflineDownloads(root,transfer:FakeTransfer.new,publication:publication);
+    manager.enqueue(fixture);
+    await until(()=>manager.active==null&&manager.jobs.single.published.isNotEmpty);
+    final job=manager.jobs.single,location=job.published;
+    expect(File('${root.path}/${job.id}.${job.extension}').existsSync(),isFalse);
+    expect(await manager.playablePath(job),location);
+    manager.dispose();
+    final restored=OfflineDownloads(root,transfer:FakeTransfer.new,publication:publication);
+    expect(restored.jobs.single.status,OfflineStatus.complete);
+    expect(await restored.playablePath(restored.jobs.single),location);
+    await restored.remove(restored.jobs.single);
+    expect(File(location).existsSync(),isFalse);
+    restored.dispose();
+  });
+  test('failed publication retains verified local video and can migrate without transfer',()async{
+    final publication=FixturePublication(root)..fail=true;
+    final manager=OfflineDownloads(root,transfer:FakeTransfer.new,publication:publication);
+    manager.enqueue(fixture);
+    await until(()=>manager.active==null&&manager.jobs.single.status==OfflineStatus.complete);
+    final job=manager.jobs.single,privatePath=await manager.playablePath(manager.jobs.single);
+    expect(job.published,isEmpty);expect(privatePath,isNotNull);
+    publication.fail=false;
+    await manager.migrateCompleted();
+    expect(job.published,isNotEmpty);
+    expect(File(privatePath!).existsSync(),isFalse);
+    expect(await manager.playablePath(job),job.published);
+    manager.dispose();
   });
   test('partial transfer cannot resume against a different file identity',()async{
     var changed=false;

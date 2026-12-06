@@ -199,7 +199,7 @@ class OfflinePage extends StatelessWidget{
   Future<void> saveAction(BuildContext context, FutureOr<void> Function() action) => _saveOfflineAction(context,action);
   Future<void> remove(BuildContext context,OfflineJob job)async{
     final confirm=await showDialog<bool>(context:context,builder:(ctx)=>Shortcuts(shortcuts:_offlineShortcuts,child:AlertDialog(
-      title:const Text('Remove download?'),content:Text(offlineTitle(job)+' will be removed from local storage.'),
+      title:const Text('Remove download?'),content:Text(offlineTitle(job)+(job.published.isNotEmpty?' will also be deleted from your shared storage.':' will be removed from local storage.')),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Keep')),
         FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Remove'))])));
     if(confirm!=true||!context.mounted)return;
@@ -223,24 +223,25 @@ class OfflinePage extends StatelessWidget{
         if(jobs.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:40),child:Center(child:Text('No downloads yet. Open a title to download authorized media.'))),
         for(final job in jobs)Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(offlineTitle(job),maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w600)),
-          const SizedBox(height:4),Text(offlineState(job)),
+          const SizedBox(height:4),Text(job.publishing?'Saving completed video…':offlineState(job)),
+          if(job.published.isNotEmpty)Text(manager.mobile?'Saved to gallery · Movies/isme.gg':'Saved to Downloads/isme.gg',
+            style:const TextStyle(fontSize:12)),
           const SizedBox(height:4),
           Text(job.source?.name??'Automatic',maxLines:4,overflow:TextOverflow.ellipsis,
             style:TextStyle(color:Theme.of(context).colorScheme.onSurfaceVariant,fontSize:12)),
           if(_showProgress(job))...[const SizedBox(height:8),_offlineProgress(job)],
           Wrap(spacing:8,children:[
-            if(job.status==OfflineStatus.complete)TextButton.icon(icon:const Icon(Icons.play_arrow),label:const Text('Play offline'),onPressed:()async{
-              String? path;
-              try{path=await manager.playablePath(job);}catch(_){/* Show the same safe local-file error below. */}
-              if(!context.mounted)return;
-              if(path!=null){await play(context,path);}
-              else if(context.mounted){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Local file is missing, incomplete or failed integrity verification.')));}
-            }),
+            if(job.status==OfflineStatus.complete)...[
+              _OfflineOpenActions(key:ValueKey(job.id),manager:manager,job:job,play:play),
+              if(manager.supportsPublication&&job.published.isEmpty&&!job.publishing)
+                TextButton.icon(onPressed:()=>saveAction(context,()=>manager.publish(job)),
+                  icon:const Icon(Icons.save_alt),label:Text(manager.mobile?'Save to gallery':'Save to Downloads')),
+            ],
             if(job.status==OfflineStatus.queued||job.status==OfflineStatus.resolving||job.status==OfflineStatus.downloading)
               TextButton.icon(onPressed:()=>saveAction(context,()=>manager.pause(job)),icon:const Icon(Icons.pause),label:const Text('Pause')),
             if(job.status==OfflineStatus.failed||job.status==OfflineStatus.paused)
               TextButton.icon(onPressed:manager.busy(job)?null:()=>saveAction(context,()=>manager.resume(job)),icon:const Icon(Icons.play_arrow),label:const Text('Resume')),
-            TextButton.icon(onPressed:()=>remove(context,job),icon:const Icon(Icons.delete_outline),
+            TextButton.icon(onPressed:job.publishing?null:()=>remove(context,job),icon:const Icon(Icons.delete_outline),
               label:Text(job.status==OfflineStatus.complete?'Delete':'Cancel')),
           ])
         ]))),
@@ -249,6 +250,44 @@ class OfflinePage extends StatelessWidget{
     return Shortcuts(shortcuts:_offlineShortcuts,child:standalone?Scaffold(appBar:AppBar(title:const Text('Downloads')),body:body):body);
   }
 }
+
+class _OfflineOpenActions extends StatefulWidget{
+  final OfflineLibrary manager;
+  final OfflineJob job;
+  final OfflinePlayback play;
+  const _OfflineOpenActions({super.key,required this.manager,required this.job,required this.play});
+  @override State<_OfflineOpenActions> createState()=>_OfflineOpenActionsState();
+}
+class _OfflineOpenActionsState extends State<_OfflineOpenActions>{
+  bool opening=false;
+  Future<void> open(bool external)async{
+    if(opening)return;
+    setState(()=>opening=true);
+    try{
+      final path=await widget.manager.playablePath(widget.job);
+      if(!mounted)return;
+      if(path==null)throw const OfflineException('Local video missing or could not be verified.');
+      if(!external){await widget.play(context,path);}
+      else if(widget.manager.mobile){await openAndroidExternal(path);}
+      else{
+        final folder=File(path).parent.path;
+        await Process.start('explorer.exe',[folder],runInShell:false);
+      }
+    }catch(error){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(
+        error is OfflineException?error.message:'Could not open the video. Try another player.')));
+    }finally{if(mounted)setState(()=>opening=false);}
+  }
+  @override Widget build(BuildContext context)=>Wrap(spacing:8,crossAxisAlignment:WrapCrossAlignment.center,children:[
+    TextButton.icon(onPressed:opening||widget.job.publishing?null:()=>open(false),
+      icon:opening?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.play_arrow),
+      label:Text(opening?'Opening…':'Play offline')),
+    if(widget.manager.mobile||widget.job.published.isNotEmpty)
+      TextButton.icon(onPressed:opening||widget.job.publishing?null:()=>open(true),
+        icon:Icon(widget.manager.mobile?Icons.open_in_new:Icons.folder_open),label:Text(widget.manager.mobile?'Open with':'Open folder')),
+  ]);
+}
+Future<void> openAndroidExternal(String path)=>const MethodChannel('gg.isme/offline_external').invokeMethod<void>('open',{'path':path});
 
 Future<void> playAndroidOffline(BuildContext context,String path) async{
   await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>_OfflineVideo(path)));
@@ -259,12 +298,13 @@ class _OfflineVideo extends StatefulWidget{
   @override State<_OfflineVideo> createState()=>_OfflineVideoState();
 }
 class _OfflineVideoState extends State<_OfflineVideo>{
-  late final VideoPlayerController controller=VideoPlayerController.file(File(widget.path));
+  late final VideoPlayerController controller=widget.path.startsWith('content://')?
+    VideoPlayerController.contentUri(Uri.parse(widget.path)):VideoPlayerController.file(File(widget.path));
   bool ready=false,failed=false;
   @override void initState(){super.initState();unawaited(open());}
   Future<void> open()async{
     try{
-      await controller.initialize();if(!mounted)return;
+      await controller.initialize().timeout(const Duration(seconds:25));if(!mounted)return;
       try{
         final prefs=await SharedPreferences.getInstance();
         if(!mounted)return;
@@ -276,7 +316,7 @@ class _OfflineVideoState extends State<_OfflineVideo>{
       }catch(_){/* Keep the decoder's default audio. */}
       if(!mounted)return;
       setState(()=>ready=true);await controller.play();
-    }catch(_){if(mounted)setState(()=>failed=true);}
+    }catch(error){debugPrint('Offline decoder failed: ${error.runtimeType}');if(mounted)setState(()=>failed=true);}
   }
   Future<void> chooseAudio()async{
     try{
@@ -293,9 +333,12 @@ class _OfflineVideoState extends State<_OfflineVideo>{
   }
   @override void dispose(){unawaited(controller.dispose());super.dispose();}
   @override Widget build(BuildContext context)=>Shortcuts(shortcuts:_offlineShortcuts,child:Scaffold(appBar:AppBar(title:const Text('Offline playback'),actions:[
+    IconButton(tooltip:'Open with another player',onPressed:()async{
+      try{await openAndroidExternal(widget.path);}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open another player.')));}
+    },icon:const Icon(Icons.open_in_new)),
     if(ready&&controller.isAudioTrackSupportAvailable())IconButton(tooltip:'Audio tracks',onPressed:chooseAudio,icon:const Icon(Icons.audiotrack))
   ]),
-    body:failed?const Center(child:Text('Unable to play this file on this device.')):!ready?const Center(child:CircularProgressIndicator()):
+    body:failed?const Center(child:Padding(padding:EdgeInsets.all(24),child:Text('Unable to play this format on this device. Try Open with to use another video player.',textAlign:TextAlign.center))):!ready?const Center(child:CircularProgressIndicator()):
       ValueListenableBuilder<VideoPlayerValue>(valueListenable:controller,builder:(context,v,_)=>Column(children:[
         Expanded(child:Center(child:AspectRatio(aspectRatio:v.aspectRatio,child:VideoPlayer(controller)))),
         SafeArea(top:false,child:Column(children:[

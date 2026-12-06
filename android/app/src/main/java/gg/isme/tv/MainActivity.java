@@ -116,6 +116,19 @@ public final class MainActivity extends FlutterActivity {
                     result.error("LIBRARY", "Could not access local library database", null);
                 }
             });
+        new MethodChannel(messenger,"gg.isme/offline_external").setMethodCallHandler((call,result)->{
+            if(tv){result.error("OFFLINE","Offline mode unavailable on TV",null);return;}
+            if(!"open".equals(call.method)){result.notImplemented();return;}
+            try{
+                Uri uri=new OfflineMediaStore(this).externalUri(call.argument("path"));
+                Intent view=new Intent(Intent.ACTION_VIEW);
+                view.setDataAndType(uri,"video/*");
+                view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                view.setClipData(android.content.ClipData.newRawUri("Video",uri));
+                startActivity(Intent.createChooser(view,"Open video with"));
+                result.success(null);
+            }catch(Exception e){result.error("OFFLINE","No compatible player or local video unavailable.",null);}
+        });
         new MethodChannel(messenger,"gg.isme/offline_ui").setMethodCallHandler((call,result)->{
             if(tv){result.error("OFFLINE","Offline mode unavailable on TV",null);return;}
             // Ask only after the worker has a foreground lease, not before

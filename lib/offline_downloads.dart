@@ -30,7 +30,8 @@ class OfflineReady {
   final String identity, extension;
   final int bytes, availableBytes;
   final OfflineSource? source;
-  const OfflineReady(this.identity, this.extension, this.bytes, this.availableBytes,{this.source});
+  final String fileName;
+  const OfflineReady(this.identity, this.extension, this.bytes, this.availableBytes,{this.source,this.fileName=''});
 }
 
 /// Transfer adapter owns an independent, authenticated local media session.
@@ -52,19 +53,38 @@ class OfflineException implements Exception {
   @override String toString() => message;
 }
 
+/// Platform-owned publication of completed, verified files. Partial bytes
+/// always remain private. The returned locator is committed before cleanup.
+abstract interface class OfflinePublication {
+  Future<String> publish(OfflineJob job,File file);
+  Future<bool> readable(OfflineJob job);
+  Future<void> delete(OfflineJob job);
+}
+String offlineFileName(OfflineJob job){
+  var name=job.fileName.isNotEmpty?job.fileName:job.movie.title;
+  name=name.split(RegExp(r'[/\\]')).last.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'),'_').trim();
+  if(name.toLowerCase().endsWith('.'+job.extension))name=name.substring(0,name.length-job.extension.length-1);
+  name=name.replaceAll(RegExp(r'[. ]+$'),'');
+  if(name.isEmpty||name=='.'||name=='..')name='Video';
+  if(RegExp(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)',caseSensitive:false).hasMatch(name))name='_$name';
+  if(name.runes.length>100)name=String.fromCharCodes(name.runes.take(100));
+  return '$name.${job.extension}';
+}
 class OfflineJob {
   final String id, episode;
   final Movie movie;
   OfflineStatus status;
   OfflineSource? source;
-  String identity='', extension='', digest='', error='';
+  String identity='', extension='', digest='', error='', fileName='', published='';
+  bool publishing=false;
   int total=0, received=0;
   double speed=0;
   OfflineJob(this.id, this.movie, this.episode, {this.status=OfflineStatus.queued,this.source});
   double? get progress => total>0 ? (received/total).clamp(0.0,1.0).toDouble() : null;
   Map<String,dynamic> toJson()=>{'id':id,'movie':movie.toJson(),'episode':episode,
     'status':status.name,'identity':identity,'extension':extension,'digest':digest,'total':total,
-    if(source!=null)'source':source!.toJson()};
+    if(source!=null)'source':source!.toJson(),if(fileName.isNotEmpty)'fileName':fileName,
+    if(published.isNotEmpty)'published':published};
   static OfflineJob fromJson(Map<String,dynamic> row){
     final id=row['id'] as String;
     if(!RegExp(r'^[a-f0-9]{32}$').hasMatch(id))throw const FormatException('Invalid download record');
@@ -74,6 +94,8 @@ class OfflineJob {
     job.identity=row['identity'] as String? ?? '';
     job.extension=row['extension'] as String? ?? '';
     job.digest=row['digest'] as String? ?? '';
+    job.fileName=row['fileName'] as String? ?? '';
+    job.published=row['published'] as String? ?? '';
     job.total=row['total'] as int? ?? 0;
     if(job.total<0||job.total>OfflineDownloads.maxFileBytes||
         (job.extension.isNotEmpty&&!OfflineDownloads.validExtension(job.extension))) {
@@ -94,6 +116,8 @@ abstract class OfflineLibrary extends ChangeNotifier {
   bool busy(OfflineJob job);
   bool contains(Movie movie,String episode);
   bool get supportsSources=>false;
+  bool get supportsPublication=>false;
+  Future<void> publish(OfflineJob job)async{}
   Future<List<OfflineSource>> sources(Movie movie,String episode)async=>[];
   FutureOr<void> enqueue(Movie movie,{String episode='',OfflineSource? source});
   FutureOr<int> enqueueBatch(Iterable<(Movie,String)> items,{OfflineSelections selections=const {}});
@@ -111,6 +135,7 @@ class OfflineDownloads extends OfflineLibrary {
   static const blockBytes=512*1024;
   final Directory root;
   final OfflineTransfer Function() transfer;
+  final OfflinePublication? publication;
   final Future<List<OfflineSource>> Function(Movie,String)? lookupSources;
   final Future<bool> Function()? wifi;
   final Future<void> Function()? beginQueue,endQueue;
@@ -121,10 +146,40 @@ class OfflineDownloads extends OfflineLibrary {
   OfflineTransfer? _session;
   Future<void>? _closing;
   final Set<String> _deletePending={};
-  OfflineDownloads(this.root,{required this.transfer,this.wifi,this.beginQueue,this.endQueue,this.onDispose,this.lookupSources}){
+  OfflineDownloads(this.root,{required this.transfer,this.wifi,this.beginQueue,this.endQueue,this.onDispose,this.lookupSources,this.publication}){
     _rejectLink(root.path);
     root.createSync(recursive:true);
     _restore();
+  }
+  @override bool get supportsPublication=>publication!=null;
+  Future<void> migrateCompleted()async{
+    if(publication==null)return;
+    for(final job in List<OfflineJob>.of(_jobs)){
+      if(_disposed)break;
+      if(job.status==OfflineStatus.complete){
+        try{await publish(job);}catch(_){/* Retain original; manual retry available. */}
+      }
+    }
+  }
+  @override Future<void> publish(OfflineJob job)async{
+    final target=publication;
+    if(target==null||_disposed||!_jobs.contains(job)||job.status!=OfflineStatus.complete||job.publishing)return;
+    job.publishing=true;_notify();
+    try{
+      final file=_complete(job);
+      var alreadyPublished=false;
+      if(job.published.isNotEmpty){try{alreadyPublished=await target.readable(job);}catch(_){}}
+      if(alreadyPublished){
+        if(file.existsSync())file.deleteSync();
+        return;
+      }
+      if(!await file.exists()||await file.length()!=job.total)throw const OfflineException('Local file missing.');
+      final locator=await target.publish(job,file);
+      final previous=job.published;job.published=locator;
+      try{_persist();}catch(_){job.published=previous;rethrow;}
+      // Never remove the private copy until the published locator is durable.
+      try{await file.delete();}catch(_){/* Retry cleanup on next startup. */}
+    }finally{job.publishing=false;_notify();}
   }
   List<OfflineJob> get jobs=>List.unmodifiable(_jobs);
   OfflineJob? get active=>_active;
@@ -156,7 +211,7 @@ class OfflineDownloads extends OfflineLibrary {
         final job=OfflineJob.fromJson(row);
         if(!seen.add(job.id))continue;
         if(job.extension.isNotEmpty&&job.total>0&&job.identity.isNotEmpty&&RegExp(r'^[a-f0-9]{64}$').hasMatch(job.digest)&&
-          _complete(job).existsSync()&&_complete(job).lengthSync()==job.total){
+          ((publication!=null&&job.published.isNotEmpty)||(_complete(job).existsSync()&&_complete(job).lengthSync()==job.total))){
           job.status=OfflineStatus.complete;job.received=job.total;
         }else{
           job.received=_partial(job).existsSync()?_partial(job).lengthSync():0;
@@ -257,10 +312,17 @@ class OfflineDownloads extends OfflineLibrary {
     if(busy(job))_abort();
     try{_persist();}catch(_){job.error='Could not save download state.';_notify();}
   }
-  void remove(OfflineJob job){
+  FutureOr<void> remove(OfflineJob job){
     if(!_jobs.contains(job))return;
+    if(job.publishing)throw const OfflineException('Saving file. Try again when finished.');
+    if(job.published.isNotEmpty&&publication!=null)return _removePublished(job);
     if(busy(job)){_deletePending.add(job.id);pause(job);return;}
     _remove(job);_persist();
+  }
+  Future<void> _removePublished(OfflineJob job)async{
+    job.publishing=true;_notify();
+    try{await publication!.delete(job);_remove(job);_persist();}
+    finally{job.publishing=false;_notify();}
   }
   void _remove(OfflineJob job){
     for(final file in [_partial(job),if(job.extension.isNotEmpty)_complete(job)]){
@@ -269,7 +331,10 @@ class OfflineDownloads extends OfflineLibrary {
     _jobs.remove(job);
   }
   Future<String?> playablePath(OfflineJob job)async{
-    if(job.status!=OfflineStatus.complete||!validExtension(job.extension))return null;
+    if(job.status!=OfflineStatus.complete||!validExtension(job.extension)||job.publishing)return null;
+    if(job.published.isNotEmpty&&publication!=null){
+      try{if(await publication!.readable(job)&&_jobs.contains(job))return job.published;}catch(_){}
+    }
     try{
       final file=_complete(job);
       if(!await file.exists()||await file.length()!=job.total)return null;
@@ -366,6 +431,7 @@ class OfflineDownloads extends OfflineLibrary {
       await _verifyPartial(job, session, part, existing, ready.bytes);
       if (!_current(job)) return;
       job.source=ready.source??job.source;
+      job.fileName=ready.fileName;
       job.identity=ready.identity;job.extension=ready.extension;
       job.total=ready.bytes;job.received=existing;job.status=OfflineStatus.downloading;
       _persist();
@@ -414,7 +480,11 @@ class OfflineDownloads extends OfflineLibrary {
     }finally{
       try{await output?.close();}catch(_){}
       _abort();try{await _closing;}catch(_){}
-      _session=null;_closing=null;_active=null;job.speed=0;
+      _session=null;_closing=null;
+      if(job.status==OfflineStatus.complete&&!_deletePending.contains(job.id)){
+        try{await publish(job);}catch(_){/* Completed private file remains playable. */}
+      }
+      _active=null;job.speed=0;
       if(_deletePending.remove(job.id)){try{_remove(job);}catch(_){job.error='Could not delete the local file.';}}
       if(!_disposed){try{_persist();}catch(_){job.error='Could not save download state.';_notify();}}
     }
