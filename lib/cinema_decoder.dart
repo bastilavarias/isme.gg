@@ -13,6 +13,8 @@ abstract class CinemaDecoder extends ValueNotifier<VideoPlayerValue>{
   Future<void> play();
   Future<void> pause();
   Future<void> seekTo(Duration position);
+  Future<void> setRate(double rate);
+  Future<void> setVolume(double volume);
   bool isAudioTrackSupportAvailable();
   Future<List<VideoAudioTrack>> getAudioTracks();
   Future<void> selectAudioTrack(String id);
@@ -31,6 +33,8 @@ class CompatibilityDecoder extends CinemaDecoder{
   @override Future<void> play()=>controller.play();
   @override Future<void> pause()=>controller.pause();
   @override Future<void> seekTo(Duration position)=>controller.seekTo(position);
+  @override Future<void> setRate(double rate)=>controller.setPlaybackSpeed(rate);
+  @override Future<void> setVolume(double volume)=>controller.setVolume(volume/100);
   @override bool isAudioTrackSupportAvailable()=>controller.isAudioTrackSupportAvailable();
   @override Future<List<VideoAudioTrack>> getAudioTracks()=>controller.getAudioTracks();
   @override Future<void> selectAudioTrack(String id)=>controller.selectAudioTrack(id);
@@ -107,6 +111,8 @@ class NativeCinemaDecoder extends CinemaDecoder{
   @override Future<void> play()=>_player.play();
   @override Future<void> pause()=>_player.pause();
   @override Future<void> seekTo(Duration position)=>_player.seek(position);
+  @override Future<void> setRate(double rate)=>_player.setRate(rate);
+  @override Future<void> setVolume(double volume)=>_player.setVolume(volume);
   @override bool isAudioTrackSupportAvailable()=>true;
   @override Future<List<VideoAudioTrack>> getAudioTracks()async{
     final state=_player.state;

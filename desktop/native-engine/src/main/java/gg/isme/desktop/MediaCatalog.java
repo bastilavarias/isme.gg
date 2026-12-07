@@ -158,8 +158,7 @@ final class MediaCatalog {
             // A pack can report aggregate size. The engine separately checks the
             // selected video's size and refuses ambiguous multi-file episodes.
             if (bytes > MAX_BYTES&&(!episodic||fileIndex<0)) continue;
-            String quality = release.contains("720p") ? "720p"
-                : release.contains("1080p") ? "1080p" : release.contains("480p") ? "480p" : "Unknown";
+            String quality = classifyQuality(filename,shortName,stream.optString("name",""),release);
             if (release.toLowerCase(Locale.ROOT).matches("(?s).*(?:\\bcam\\b|telesync|hdcam).*")) continue;
             int seeders = 0;
             java.util.regex.Matcher seedMatch = java.util.regex.Pattern.compile("👤\\s*(\\d+)").matcher(release);
@@ -181,14 +180,47 @@ final class MediaCatalog {
             found.add(new Source(shortName, magnet, hash, quality, seeders, bytes, 0,fileIndex));
         }
         found.sort(Comparator.comparingInt(MediaCatalog::score).reversed());
-        List<Source> resultList = new ArrayList<>();
-        java.util.HashSet<String> seen = new java.util.HashSet<>();
-        for (Source entry : found) {
-            if (!seen.add(entry.hash+":"+entry.fileIndex)) continue;
-            int idx = resultList.size();
-            resultList.add(new Source(entry.name, entry.magnet, entry.hash, entry.quality,
-                entry.seeders, entry.bytes, idx,entry.fileIndex));
-            if (resultList.size() == 16) break;
+        return diverseSources(found);
+    }
+
+    static String classifyQuality(String... evidence) {
+        for(String value:evidence){
+            if(value==null)continue;
+            var matcher=java.util.regex.Pattern.compile("(?i)(?<![a-z0-9])(?:(144|240|360|480|540|576|720|1080|1440|2160|4320)p|(4k|8k))(?![a-z0-9])").matcher(value);
+            String quality=null;
+            while(matcher.find()){
+                String next=matcher.group(1)!=null?matcher.group(1)+"p":matcher.group(2).equalsIgnoreCase("4k")?"2160p":"4320p";
+                if(quality!=null&&!quality.equals(next))return "Unknown";
+                quality=next;
+            }
+            if(quality!=null)return quality;
+        }
+        return "Unknown";
+    }
+
+    // Keep existing ranking, but reserve one slot for every discovered
+    // resolution before filling the bounded candidate list.
+    static List<Source> diverseSources(List<Source> ranked){
+        List<Source> unique=new ArrayList<>();
+        java.util.HashSet<String> seen=new java.util.HashSet<>();
+        java.util.LinkedHashMap<String,Source> representatives=new java.util.LinkedHashMap<>();
+        for(Source entry:ranked){
+            if(!seen.add(entry.downloadKey()))continue;
+            unique.add(entry);
+            representatives.putIfAbsent(entry.quality,entry);
+        }
+        java.util.HashSet<Source> keep=new java.util.HashSet<>(representatives.values());
+        java.util.HashSet<String> second=new java.util.HashSet<>();
+        for(Source entry:unique){
+            if(keep.size()>=16)break;
+            if(!keep.contains(entry)&&second.add(entry.quality))keep.add(entry);
+        }
+        for(Source entry:unique){if(keep.size()>=16)break;keep.add(entry);}
+        List<Source> resultList=new ArrayList<>();
+        for(Source entry:unique){
+            if(!keep.contains(entry))continue;
+            resultList.add(new Source(entry.name,entry.magnet,entry.hash,entry.quality,
+                entry.seeders,entry.bytes,resultList.size(),entry.fileIndex));
         }
         return resultList;
     }

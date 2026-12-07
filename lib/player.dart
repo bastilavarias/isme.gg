@@ -12,6 +12,7 @@ import 'adaptive_buffering.dart';
 import 'player_preferences.dart';
 import 'subtitle_session.dart';
 import 'playback_selection.dart';
+import 'player_quality.dart';
 import 'app_preferences.dart';
 import 'next_episode.dart';
 import 'back_navigation.dart';
@@ -189,7 +190,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     // the next episode. Native preparation is consumed by its exact ID.
     setState((){
       _movie=next;resume=widget.history.position(next);lastPosition=resume;
-      lastAdvance=DateTime.now();sources=[];subtitleSession.reset();lastControl=null;lastBottom=null;
+      lastAdvance=DateTime.now();sources=[];requestedQuality=null;subtitleSession.reset();lastControl=null;lastBottom=null;
       _resetNext();_transitioning=false;wantsPlayback=true;
     });
     await start();
@@ -205,7 +206,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   final RecoveryBudget recovery=RecoveryBudget();
   final DecoderPolicy decoderPolicy=DecoderPolicy();
   bool decoderStage=false, explicitSource=false;
+  String? requestedQuality;
+  double playbackRate=1,playbackVolume=100;
+  bool fillPicture=false;
   bool get manualSelection=>explicitSource||widget.magnet.isNotEmpty;
+  List<Map<String,dynamic>> get eligibleSources=>qualityCandidates(sources,requestedQuality);
   final Stopwatch startupClock=Stopwatch();
   int? nativeReadyMs, probeMs, initializedMs, playRequestedMs, firstAdvanceMs, firstFrameMs;
   bool checkingEngineHealth=false;
@@ -307,7 +312,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     forwardFocus=FocusNode(debugLabel:'Forward'), ccFocus=FocusNode(debugLabel:'Subtitles'),
     audioFocus=FocusNode(debugLabel:'Audio'), sourceFocus=FocusNode(debugLabel:'Source');
   FocusNode? lastControl, lastBottom;
-  List<FocusNode> get bottomNodes=>[rewindFocus,playFocus,forwardFocus,ccFocus,audioFocus,if(sources.isNotEmpty||activePlaybackSource!=null)sourceFocus,if(_showNext)...[_nextFocus,_creditsFocus]];
+  List<FocusNode> get bottomNodes=>[rewindFocus,playFocus,forwardFocus,ccFocus,audioFocus,sourceFocus,if(_showNext)...[_nextFocus,_creditsFocus]];
   List<FocusNode> get topNodes=>[backFocus,if(kDebugMode)debugFocus];
   int get subtitleSize=>AppPreferences.size(widget.history.prefs);
   static const subtitleSizes=AppPreferences.sizes;
@@ -391,7 +396,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     else if(lastPosition>Duration.zero)resume=lastPosition;
   }
   int? nextSource(PlaybackFault fault)=>recovery.next(current:source,fault:fault,
-    candidates:sources.map((row)=>row['index']).whereType<int>(),manualSource:manualSelection);
+    candidates:eligibleSources.map((row)=>row['index']).whereType<int>(),manualSource:manualSelection);
   void logFault(Object e){
     lastFault=classifyPlaybackError(e).name;
     final storage=nativeState['storage'];
@@ -411,7 +416,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     final old=pending;
     final n=++generation;
     cancelAttempt();subtitleSession.reset();audioRevision++;recommendedAudioId=null;audioTracks=[];watchdog?.cancel();saveTimer?.cancel();hide?.cancel();
-    if(resetBudget){explicitSource=manual;recovery.reset();decoderPolicy.reset(AppPreferences.decoder(widget.history.prefs));lastFault='none';lastFailureDetail=null;wantsPlayback=_foreground;}
+    if(resetBudget){explicitSource=manual;recovery.reset();decoderPolicy.reset(AppPreferences.decoder(widget.history.prefs));lastFault='none';lastFailureDetail=null;if(player==null)wantsPlayback=_foreground;}
     syncPlaybackScreen(wantsPlayback);
     nativeState={};_resetNext();
     setState((){activePlaybackSource=null;busy=true;error=null;progress=0;source=index;controls=true;phase='Opening media';});
@@ -465,7 +470,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         final next=DateTime.now().isBefore(overall)
           ?(sourceRejected?recovery.nextForStorage(current:source,
               availableBytes:(storage['availableBytes'] as num?)?.toInt()??0,
-              candidates:sources,manualSource:manualSelection):nextSource(fault))
+              candidates:eligibleSources,manualSource:manualSelection):nextSource(fault))
           :null;
         if(next==null){
           try{await widget.engine.stop();}catch(_){}
@@ -484,6 +489,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Future<void> attempt(int n,int index,Completer<void> cancel,DateTime overall) async {
     final deadline=DateTime.now().add(const Duration(seconds:65));
     await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering,
+      sourceKey:widget.magnet.isEmpty?sourceKey(sources,index):null,
       refreshSourceOrder:!widget.engine.tv&&widget.magnet.isEmpty&&sources.isEmpty&&recovery.total==1&&index==0);
     while(active(n)){
       if(DateTime.now().isAfter(deadline)||DateTime.now().isAfter(overall))throw const PlaybackFailure(PlaybackFault.transient,'Media readiness deadline exceeded');
@@ -524,6 +530,17 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           await cancellable(c.initialize().timeout(const Duration(seconds:45)),cancel);
           if(!active(n))return;
           initializedMs=startupClock.elapsedMilliseconds;
+          // Unsupported optional controls must not make an otherwise
+          // playable source fail when the compatibility decoder is adopted.
+          if(playbackRate!=1){
+            try{await cancellable(c.setRate(playbackRate),cancel);}
+            catch(_){if(!active(n))return;playbackRate=1;}
+          }
+          if(playbackVolume!=100){
+            try{await cancellable(c.setVolume(playbackVolume),cancel);}
+            catch(_){if(!active(n))return;playbackVolume=100;}
+          }
+          if(!active(n))return;
           if(fastStartup&&direct&&!adaptiveBuffering)await cancellable(finishPriority(c),cancel);
           if(!active(n))return;
           final resuming=resume>Duration.zero&&resume<c.value.duration;
@@ -900,23 +917,65 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     }catch(_){if(samePlayer(c,n))notice('Could not switch audio track.');}
     finally{if(samePlayer(c,n))showControls();}
   }
+  Future<T?> playerPanel<T>(String title,Widget child)async{
+    if(settingsOpen||!currentRoute)return null;
+    settingsOpen=true;hide?.cancel();
+    try{return await showPlayerPanel<T>(context,title:title,child:child,tv:widget.engine.tv);}
+    finally{settingsOpen=false;if(mounted&&!closed&&currentRoute)showControls(focus:true);}
+  }
   Future<void> chooseSource() async {
     final current=activePlaybackSource,c=player,n=generation;
-    final index=await settingsDialog<int>((ctx)=>SimpleDialog(title:const Text('Playback source'),children:[
-      if(current!=null&&c!=null)Padding(padding:const EdgeInsets.fromLTRB(24,0,24,12),child:Column(
-        crossAxisAlignment:CrossAxisAlignment.start,children:[
-          const Text('Now playing',style:TextStyle(fontWeight:FontWeight.bold)),
-          const SizedBox(height:6),Text(current.details(c.value.size.width,c.value.size.height)),
-        ])),
-      for(final row in sources.where((r)=>r['index'] is int))TextButton(
-        autofocus:row['index']==(current?.index??source),
-        onPressed:()=>Navigator.pop(ctx,row['index'] as int),
-        child:Row(children:[SizedBox(width:24,child:row['index']==current?.index?const Icon(Icons.check,size:18):null),
-          Expanded(child:Text((row['name']??'Source').toString(),maxLines:3,overflow:TextOverflow.ellipsis))])),
-      TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close')),
-    ]));
-    if(!active(n)||leaving)return;
-    if(index!=null&&(current==null||index!=current.index))await start(index:index,manual:true);else showControls();
+    final choice=await playerPanel<QualityChoice>('Quality',PlayerQualityMenu(
+      rows:sources,current:current?.index??source,requested:requestedQuality,exact:explicitSource,
+      details:current!=null&&c!=null?current.details(c.value.size.width,c.value.size.height):''));
+    if(!active(n)||leaving||choice==null)return;
+    final changed=requestedQuality!=choice.quality||explicitSource!=choice.exact;
+    requestedQuality=choice.quality;
+    if(changed||current==null||choice.index!=current.index)await start(index:choice.index,manual:choice.exact);
+    else showControls();
+  }
+  Future<void> showPlayerSettings()async{
+    final c=player,n=generation;
+    if(c==null)return;
+    final action=await playerPanel<String>('Settings',Builder(builder:(ctx)=>Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(title:Text(_movie.title,maxLines:2,overflow:TextOverflow.ellipsis),
+        subtitle:Text(activePlaybackSource?.details(c.value.size.width,c.value.size.height)??'',maxLines:3,overflow:TextOverflow.ellipsis)),
+      const Divider(),
+      ListTile(leading:const Icon(Icons.speed),title:const Text('Speed'),subtitle:Text('$playbackRate×'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'speed')),
+      ListTile(autofocus:true,leading:const Icon(Icons.signal_cellular_alt),title:const Text('Quality'),
+        subtitle:Text(explicitSource?'Manual source':requestedQuality??'Automatic'),trailing:const Icon(Icons.chevron_right),
+        onTap:()=>Navigator.pop(ctx,'quality')),
+      ListTile(leading:const Icon(Icons.audiotrack),title:const Text('Audio'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'audio')),
+      ListTile(leading:const Icon(Icons.closed_caption_outlined),title:const Text('Subtitles'),subtitle:Text(activeSubtitleLabel),
+        trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'subtitles')),
+      ListTile(leading:const Icon(Icons.aspect_ratio),title:const Text('Picture size'),subtitle:Text(fillPicture?'Fill screen':'Fit screen'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'picture')),
+      ListTile(leading:const Icon(Icons.volume_up),title:const Text('Volume'),subtitle:Text('${playbackVolume.round()}%'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'volume')),
+    ])));
+    if(!active(n)||action==null)return;
+    if(action=='quality')await chooseSource();
+    if(action=='audio')await chooseAudio();
+    if(action=='subtitles')await captions();
+    if(action=='picture'){
+      final value=await playerPanel<bool>('Picture size',Builder(builder:(ctx)=>Column(mainAxisSize:MainAxisSize.min,children:[
+        for(final fill in [false,true])ListTile(title:Text(fill?'Fill screen':'Fit screen'),trailing:fill==fillPicture?const Icon(Icons.check):null,
+          autofocus:fill==fillPicture,onTap:()=>Navigator.pop(ctx,fill)),
+      ])));
+      if(active(n)&&value!=null)setState(()=>fillPicture=value);
+    }
+    if(action=='speed'||action=='volume'){
+      final speed=action=='speed';
+      final value=await playerPanel<double>(speed?'Speed':'Volume',Builder(builder:(ctx)=>Column(mainAxisSize:MainAxisSize.min,children:[
+        for(final value in (speed?<double>[.5,.75,1,1.25,1.5,2]:<double>[0,25,50,75,100]))
+          ListTile(title:Text(speed?'${value}×':'${value.round()}%'),
+            trailing:value==(speed?playbackRate:playbackVolume)?const Icon(Icons.check):null,
+            autofocus:value==(speed?playbackRate:playbackVolume),onTap:()=>Navigator.pop(ctx,value)),
+      ])));
+      if(!samePlayer(c,n)||value==null)return;
+      try{
+        if(speed){await c.setRate(value);if(samePlayer(c,n))setState(()=>playbackRate=value);}
+        else{await c.setVolume(value);if(samePlayer(c,n))setState(()=>playbackVolume=value);}
+      }catch(_){if(samePlayer(c,n))notice('This setting could not be applied on this decoder.');}
+    }
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     _foreground=state==AppLifecycleState.resumed;
@@ -1113,7 +1172,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
         _touchButton('Subtitles',Icons.closed_caption_outlined,captions),
         _touchButton('Audio tracks',Icons.audiotrack,chooseAudio),
-        if(sources.isNotEmpty||activePlaybackSource!=null)_touchButton('Playback source',Icons.tune,chooseSource),
+        _touchButton('Player settings',Icons.settings,showPlayerSettings),
         _touchButton(_mobileFullscreen?'Exit fullscreen':'Fullscreen',_mobileFullscreen?Icons.fullscreen_exit:Icons.fullscreen,()=>unawaited(_toggleFullscreen())),
       ]),
     ])),top:false);
@@ -1137,7 +1196,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           controlButton(forwardFocus,'Forward 10 seconds',Icons.forward_10,()=>seek(10)),
           controlButton(ccFocus,'Subtitles',Icons.closed_caption,captions),
           controlButton(audioFocus,'Audio tracks',Icons.audiotrack,chooseAudio),
-          if(sources.isNotEmpty||activePlaybackSource!=null)controlButton(sourceFocus,'Playback source',Icons.tune,chooseSource),
+          controlButton(sourceFocus,'Player settings',Icons.settings,showPlayerSettings),
         ]),
       ])),top:false);
   }
@@ -1154,7 +1213,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             final x=_doubleTapX;if(x==null)return;
             unawaited(seek(x<MediaQuery.sizeOf(context).width/2?-10:10));
           },
-          child:Center(child:AspectRatio(aspectRatio:c.value.aspectRatio,child:c.surface()))),
+          child:fillPicture?ClipRect(child:SizedBox.expand(child:FittedBox(fit:BoxFit.cover,
+            child:SizedBox(width:c.value.size.width>0?c.value.size.width:16,height:c.value.size.height>0?c.value.size.height:9,child:c.surface())))):
+            Center(child:AspectRatio(aspectRatio:c.value.aspectRatio,child:c.surface()))),
         if(busy||leaving)loadingView(caption:loadingCaption,pose:mascotPose,percentage:mascotProgress,showPeers:true),
         if(error!=null&&!leaving)Center(child:Padding(padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
           PlaybackMascot(pose:IsmePlaybackPose.failed,size:(MediaQuery.sizeOf(context).height*.22).clamp(48.0,120.0).toDouble()),

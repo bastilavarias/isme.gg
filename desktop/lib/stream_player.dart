@@ -8,6 +8,7 @@ import 'package:ismegg/media_identity.dart';
 import 'package:ismegg/playback_mascot.dart';
 import 'package:ismegg/playback_loading_caption.dart';
 import 'package:ismegg/playback_selection.dart';
+import 'package:ismegg/player_quality.dart';
 import 'package:ismegg/playback_recovery.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -61,6 +62,9 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   String status='resolving';
   String message='Finding a compatible source';
   List<dynamic> sources=[];
+  String? requestedQuality;
+  bool settingsOpen=false,fillPicture=false,wantsPlayback=true;
+  List<Map<String,dynamic>> get eligibleSources=>qualityCandidates(sources,requestedQuality);
   int peers=0,percent=0;
   int lastSaved=0;
   String get resumeKey=>'desktop.resume.${widget.movie.id}:$activeEpisode';
@@ -192,7 +196,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     final wasReady=ready;
     if(wasReady){lastSaved=player.state.position.inSeconds;recoveryDeadline=DateTime.now().add(const Duration(minutes:4));}
     final next=cause!=null&&withinRecoveryDeadline?recovery.next(current:source,
-      fault:classifyPlaybackError(cause),candidates:sources.whereType<Map>().map((row)=>row['index']).whereType<int>(),
+      fault:classifyPlaybackError(cause),candidates:eligibleSources.map((row)=>row['index']).whereType<int>(),
       manualSource:explicitSource):null;
     var cleaned=false;
     setState((){ready=false;activePlaybackSource=null;opening=true;status=next==null?'error':'recovering';
@@ -228,11 +232,12 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     poll?.cancel();countdown?.cancel();
     final subtitleStop=Future.wait([subtitles.stop(),audio.stop()]);
     final wasReady=ready;
-    if(wasReady)lastSaved=player.state.position.inSeconds;
+    if(wasReady){lastSaved=player.state.position.inSeconds;wantsPlayback=player.state.playing;}
+    else if(status=='completed')wantsPlayback=true;
     final saved=wasReady?saveResume():historyWrites;
     setState((){source=index;activePlaybackSource=null;ready=false;opening=true;status='resolving';
       preparedEpisode='';
-      if(episode!=null&&episode!=activeEpisode){activeEpisode=episode;sources=[];lastSaved=0;}
+      if(episode!=null&&episode!=activeEpisode){activeEpisode=episode;sources=[];requestedQuality=null;lastSaved=0;wantsPlayback=true;}
       message=resetBudget?'Finding a compatible source':'Recovering playback…';peers=0;percent=0;countdownSeconds=0;latestMetrics={};nativeReadyMs=null;decoderOpenMs=null;playRequestMs=null;});
     try{
       await saved;
@@ -251,7 +256,8 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       if(!mounted||gen!=generation)return;
       final current=engine!;
       await current.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,'year':widget.movie.year,
-        'source':index,'episode':activeEpisode});
+        'source':index,'episode':activeEpisode,
+        if(sourceKey(sources,index) case final String key)'offlineKey':key});
       if(!mounted||gen!=generation)return;
       final started=Stopwatch()..start();
       // One request at a time; no overlapping Timer callbacks during source changes.
@@ -294,7 +300,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           if(!mounted||gen!=generation)return;
           lastSaved=resume;
           final playClock=Stopwatch()..start();
-          await player.play().timeout(const Duration(seconds:10));
+          if(wantsPlayback)await player.play().timeout(const Duration(seconds:10));
           playRequestMs=playClock.elapsedMilliseconds;
           if(!mounted||gen!=generation)return;
           setState((){activePlaybackSource=ActivePlaybackSource.fromState(state);
@@ -379,6 +385,71 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     'error'=>IsmePlaybackPose.failed,
     _=>IsmePlaybackPose.starting,
   };
+  Future<void> chooseQuality()async{
+    if(opening||settingsOpen)return;
+    final gen=generation;
+    settingsOpen=true;
+    QualityChoice? choice;
+    try{choice=await showPlayerPanel<QualityChoice>(context,title:'Quality',child:PlayerQualityMenu(
+      rows:sources,current:activePlaybackSource?.index??source,requested:requestedQuality,exact:explicitSource,
+      details:activePlaybackSource?.details(player.state.width,player.state.height)??''));}
+    finally{settingsOpen=false;}
+    if(!mounted||gen!=generation||choice==null)return;
+    final changed=requestedQuality!=choice.quality||explicitSource!=choice.exact;
+    requestedQuality=choice.quality;
+    if(changed||!ready||choice.index!=activePlaybackSource?.index)await begin(choice.index,manual:choice.exact);
+  }
+  Future<void> showSettings()async{
+    if(opening||settingsOpen)return;
+    final gen=generation;
+    settingsOpen=true;
+    String? action;
+    try{action=await showPlayerPanel<String>(context,title:'Settings',child:Builder(builder:(ctx)=>Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(title:Text(displayTitle,maxLines:2,overflow:TextOverflow.ellipsis),
+        subtitle:Text(activePlaybackSource?.details(player.state.width,player.state.height)??'',maxLines:3,overflow:TextOverflow.ellipsis)),
+      const Divider(),
+      ListTile(autofocus:true,leading:const Icon(Icons.signal_cellular_alt),title:const Text('Quality'),
+        subtitle:Text(explicitSource?'Manual source':requestedQuality??'Automatic'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'quality')),
+      if(ready)...[
+        ListTile(leading:const Icon(Icons.speed),title:const Text('Speed'),subtitle:Text('${player.state.rate}×'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'speed')),
+        ListTile(leading:const Icon(Icons.audiotrack),title:const Text('Audio'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'audio')),
+        ListTile(leading:const Icon(Icons.closed_caption_outlined),title:const Text('Subtitles'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'subtitles')),
+        ListTile(leading:const Icon(Icons.aspect_ratio),title:const Text('Picture size'),subtitle:Text(fillPicture?'Fill screen':'Fit screen'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'picture')),
+        ListTile(leading:const Icon(Icons.volume_up),title:const Text('Volume'),subtitle:Text('${player.state.volume.round()}%'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'volume')),
+      ],
+    ])));}
+    finally{settingsOpen=false;}
+    if(!mounted||gen!=generation||action==null)return;
+    if(action=='quality')await chooseQuality();
+    if(action=='subtitles')await DesktopSubtitleButton(player:player,session:externalSubtitles).show(context);
+    if(action=='audio'){
+      final menu=PlaybackTrackMenu(player:player,subtitles:false,automaticAudio:audio);
+      final id=await showPlayerPanel<String>(context,title:'Audio',child:Builder(builder:(ctx)=>Column(mainAxisSize:MainAxisSize.min,children:[
+        for(final track in player.state.tracks.audio)ListTile(
+          title:Text(menu.label(track.id,track.title,track.language)),
+          trailing:track.id==player.state.track.audio.id?const Icon(Icons.check):null,
+          onTap:()=>Navigator.pop(ctx,track.id)),
+      ])));
+      if(mounted&&gen==generation&&id!=null)await menu.choose(context,id);
+    }
+    if(action=='picture'){
+      final fill=await showPlayerPanel<bool>(context,title:'Picture size',child:Builder(builder:(ctx)=>Column(mainAxisSize:MainAxisSize.min,children:[
+        for(final value in [false,true])ListTile(title:Text(value?'Fill screen':'Fit screen'),trailing:value==fillPicture?const Icon(Icons.check):null,onTap:()=>Navigator.pop(ctx,value)),
+      ])));
+      if(mounted&&gen==generation&&fill!=null)setState(()=>fillPicture=fill);
+    }
+    if(action=='speed'||action=='volume'){
+      final speed=action=='speed';
+      final value=await showPlayerPanel<double>(context,title:speed?'Speed':'Volume',child:Builder(builder:(ctx)=>Column(mainAxisSize:MainAxisSize.min,children:[
+        for(final value in (speed?<double>[.5,.75,1,1.25,1.5,2]:<double>[0,25,50,75,100]))
+          ListTile(title:Text(speed?'${value}×':'${value.round()}%'),trailing:value==(speed?player.state.rate:player.state.volume)?const Icon(Icons.check):null,
+            onTap:()=>Navigator.pop(ctx,value)),
+      ])));
+      if(!mounted||gen!=generation||value==null)return;
+      try{if(speed){await player.setRate(value);}else{await player.setVolume(value);}if(mounted)setState((){});}
+      catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not apply this playback setting.')));}
+    }
+  }
   @override Widget build(BuildContext context)=>Scaffold(
     backgroundColor:CinemaColors.black,
     appBar:AppBar(backgroundColor:CinemaColors.black,title:Text(displayTitle),
@@ -386,26 +457,9 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
         PlaybackTrackMenu(player:player,subtitles:false,automaticAudio:audio),DesktopSubtitleButton(player:player,session:externalSubtitles),
         if(nextEpisode!=null)IconButton(tooltip:'Next episode',icon:const Icon(Icons.skip_next),
           onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id))),
-      ],if(sources.isNotEmpty||(ready&&activePlaybackSource!=null))PopupMenuButton<int>(
-        tooltip:'Playback source',enabled:!opening,
-        onSelected:(i){if(!ready||i!=activePlaybackSource?.index)unawaited(begin(i,manual:true));},
-        itemBuilder:(_)=>[
-          if(ready&&activePlaybackSource!=null)
-            PopupMenuItem<int>(enabled:false,child:SizedBox(width:340,child:Column(
-              mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-                const Text('Now playing',style:TextStyle(fontWeight:FontWeight.bold)),
-                const SizedBox(height:6),
-                Text(activePlaybackSource!.details(player.state.width,player.state.height),
-                  style:const TextStyle(color:CinemaColors.ink)),
-              ]))),
-          if(ready&&activePlaybackSource!=null)const PopupMenuDivider(),
-          for(final row in sources.whereType<Map>().where((r)=>r['index'] is int))
-            CheckedPopupMenuItem<int>(value:row['index'] as int,
-              checked:ready&&row['index']==activePlaybackSource?.index,
-              child:SizedBox(width:300,child:Text(row['name']?.toString()??'Source',
-                maxLines:3,overflow:TextOverflow.ellipsis))),
-        ])]),
-    body:ready?Video(controller:video,wakelock:DesktopPlaybackPreferences.awake(widget.prefs),
+      ],if(sources.isNotEmpty||ready)IconButton(tooltip:'Player settings',
+        onPressed:opening?null:()=>unawaited(showSettings()),icon:const Icon(Icons.settings))]),
+    body:ready?Video(controller:video,fit:fillPicture?BoxFit.cover:BoxFit.contain,wakelock:DesktopPlaybackPreferences.awake(widget.prefs),
       subtitleViewConfiguration:DesktopPlaybackPreferences.subtitles(widget.prefs)):Center(child:SingleChildScrollView(child:Padding(
       padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
         PlaybackMascot(pose:pose,size:160),
@@ -432,12 +486,12 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
             if(countdownSeconds>0)TextButton(onPressed:()=>unawaited(stopCompleted(generation)),
               child:const Text('Cancel autoplay')),
           ],
-          TextButton(onPressed:opening?null:()=>unawaited(begin(source)),child:const Text('Replay')),
+          TextButton(onPressed:opening?null:()=>unawaited(begin(source,manual:explicitSource)),child:const Text('Replay')),
         ],
         if(status=='error')...[
           const SizedBox(height:16),
           FilledButton(onPressed:opening?null:()=>unawaited(begin(source,manual:explicitSource)),child:const Text('Retry')),
-          if(source+1<sources.length)TextButton(onPressed:opening?null:()=>unawaited(begin(source+1,manual:true)),child:const Text('Try next source')),
+          if(sources.length>1)TextButton(onPressed:opening?null:()=>unawaited(chooseQuality()),child:const Text('Choose quality or source')),
         ],
         TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Back to library')),
       ])))));

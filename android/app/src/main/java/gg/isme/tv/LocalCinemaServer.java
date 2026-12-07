@@ -281,11 +281,15 @@ final class LocalCinemaServer {
                 }else if (!id.matches("imdb:tt[0-9]{7,10}") && magnet.isEmpty()) {
                     sendJson(out, 422, new JSONObject().put("error", "Unsupported media ID")); return;
                 }
+                String sourceKey=body.optString("sourceKey","");
+                if(!sourceKey.isEmpty()&&(!magnet.isEmpty()||!sourceKey.matches("[a-f0-9]{40}:(?:-1|[0-9]{1,10})"))){
+                    sendJson(out,422,new JSONObject().put("error","Invalid playback source key"));return;
+                }
                 subtitles.reset();
                 torrents.start(id, body.optString("title", id), body.optInt("sourceIndex", 0), magnet,episodeKey,
                     body.optBoolean("fastStartup", false),
                     body.optBoolean("adaptiveBuffering", false),body.optString("year",""),
-                    body.optBoolean("refreshSourceOrder",false)&&magnet.isEmpty()?mobileQualityPolicy():null);
+                    body.optBoolean("refreshSourceOrder",false)&&magnet.isEmpty()?mobileQualityPolicy():null,sourceKey,"");
                 sendJson(out, 202, new JSONObject().put("status", "loading")); return;
             }
             if (path.equals("/api/stop") && method.equals("POST")) {

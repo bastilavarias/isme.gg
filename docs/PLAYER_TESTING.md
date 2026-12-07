@@ -14,3 +14,15 @@ Use owned or otherwise authorized test clips with known formats and subtitles.
 8. Confirm Poppins loads offline after the first build, on TV and phone. Check non-Latin titles use platform fallback glyphs as needed.
 9. During initial loading, check friendly captions match resolving, connecting, preparing, validation, initialization and retries. Native progress is not playback readiness; do not expect 100% before playback starts.
 10. In Subtitles > Subtitle size, choose each of four sizes and verify readable text, no position reset, persistence across reopening, and focus restoration after closing both dialogs. Test subtitle visibility during control animation.
+
+## Quality/settings preview branch
+
+- Use authorized fixture variants with known resolution, codec, duration and file identity. Check portrait mobile, landscape mobile, TV D-pad at 960x540 and 1920x1080, and Windows compact/maximized.
+- Settings opens a right-side panel on landscape/TV/Windows and a bottom sheet on portrait. Test focus, scroll, Back, close, and returning to the playback controls. Audio/subtitle shortcuts still exist and use the existing selection flows.
+- Quality lists only advertised resolutions present in the current resolver snapshot, plus Automatic. Unknown and ambiguous resolutions appear only in Advanced, with the raw source names. Compare the active decoder dimensions with the provider label.
+- Switch to a different resolution while playing and while paused. Check timestamp, pause state, loading/recovery feedback, audio/subtitles and completion behavior. Different edits of a video may not have matching timestamps. Switching opens another torrent session, not adaptive bitrate streaming.
+- Force failure of a source in a requested quality group. Recovery may try another source in that group within the existing three-source-attempt budget, but must never silently downgrade. Exact manual source selection must not switch to another source. Test storage rejection, no alternate candidate and retry. Automatic retains the existing network-aware policy.
+- Simulate 16+ candidates dominated by one quality, plus a lower-ranked 4K/720p candidate. Confirm representation across groups and stable source keys (hash plus file index), with deduplication and bounded candidate count. Provider fallback still uses first available provider; no additional requests or AI.
+- Verify speed (0.5–2x), normal volume (0–100%), fit/fill, and decoder compatibility. Check existing playback lock, fullscreen, seek, next episode, and background/foreground behavior.
+- Raw download source picker, offline playback, gallery export and background transfers must remain usable. The common native classifier/candidate retention changes also affect which raw candidates are returned for downloads; the download UI and queue code are unchanged.
+- Record device/build, source label, actual decoder dimensions, timestamps before/after, failure and fallback. Do not publish until owner accepts. No PiP, amplified volume or intro/credits detection in this preview.

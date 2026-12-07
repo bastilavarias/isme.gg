@@ -28,6 +28,27 @@ class SourceAvailabilityTest {
         assertThrows(IOException.class,()->MediaCatalog.offlineSelection(List.of(second),0,first.downloadKey(),""));
         assertEquals("Raw A",first.publicJson().getString("name"));
     }
+    @Test void normalizesResolutionWithoutGuessing() {
+        assertEquals("2160p",MediaCatalog.classifyQuality("Fixture.4K"));
+        assertEquals("4320p",MediaCatalog.classifyQuality("Fixture.8k"));
+        assertEquals("1080p",MediaCatalog.classifyQuality("Fixture.1080P", "720p"));
+        assertEquals("Unknown",MediaCatalog.classifyQuality("1080p 720p"));
+        assertEquals("Unknown",MediaCatalog.classifyQuality("1080"));
+    }
+    @Test void retainsRankedRepresentativesAcrossTheSourceCap() {
+        var ranked=new java.util.ArrayList<MediaCatalog.Source>();
+        for(int i=0;i<24;i++)ranked.add(new MediaCatalog.Source("fixture "+i,"",
+            String.format("%040x",i),"1080p",100-i,1000,i));
+        ranked.add(new MediaCatalog.Source("fixture 4k","","a".repeat(40),"2160p",3,1000,24));
+        ranked.add(new MediaCatalog.Source("fixture 720","","b".repeat(40),"720p",2,1000,25));
+        ranked.add(ranked.get(0));
+        var retained=MediaCatalog.diverseSources(ranked);
+        assertEquals(16,retained.size());
+        assertEquals(ranked.get(0).downloadKey(),retained.get(0).downloadKey());
+        assertTrue(retained.stream().anyMatch(s->s.quality.equals("2160p")));
+        assertTrue(retained.stream().anyMatch(s->s.quality.equals("720p")));
+        for(int i=0;i<retained.size();i++)assertEquals(i,retained.get(i).index);
+    }
     @Test void distinguishesEmptyFromFailure() {
         assertEquals("unavailable", SourceProviders.<Integer>inspect(p -> List.of(), n -> n > 0, 1000));
         assertEquals("unverified", SourceProviders.<Integer>inspect(p -> {
