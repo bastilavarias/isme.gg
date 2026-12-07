@@ -41,7 +41,7 @@ public final class MainActivity extends FlutterActivity {
             setPictureInPictureParams(builder.build());
         }catch(RuntimeException ignored){}
     }
-    @Override protected void onUserLeaveHint(){
+    @Override public void onUserLeaveHint(){
         super.onUserLeaveHint();
         if(!tv&&mediaLease&&pipEnabled&&mediaPlaying&&!isInMultiWindowMode()&&android.os.Build.VERSION.SDK_INT<31&&
             getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){
