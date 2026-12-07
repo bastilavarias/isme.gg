@@ -524,7 +524,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     }
     while(active(n)){
       if(DateTime.now().isAfter(deadline)||DateTime.now().isAfter(overall))throw const PlaybackFailure(PlaybackFault.transient,'Media readiness deadline exceeded');
-      final state=initialState??await cancellable(widget.engine.status(),cancel);
+      final Map<String,dynamic> state=initialState??await cancellable<Map<String,dynamic>>(widget.engine.status(),cancel);
       initialState=null;
       if(!active(n))return;
       nativeState=state;
