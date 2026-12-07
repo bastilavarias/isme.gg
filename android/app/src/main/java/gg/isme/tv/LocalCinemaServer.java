@@ -62,7 +62,7 @@ final class LocalCinemaServer {
     LocalCinemaServer(Context context, boolean devMode, java.io.File cache, boolean directPlayback) throws Exception {
         this.context = context.getApplicationContext();
         this.directPlayback=directPlayback;
-        this.torrents = new TorrentEngine(cache);
+        this.torrents = new TorrentEngine(cache,directPlayback);
         this.metadata = new CatalogCache(this.context);
         this.providers = new WatchProviders(metadata);
         this.series = new SeriesCatalog(metadata);
@@ -262,7 +262,7 @@ final class LocalCinemaServer {
                 final String parent=b.group(1),suffix=":"+b.group(2)+":"+b.group(3);
                 final String access=body.optString("tmdbToken",""),name=body.optString("title",next);
                 final MobileQualityPolicy policy=mobileQualityPolicy();
-                boolean accepted=torrents.prepareNext(current,next,policy,()->MediaCatalog.resolve(series.imdbId(parent,access)+suffix,name,policy));
+                boolean accepted=torrents.prepareNext(current,next,policy,()->MediaCatalog.resolve(series.imdbId(parent,access)+suffix,name,policy,directPlayback));
                 sendJson(out,200,new JSONObject().put("accepted",accepted));return;
             }
             if(path.equals("/api/next/cancel")&&method.equals("POST")){

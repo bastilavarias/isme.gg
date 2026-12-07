@@ -70,6 +70,9 @@ void main() {
     expect(classifyPlaybackError('HTTP 403'), PlaybackFault.internal);
     expect(classifyPlaybackError('Not enough free device storage for playback'), PlaybackFault.internal);
     expect(classifyPlaybackError('unsupported decoder'), PlaybackFault.incompatible);
+    expect(classifyPlaybackError('PlatformException(VideoError, MediaCodecVideoRenderer error)'), PlaybackFault.incompatible);
+    expect(classifyPlaybackError('format_supported=NO_EXCEEDS_CAPABILITIES'), PlaybackFault.incompatible);
+    expect(safePlaybackDetail('MediaCodecVideoRenderer error https://example.com/private'), 'mediacodecvideorenderer');
     expect(classifyPlaybackError('Media range response truncated'), PlaybackFault.transient);
     expect(classifyPlaybackError('Source error'), PlaybackFault.unknown);
     for (final reason in ['Playback identity mismatch','Episode identity mismatch',

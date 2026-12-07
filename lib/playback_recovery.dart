@@ -27,6 +27,7 @@ PlaybackFault classifyPlaybackError(Object error) {
     return PlaybackFault.internal;
   }
   if (text.contains('decoder') || text.contains('unsupported') ||
+      text.contains('mediacodecvideorenderer') || text.contains('no_exceeds_capabilities') ||
       text.contains('unrecognizedinputformat') || text.contains('no playable video')) {
     return PlaybackFault.incompatible;
   }
@@ -61,6 +62,7 @@ String safePlaybackDetail(Object error) {
     'invalid playback origin', 'playback identity mismatch', 'media range response invalid',
     'media range response truncated', 'media range response too long',
     'playback stalled', 'permission denied', 'cleartext',
+    'no_exceeds_capabilities', 'mediacodecvideorenderer',
     'unsupported decoder', 'unrecognizedinputformat', 'source error',
     'decoder', 'timeout', 'timed out', 'connection', 'socket',
   ];

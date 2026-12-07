@@ -139,18 +139,25 @@ final class MediaCatalog {
         final String name, magnet, hash, quality;
         final int seeders, index, fileIndex;
         final long bytes;
+        final CodecRanking.Codec codec;
+        final CodecRanking.Support support;
         Source(String name, String magnet, String hash, String quality, int seeders, long bytes, int index) {
             this(name,magnet,hash,quality,seeders,bytes,index,-1);
         }
         Source(String name, String magnet, String hash, String quality, int seeders, long bytes, int index,int fileIndex) {
+            this(name,magnet,hash,quality,seeders,bytes,index,fileIndex,CodecRanking.Codec.UNKNOWN,CodecRanking.Support.UNKNOWN);
+        }
+        Source(String name,String magnet,String hash,String quality,int seeders,long bytes,int index,int fileIndex,
+                CodecRanking.Codec codec,CodecRanking.Support support){
             this.name = name; this.magnet = magnet; this.hash = hash;
             this.quality = quality; this.seeders = seeders; this.bytes = bytes; this.index = index;
-            this.fileIndex=fileIndex;
+            this.fileIndex=fileIndex;this.codec=codec;this.support=support;
         }
         String downloadKey() { return hash.toLowerCase(Locale.ROOT)+":"+fileIndex; }
         JSONObject publicJson() throws Exception {
             return new JSONObject().put("name", name).put("index", index).put("downloadKey",downloadKey())
                 .put("quality", quality).put("seeders", seeders)
+                .put("codecHint",codec.name()).put("codecSupportHint",support.name())
                 .put("bytes", bytes > 0 ? bytes : JSONObject.NULL);
         }
     }
@@ -194,12 +201,15 @@ final class MediaCatalog {
     }
 
     static List<Source> resolve(String imdbId, String title, MobileQualityPolicy policy) throws Exception {
+        return resolve(imdbId,title,policy,false);
+    }
+    static List<Source> resolve(String imdbId,String title,MobileQualityPolicy policy,boolean playback) throws Exception {
         boolean episodic=imdbId.matches("tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}");
         if (!episodic&&!imdbId.matches("tt[0-9]{7,10}")) throw new IOException("Invalid media ID");
         String path = "/stream/" + (episodic ? "series" : "movie") + "/" + imdbId + ".json";
         return SourceProviders.firstAvailable(provider -> {
             JSONObject result = getJson(provider.base + path, 2 * 1024 * 1024, 4000, 6000);
-            return parseSources(result, title, episodic, policy);
+            return parseSources(result,title,episodic,policy,playback?AndroidCodecCapabilities.get():null);
         });
     }
 
@@ -208,6 +218,10 @@ final class MediaCatalog {
     }
 
     static List<Source> parseSources(JSONObject result, String title, boolean episodic, MobileQualityPolicy policy) throws Exception {
+        return parseSources(result,title,episodic,policy,null);
+    }
+    static List<Source> parseSources(JSONObject result,String title,boolean episodic,MobileQualityPolicy policy,
+            CodecRanking.Capabilities capabilities) throws Exception {
         JSONArray streams = result.optJSONArray("streams");
         List<Source> found = new ArrayList<>();
         if (streams == null) return found;
@@ -255,9 +269,16 @@ final class MediaCatalog {
                 }
             }
             if (magnet.indexOf("&tr=") < 0) magnet += "&tr=" + encode("udp://tracker.opentrackr.org:1337/announce");
-            found.add(new Source(shortName, magnet, hash, quality, seeders, bytes, 0,fileIndex));
+            CodecRanking.Codec codec=CodecRanking.classify(filename,shortName,release);
+            CodecRanking.Support support=CodecRanking.support(codec,quality,capabilities);
+            found.add(new Source(shortName,magnet,hash,quality,seeders,bytes,0,fileIndex,codec,support));
         }
-        found.sort((a,b)->policy.compare(a.quality,a.bytes,score(a),b.quality,b.bytes,score(b)));
+        found.sort((a,b)->{
+            if(capabilities!=null)
+                return CodecRanking.compare(policy,a.quality,a.bytes,score(a,true),a.support,
+                    b.quality,b.bytes,score(b,true),b.support);
+            return policy.compare(a.quality,a.bytes,score(a,false),b.quality,b.bytes,score(b,false));
+        });
         return diverseSources(found);
     }
 
@@ -298,7 +319,7 @@ final class MediaCatalog {
         for(Source entry:unique){
             if(!keep.contains(entry))continue;
             resultList.add(new Source(entry.name,entry.magnet,entry.hash,entry.quality,
-                entry.seeders,entry.bytes,resultList.size(),entry.fileIndex));
+                entry.seeders,entry.bytes,resultList.size(),entry.fileIndex,entry.codec,entry.support));
         }
         return resultList;
     }
@@ -322,9 +343,11 @@ final class MediaCatalog {
         return fallback;
     }
 
-    private static int score(Source src) {
+    private static int score(Source src,boolean playback) {
         int q = "720p".equals(src.quality) ? 100 : "1080p".equals(src.quality) ? 85 :
             "480p".equals(src.quality) ? 40 : 0;
+        if(playback)return q+CodecRanking.bonus(src.codec,src.support)+Math.min(45,src.seeders)*2;
+        // Keep the existing offline candidate ranking unchanged.
         int codec = src.name.matches("(?i).*(?:x265|hevc|av1|hdr).*") ? -50 : 0;
         if (src.name.toLowerCase(Locale.ROOT).contains("mp4")) codec += 12;
         return q + codec + Math.min(45, src.seeders) * 2;

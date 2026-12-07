@@ -76,6 +76,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           java -cp "$env:RUNNER_TEMP" gg.isme.tv.MobileQualityPolicyTest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test Android codec-aware source ranking
+        shell: powershell
+        run: |
+          javac -d "$env:RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/MobileQualityPolicy.java android/app/src/main/java/gg/isme/tv/CodecRanking.java tools/CodecRankingTest.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java -cp "$env:RUNNER_TEMP" gg.isme.tv.CodecRankingTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Analyze and test
         run: |
           flutter analyze --no-pub --no-fatal-infos

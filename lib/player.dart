@@ -552,6 +552,14 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         }
         setState(()=>phase='Initializing player');
         if(kDebugMode)debugPrint('IsmePlayback: transport=$transport stage=initialize attempt=${recovery.total} sourceIndex=$index selectedBytes=${state['bytes']} readyMs=$nativeReadyMs probeMs=$probeMs');
+        if(kDebugMode){
+          final selected=sources.where((row)=>row['index']==state['selectedSource']).firstOrNull;
+          final codec=selected?['codecHint'];
+          final support=selected?['codecSupportHint'];
+          const codecs=['AVC','HEVC','AV1','MPEG4','VP9','UNKNOWN'];
+          const supportHints=['HARDWARE','SUPPORTED','LIMITED','UNKNOWN'];
+          debugPrint('IsmePlayback: codecHint=${codecs.contains(codec)?codec:'UNKNOWN'} codecSupportHint=${supportHints.contains(support)?support:'UNKNOWN'}');
+        }
         decoderStage=true;
         final CinemaDecoder c=decoderPolicy.native
           ?NativeCinemaDecoder(uri,widget.engine.headers,tv:widget.engine.tv)

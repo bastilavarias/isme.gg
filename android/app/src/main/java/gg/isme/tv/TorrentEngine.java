@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
  */
 final class TorrentEngine {
     private final File root;
+    private final boolean playbackRanking;
     private File activePath;
     private SessionManager session;
     // At most one retired native session owns cache files. The next start
@@ -120,7 +121,8 @@ final class TorrentEngine {
     }
     private final Object lock = new Object();
 
-    TorrentEngine(File privateCache) {
+    TorrentEngine(File privateCache,boolean playbackRanking) {
+        this.playbackRanking=playbackRanking;
         root = new File(privateCache, "torrent-pieces");
         // Clear abandoned pieces from a process crash before beginning playback.
         removeRecursively(root);
@@ -223,7 +225,7 @@ final class TorrentEngine {
                         catch(Exception ignored){warmed.cancel(true);}
                     }
                     synchronized(lock){if(token!=sequence)return;}
-                    if(found.isEmpty())found=MediaCatalog.resolve(imdb,name,policy);
+                    if(found.isEmpty())found=MediaCatalog.resolve(imdb,name,policy,playbackRanking);
                 }
                 if (found.isEmpty()) throw new IOException("No matching torrent sources found");
                 int selection = MediaCatalog.offlineSelection(found,sourceIndex,offlineKey,offlineIdentity);
