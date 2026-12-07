@@ -614,6 +614,37 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),36);
   });
+  testWidgets('v0.5.1 mobile presents approved loading hotfix and acknowledges once',(t)async{
+    final p=await open(t,version:'0.5.1',code:37,saved:{
+      WhatsNewController.acknowledgedKey:36,AppPreferences.fastStartupKey:false,
+      AppPreferences.nativeDirectKey:false,AppPreferences.decoderKey:'compatibility',
+    });
+    for(final label in ["What's New",'A smoother playback experience.','v0.5.1',
+      'Improved player loading','Loading indicators remain visible until playback starts.',
+      'Better buffering detection','Clearer feedback when playback temporarily stalls.']){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await confirm(t);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),37);
+    expect(AppPreferences.fastStartup(p),isFalse);
+    expect(AppPreferences.nativeDirect(p),isFalse);
+    expect(AppPreferences.decoder(p),'compatibility');
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.5.1 TV remote can acknowledge the modal',(t)async{
+    final p=await open(t,version:'0.5.1',code:37,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),37);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);

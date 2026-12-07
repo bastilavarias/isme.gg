@@ -17,6 +17,7 @@ import 'releases/v0_4_8.dart';
 import 'releases/v0_4_9.dart';
 import 'releases/v0_4_10.dart';
 import 'releases/v0_5_0.dart';
+import 'releases/v0_5_1.dart';
 import 'releases/v2_0_1.dart';
 import 'releases/v2_1_0.dart';
 import 'releases/v2_1_1.dart';
@@ -43,6 +44,7 @@ const Map<String,WhatsNewBuilder> whatsNewRegistry={
   '0.4.9+34':buildV049,
   '0.4.10+35':buildV0410,
   '0.5.0+36':buildV050,
+  '0.5.1+37':buildV051,
   '2.0.1+18':buildV201,
   '2.1.0+19':buildV210,
   '2.1.1+20':buildV211,
