@@ -97,6 +97,7 @@ class NativeEngine {
   late final Uri origin;
   late final String token;
   bool tv = false;
+  bool emulator=false,preferCompatibilityForSession=false;
   String appVersion='';
   int appVersionCode=0;
   bool isUpgrade=false;
@@ -161,6 +162,7 @@ class NativeEngine {
     origin = Uri.parse(result['origin'] as String);
     if (origin.host != '127.0.0.1' || origin.scheme != 'http') throw StateError('Invalid local origin');
     token = result['token'] as String; tv = result['tv'] == true;
+    emulator=result['emulator']==true;
     appVersion=result['versionName']?.toString()??'';
     appVersionCode=(result['versionCode'] as num?)?.toInt()??0;
     isUpgrade=result['isUpgrade']==true;

@@ -31,6 +31,30 @@ void main(){
     await prefs.setString(AppPreferences.decoderKey,'cinema');
     expect(AppPreferences.decoder(prefs),'cinema');
   });
+  test('emulators and confirmed session fallback prefer compatibility without changing explicit settings',(){
+    final policy=DecoderPolicy()..reset('cinema',emulator:true);
+    expect(policy.native,isFalse);
+    policy.reset('cinema',emulator:true,explicitCinema:true);
+    expect(policy.native,isTrue);
+    policy.reset('cinema',compatibilityPreferred:true);
+    expect(policy.native,isFalse);
+    policy.reset('cinema',compatibilityPreferred:true,explicitCinema:true);
+    expect(policy.native,isTrue);
+    policy.reset('compatibility',explicitCinema:true);
+    expect(policy.native,isFalse);
+  });
+  test('only confirmed incompatible decoder fallback informs the session preference',(){
+    final policy=DecoderPolicy()..reset('cinema');
+    expect(policy.fallback(fault:PlaybackFault.incompatible,decoderStage:true,attempts:1),isTrue);
+    expect(policy.confirmCompatibilityPlayback(),isTrue);
+    expect(policy.confirmCompatibilityPlayback(),isFalse);
+    policy.reset('cinema');
+    expect(policy.fallback(fault:PlaybackFault.transient,decoderStage:true,attempts:1),isTrue);
+    expect(policy.confirmCompatibilityPlayback(),isFalse);
+    policy.reset('cinema');
+    expect(policy.fallback(fault:PlaybackFault.incompatible,decoderStage:true,attempts:1,remember:false),isTrue);
+    expect(policy.confirmCompatibilityPlayback(),isFalse);
+  });
   test('fallback occurs once on decoder failure, never on storage or resolver failure',(){
     final policy=DecoderPolicy()..reset('cinema');
     expect(policy.fallback(fault:PlaybackFault.internal,decoderStage:true,attempts:1),isFalse);

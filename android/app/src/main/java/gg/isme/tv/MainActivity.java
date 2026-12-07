@@ -143,6 +143,15 @@ public final class MainActivity extends FlutterActivity {
                         if (cinema == null) cinema = new LocalCinemaServer(this, false);
                         Map<String,Object> info = new HashMap<>();
                         info.put("origin", cinema.url()); info.put("token", cinema.token()); info.put("tv", tv);
+                        // Match the Android emulator's known build signatures;
+                        // never infer virtualization from CPU architecture alone.
+                        String fingerprint=android.os.Build.FINGERPRINT.toLowerCase(java.util.Locale.ROOT);
+                        String model=android.os.Build.MODEL.toLowerCase(java.util.Locale.ROOT);
+                        String hardware=android.os.Build.HARDWARE.toLowerCase(java.util.Locale.ROOT);
+                        info.put("emulator",fingerprint.startsWith("generic")||fingerprint.contains("sdk_gphone")||
+                            model.contains("sdk_gphone")||model.contains("sdk_google")||model.contains("sdk google")||
+                            model.contains("google_sdk")||model.contains("android sdk built for")||
+                            hardware.equals("goldfish")||hardware.equals("ranchu"));
                         info.put("versionName", BuildConfig.VERSION_NAME);
                         info.put("versionCode", BuildConfig.VERSION_CODE);
                         android.content.pm.PackageInfo installed = getPackageManager().getPackageInfo(getPackageName(), 0);

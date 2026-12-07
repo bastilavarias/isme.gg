@@ -5,6 +5,7 @@ import 'playback_recovery.dart';
 import 'media_identity.dart';
 import 'cinema_decoder.dart';
 import 'decoder_policy.dart';
+import 'decoder_session.dart';
 import 'playback_screen_guard.dart';
 import 'playback_mascot.dart';
 import 'playback_loading_caption.dart';
@@ -414,12 +415,19 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     lastFailureDetail='$detail; stage=$stage; type=$type; selectedBytes=${number(storage is Map?storage['selectedBytes']:null)}; freeBytes=${number(storage is Map?storage['usableBytes']:null)}; reserveBytes=${number(storage is Map?storage['reserveBytes']:null)}; metadataMs=${number(timings is Map?timings['metadataMs']:null)}';
     if(kDebugMode)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup phase=$phase category=$lastFault attempt=${recovery.total} elapsedMs=${startupClock.elapsedMilliseconds} $lastFailureDetail');
   }
-  Future<void> start({int index=0,bool resetBudget=true,bool manual=false,bool decoderRetry=false}) async {
+  Future<void> start({int index=0,bool resetBudget=true,bool manual=false,bool decoderRetry=false,ReadyDecoderSession? reuse}) async {
     if(closed||!mounted)return;
     final old=pending;
     final n=++generation;
     cancelAttempt();subtitleSession.reset();audioRevision++;recommendedAudioId=null;audioTracks=[];watchdog?.cancel();saveTimer?.cancel();hide?.cancel();
-    if(resetBudget){explicitSource=manual;recovery.reset();decoderPolicy.reset(AppPreferences.decoder(widget.history.prefs));lastFault='none';lastFailureDetail=null;if(player==null)wantsPlayback=_foreground;}
+    if(resetBudget){
+      explicitSource=manual;recovery.reset();
+      final prefs=widget.history.prefs;
+      decoderPolicy.reset(AppPreferences.decoder(prefs),emulator:widget.engine.emulator,
+        compatibilityPreferred:widget.engine.preferCompatibilityForSession,
+        explicitCinema:prefs.getString(AppPreferences.decoderKey)=='cinema');
+      lastFault='none';lastFailureDetail=null;if(player==null)wantsPlayback=_foreground;
+    }
     syncPlaybackScreen(wantsPlayback);
     nativeState={};_resetNext();
     setState((){activePlaybackSource=null;busy=true;error=null;progress=0;source=index;controls=true;phase='Opening media';});
@@ -429,12 +437,12 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     }
     if(!active(n))return;
     final cancel=Completer<void>();cancellation=cancel;
-    final job=load(n,index,cancel,decoderRetry:decoderRetry);
+    final job=load(n,index,cancel,decoderRetry:decoderRetry,reuse:old==null?reuse:null);
     pending=job;
     await job;
     if(identical(pending,job))pending=null;
   }
-  Future<void> load(int n,int index,Completer<void> cancel,{bool decoderRetry=false}) async {
+  Future<void> load(int n,int index,Completer<void> cancel,{bool decoderRetry=false,ReadyDecoderSession? reuse}) async {
     final previous=player;
     if(previous!=null){
       rememberPosition(previous);
@@ -456,15 +464,18 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       nativeReadyMs=probeMs=initializedMs=playRequestedMs=firstAdvanceMs=firstFrameMs=null;
       setState((){source=candidate;phase=recovery.total>1?'Recovering playback':'Preparing media';progress=0;nativeState={};});
       try{
-        await attempt(n,candidate,cancel,overall);
+        final existing=reuse;reuse=null;
+        await attempt(n,candidate,cancel,overall,reuse:existing);
         return;
       }catch(e){
         if(!active(n))return;
         logFault(e);
         final fault=classifyPlaybackError(e);
-        if(DateTime.now().isBefore(overall)&&decoderPolicy.fallback(fault:fault,decoderStage:decoderStage,attempts:recovery.total)){
+        if(!decoderPolicy.native)decoderPolicy.compatibilityFallbackPending=false;
+        if(DateTime.now().isBefore(overall)&&decoderPolicy.fallback(fault:fault,decoderStage:decoderStage,attempts:recovery.total,remember:e is! TimeoutException)){
           if(kDebugMode)debugPrint('IsmePlayback: Native Cinema fallback to Compatibility');
           decoderRetry=true;
+          reuse=ReadyDecoderSession.capture(nativeState,_movie.id,manual:widget.magnet.isNotEmpty,source:candidate);
           setState(()=>phase='Recovering playback');
           continue;
         }
@@ -489,14 +500,32 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       }
     }
   }
-  Future<void> attempt(int n,int index,Completer<void> cancel,DateTime overall) async {
+  Future<void> attempt(int n,int index,Completer<void> cancel,DateTime overall,{ReadyDecoderSession? reuse}) async {
     final deadline=DateTime.now().add(const Duration(seconds:65));
-    await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering,
-      sourceKey:widget.magnet.isEmpty?sourceKey(sources,index):null,
-      refreshSourceOrder:!widget.engine.tv&&widget.magnet.isEmpty&&sources.isEmpty&&recovery.total==1&&index==0);
+    Map<String,dynamic>? initialState;
+    if(reuse!=null&&!decoderPolicy.native&&reuse.source==index){
+      try{
+        final current=await cancellable(widget.engine.status(),cancel);
+        if(!active(n))return;
+        if(reuse.matches(current,_movie.id,manual:widget.magnet.isNotEmpty,direct:transport=='direct')){
+          initialState=current;
+          // The existing HTTP session never enabled direct startup priorities.
+          // Do not wait for or claim acceleration flags it does not have.
+          fastStartup=false;adaptiveBuffering=false;
+          if(kDebugMode)debugPrint('IsmePlayback: decoder fallback reused ready media session');
+        }
+      }catch(_){if(!active(n))return;}
+    }
+    if(!active(n))return;
+    if(initialState==null){
+      await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering,
+        sourceKey:widget.magnet.isEmpty?sourceKey(sources,index):null,
+        refreshSourceOrder:!widget.engine.tv&&widget.magnet.isEmpty&&sources.isEmpty&&recovery.total==1&&index==0);
+    }
     while(active(n)){
       if(DateTime.now().isAfter(deadline)||DateTime.now().isAfter(overall))throw const PlaybackFailure(PlaybackFault.transient,'Media readiness deadline exceeded');
-      final state=await cancellable(widget.engine.status(),cancel);
+      final state=initialState??await cancellable(widget.engine.status(),cancel);
+      initialState=null;
       if(!active(n))return;
       nativeState=state;
       final status=state['status'];
@@ -600,6 +629,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     if(v.position!=lastPosition){
       if(firstAdvanceMs==null&&wantsPlayback&&v.isPlaying&&v.position>lastPosition){
         firstAdvanceMs=startupClock.elapsedMilliseconds;
+        if(decoderPolicy.confirmCompatibilityPlayback()){
+          widget.engine.preferCompatibilityForSession=true;
+          if(kDebugMode)debugPrint('IsmePlayback: confirmed compatibility preference for this app session');
+        }
         if(c.firstFrame==null||firstFrameMs!=null)startupClock.stop();
         if(fastStartup&&adaptiveBuffering)unawaited(finishPriority(c));
         if(kDebugMode)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup adaptiveBuffering=$adaptiveBuffering result=playing attempt=${recovery.total} readyMs=$nativeReadyMs probeMs=$probeMs initializedMs=$initializedMs playMs=$playRequestedMs firstAdvanceMs=$firstAdvanceMs startupBufferTargetMs=$startupBufferTargetMs startupBufferHoldMs=$startupBufferHoldMs');
@@ -638,9 +671,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     watchdog?.cancel();logFault(failure);
     debugPrint('IsmePlayback: runtime recovery generation=$generation category=$lastFault');
     final fault=classifyPlaybackError(failure);
-    if(decoderPolicy.fallback(fault:fault,decoderStage:player is NativeCinemaDecoder,attempts:recovery.total)){
+    if(!decoderPolicy.native)decoderPolicy.compatibilityFallbackPending=false;
+    if(decoderPolicy.fallback(fault:fault,decoderStage:player is NativeCinemaDecoder,attempts:recovery.total,remember:failure is! TimeoutException)){
       if(kDebugMode)debugPrint('IsmePlayback: runtime fallback to Compatibility');
-      unawaited(start(index:source,resetBudget:false,decoderRetry:true));return;
+      final reuse=ReadyDecoderSession.capture(nativeState,_movie.id,manual:widget.magnet.isNotEmpty,source:source);
+      unawaited(start(index:source,resetBudget:false,decoderRetry:true,reuse:reuse));return;
     }
     final next=nextSource(fault);
     if(next!=null){unawaited(start(index:next,resetBudget:false));return;}
