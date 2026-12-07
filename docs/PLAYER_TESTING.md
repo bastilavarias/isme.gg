@@ -15,6 +15,14 @@ Use owned or otherwise authorized test clips with known formats and subtitles.
 9. During initial loading, check friendly captions match resolving, connecting, preparing, validation, initialization and retries. Native progress is not playback readiness; do not expect 100% before playback starts.
 10. In Subtitles > Subtitle size, choose each of four sizes and verify readable text, no position reset, persistence across reopening, and focus restoration after closing both dialogs. Test subtitle visibility during control animation.
 
+## Mobile background playback preview
+
+- Test both Android decoders on a physical phone: start in automatic landscape fullscreen, pull notifications, open quick settings, switch focus in split-screen and Samsung pop-up view, press Home, switch apps and lock the screen. Verify uninterrupted playback position/audio and surface restoration. Exit player and check that orientation is restored.
+- PiP is off by default. Enable in Settings and repeat Home/app switching on supported devices. Verify video-only floating view, no app chrome, and returning to fullscreen. Android may override orientation in multi-window.
+- Check notification/lock-screen play, pause, stop and seek, and audio focus loss during another media app or call. No auto-resume after explicit pause or focus loss. Verify no lingering notification, wake lock or torrent session after exiting, task removal or force-stop.
+- Foreground service protects the existing Activity-owned Flutter playback session. Activity destruction terminates playback; independent service-owned decoder/engine restoration is not implemented. Process death and OEM background restrictions are not guaranteed recoverable. Background next-episode UI remains deferred until visible.
+- Check foreground-service start restrictions, denied notification permission, low memory, source recovery, pause during startup and completion. TV retains previous pause behavior; Windows unchanged. Device testing required before public release.
+
 ## Quality/settings preview branch
 
 - Use authorized fixture variants with known resolution, codec, duration and file identity. Check portrait mobile, landscape mobile, TV D-pad at 960x540 and 1920x1080, and Windows compact/maximized.

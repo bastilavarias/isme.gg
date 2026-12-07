@@ -99,6 +99,7 @@ class _SettingsPageState extends State<SettingsPage>{
           section('Playback'),
           toggle(Icons.play_circle_outline,'Autoplay next episode','Continue to the next episode automatically',AppPreferences.autoplay(p),(v)=>saveBool(AppPreferences.autoplayKey,v)),
           toggle(Icons.monitor_outlined,'Keep screen awake','Prevent sleep during playback',AppPreferences.awake(p),(v)=>saveBool(AppPreferences.awakeKey,v)),
+          if(!tv)toggle(Icons.picture_in_picture_alt,'Picture-in-Picture','Keep watching in a floating window when leaving the app',AppPreferences.pictureInPicture(p),(v)=>saveBool(AppPreferences.pictureInPictureKey,v)),
           ...[
             section('Experimental playback'),
             row(Icons.movie_outlined,'Playback engine',()async{

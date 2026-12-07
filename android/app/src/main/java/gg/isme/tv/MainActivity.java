@@ -30,6 +30,34 @@ public final class MainActivity extends FlutterActivity {
     }
     private UpdateFlow updater;
     private boolean tv;
+    private boolean mediaLease,pipEnabled,mediaPlaying;
+    private MethodChannel mediaChannel;
+    private void updatePip(){
+        if(tv||!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE))return;
+        try{
+            android.app.PictureInPictureParams.Builder builder=new android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(new android.util.Rational(16,9));
+            if(android.os.Build.VERSION.SDK_INT>=31)builder.setAutoEnterEnabled(mediaLease&&pipEnabled&&mediaPlaying&&!isInMultiWindowMode());
+            setPictureInPictureParams(builder.build());
+        }catch(RuntimeException ignored){}
+    }
+    @Override protected void onUserLeaveHint(){
+        super.onUserLeaveHint();
+        if(!tv&&mediaLease&&pipEnabled&&mediaPlaying&&!isInMultiWindowMode()&&android.os.Build.VERSION.SDK_INT<31&&
+            getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)){
+            try{enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(new android.util.Rational(16,9)).build());}catch(RuntimeException ignored){}
+        }
+    }
+    @Override public void onPictureInPictureModeChanged(boolean inPip,Configuration config){
+        super.onPictureInPictureModeChanged(inPip,config);
+        if(mediaChannel!=null)mediaChannel.invokeMethod("pip",inPip);
+    }
+    private void stopMediaLease(){
+        if(!mediaLease)return;
+        mediaLease=false;mediaPlaying=false;pipEnabled=false;
+        BackgroundPlaybackService.detach(this);updatePip();
+    }
     private static final String SCREEN_TAG = "IsmeScreenAwake";
     private static final int SCREEN_FLAG = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
     private static final long SCREEN_LEASE_MS = 45_000L;
@@ -136,6 +164,35 @@ public final class MainActivity extends FlutterActivity {
             if(OfflineDownloadService.active())askOfflineNotificationPermission();
             OfflineDownloadRuntime.get(getApplicationContext()).request(call.method,call.arguments,result);
         });
+        mediaChannel=new MethodChannel(engine.getDartExecutor().getBinaryMessenger(),"gg.isme/background_playback");
+        mediaChannel.setMethodCallHandler((call,result)->{
+            if(tv){result.success(false);return;}
+            try{
+                switch(call.method){
+                    case "start":
+                        if(!mediaLease){
+                            BackgroundPlaybackService.attach(action->mediaChannel.invokeMethod("command",action));
+                            mediaLease=true;
+                            startForegroundService(new Intent(this,BackgroundPlaybackService.class));
+                        }
+                        pipEnabled=Boolean.TRUE.equals(call.argument("pip"));updatePip();result.success(true);break;
+                    case "focus":result.success(mediaLease&&BackgroundPlaybackService.requestFocus());break;
+                    case "abandonFocus":BackgroundPlaybackService.abandonFocus();result.success(true);break;
+                    case "update":
+                        if(mediaLease){
+                            String title=call.argument("title");
+                            Number pos=call.argument("position"),length=call.argument("duration"),speed=call.argument("rate");
+                            mediaPlaying=Boolean.TRUE.equals(call.argument("playing"));
+                            BackgroundPlaybackService.update(title==null?"isme.gg":title,mediaPlaying,
+                                pos==null?0:pos.longValue(),length==null?0:length.longValue(),speed==null?1:speed.floatValue());
+                            updatePip();
+                        }
+                        result.success(mediaLease);break;
+                    case "stop":stopMediaLease();result.success(true);break;
+                    default:result.notImplemented();
+                }
+            }catch(RuntimeException e){stopMediaLease();result.success(false);}
+        });
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "gg.isme/native")
             .setMethodCallHandler((call, result) -> {
                 if ("connect".equals(call.method)) {
@@ -228,6 +285,8 @@ public final class MainActivity extends FlutterActivity {
         screenLeaseUntil = 0;
         applyPlaybackScreenFlag();
         screenHandler.removeCallbacks(screenCheck);
+        stopMediaLease();
+        if(mediaChannel!=null)mediaChannel.setMethodCallHandler(null);
         if (updater != null) updater.close();
         if (cinema != null) cinema.close();
         super.onDestroy();

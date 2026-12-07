@@ -15,6 +15,7 @@ import 'subtitle_session.dart';
 import 'playback_selection.dart';
 import 'player_quality.dart';
 import 'player_buffering.dart';
+import 'mobile_playback_lifecycle.dart';
 import 'app_preferences.dart';
 import 'next_episode.dart';
 import 'back_navigation.dart';
@@ -34,12 +35,59 @@ class CinemaPlayer extends StatefulWidget {
 }
 class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver {
   CinemaDecoder? player;
-  bool _touchLocked=false,_mobileFullscreen=false;
+  bool _touchLocked=false,_mobileFullscreen=false,_inPip=false,_mediaLease=false;
+  static const _mediaChannel=MethodChannel('gg.isme/background_playback');
+  Future<bool> _mediaCall(String method,[Map<String,dynamic>? args])async{
+    if(widget.engine.tv)return false;
+    try{return await _mediaChannel.invokeMethod<bool>(method,args)??false;}catch(_){return false;}
+  }
+  Future<void> _startMediaLease()async{
+    if(widget.engine.tv)return;
+    _mediaChannel.setMethodCallHandler((call)async{
+      if(closed||!mounted)return;
+      if(call.method=='pip'){
+        setState(()=>_inPip=call.arguments==true);
+        if(!_inPip)showControls();
+      }else if(call.method=='command'){
+        final action=call.arguments;
+        if(action=='stop'){await leave();return;}
+        if(action=='pause'){
+          if(busy||player==null){setState(()=>wantsPlayback=false);await _mediaCall('abandonFocus');}
+          else await setPlaying(false);
+        }
+        if(action=='play'&&!busy&&player!=null)await setPlaying(true);
+        if(action is String&&action.startsWith('seek:')&&!busy&&player!=null){
+          final ms=int.tryParse(action.substring(5));
+          final c=player!;
+          if(ms!=null){final target=Duration(milliseconds:ms.clamp(0,c.value.duration.inMilliseconds).toInt());
+            setState(()=>_markSeek(target,c.value.duration));await c.seekTo(target);}
+        }
+      }
+    });
+    _mediaLease=await _mediaCall('start',{'pip':AppPreferences.pictureInPicture(widget.history.prefs)});
+    if(closed){await _mediaCall('stop');return;}
+    if(!_mediaLease&&mounted)notice('Background playback service unavailable.');
+  }
+  Future<bool> _requestMediaFocus()async{
+    if(widget.engine.tv||!_mediaLease)return true;
+    for(var i=0;i<5&&!closed;i++){
+      if(await _mediaCall('focus'))return true;
+      await Future<void>.delayed(const Duration(milliseconds:150));
+    }
+    return false;
+  }
+  Future<void> _updateMediaSession([CinemaDecoder? c])async{
+    if(!_mediaLease||closed)return;
+    final v=c?.value;
+    await _mediaCall('update',{'title':_movie.title,
+      'playing':wantsPlayback&&v!=null&&!v.hasError&&!v.isCompleted,
+      'position':v?.position.inMilliseconds??0,'duration':v?.duration.inMilliseconds??0,'rate':playbackRate});
+  }
   double? _doubleTapX;
   Duration? _scrubTarget;
-  Future<void> _toggleFullscreen() async{
-    if(widget.engine.tv||closed)return;
-    final enable=!_mobileFullscreen;
+  Future<void> _toggleFullscreen() => _setMobileFullscreen(!_mobileFullscreen);
+  Future<void> _setMobileFullscreen(bool enable) async{
+    if(widget.engine.tv||closed||!mounted||enable==_mobileFullscreen)return;
     setState(()=>_mobileFullscreen=enable);
     try{
       await SystemChrome.setPreferredOrientations(enable?
@@ -237,7 +285,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     final v=c.value,ahead=bufferAheadMs(c.value);
     if(adaptiveBuffering){
       final next=AdaptiveBufferPolicy.urgent(previous:bufferUrgent,
-        wantsPlayback:wantsPlayback&&_foreground&&!v.isCompleted,buffering:v.isBuffering,aheadMs:ahead);
+        wantsPlayback:wantsPlayback&&(!widget.engine.tv||_foreground)&&!v.isCompleted,buffering:v.isBuffering,aheadMs:ahead);
       if(next||bufferUrgent!=next)unawaited(sendBufferUrgency(c,next));
       if(kDebugMode&&next!=bufferUrgent)debugPrint('IsmePlayback: buffer-urgency=$next aheadMs=$ahead buffering=${v.isBuffering}');
       bufferUrgent=next;
@@ -256,14 +304,14 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     // A bounded, best-effort native status sample; never wait on network telemetry.
     Map<String,dynamic> metrics={};
     try{metrics=await cancellable(widget.engine.status().timeout(const Duration(milliseconds:600)),cancel);}catch(_){}
-    if(!active(n)||cancel.isCompleted||!wantsPlayback||!_foreground)return;
+    if(!active(n)||cancel.isCompleted||!wantsPlayback||(!_foreground&&widget.engine.tv))return;
     if(metrics['status']=='error')throw StateError(metrics['error']?.toString()??'Could not open media');
     final wait=(metrics['directReadMaxWaitMs'] as num?)?.toInt()??0;
     startupBufferTargetMs=AdaptiveBufferPolicy.startupTargetMs(readWaitMs:wait,
       initMs:(initializedMs??0)-(nativeReadyMs??0),resuming:resuming);
     final hold=Stopwatch()..start();
     var announced=false;
-    while(active(n)&&!cancel.isCompleted&&wantsPlayback&&_foreground&&DateTime.now().isBefore(overall)){
+    while(active(n)&&!cancel.isCompleted&&wantsPlayback&&(!widget.engine.tv||_foreground)&&DateTime.now().isBefore(overall)){
       final v=c.value;
       if(v.hasError)throw StateError(v.errorDescription??'Playback error');
       final ahead=bufferAheadMs(v);
@@ -384,7 +432,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     _movie=widget.movie;
     resume=widget.magnet.isEmpty?widget.history.position(_movie):Duration.zero;
     HardwareKeyboard.instance.addHandler(fallbackRemote);
-    unawaited(start());
+    if(!widget.engine.tv)unawaited(_setMobileFullscreen(true));
+    unawaited(()async{
+      await _startMediaLease();
+      if(!closed&&mounted)await start();
+    }());
   }
   bool active(int n)=>mounted&&!closed&&n==generation;
   void cancelAttempt(){
@@ -426,9 +478,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       decoderPolicy.reset(AppPreferences.decoder(prefs),emulator:widget.engine.emulator,
         compatibilityPreferred:widget.engine.preferCompatibilityForSession,
         explicitCinema:prefs.getString(AppPreferences.decoderKey)=='cinema');
-      lastFault='none';lastFailureDetail=null;if(player==null)wantsPlayback=_foreground;
+      lastFault='none';lastFailureDetail=null;if(player==null&&widget.engine.tv)wantsPlayback=_foreground;
     }
     syncPlaybackScreen(wantsPlayback);
+    unawaited(_updateMediaSession());
     nativeState={};_resetNext();
     setState((){activePlaybackSource=null;busy=true;error=null;progress=0;source=index;controls=true;phase='Opening media';});
     if(old!=null){
@@ -490,6 +543,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           try{await widget.engine.stop();}catch(_){}
           if(active(n)){
             syncPlaybackScreen(false);
+            if(_mediaLease){unawaited(_mediaCall('abandonFocus'));unawaited(_updateMediaSession());}
             setState((){error=storageFailureMessage(e)??'Unable to play this media after ${recovery.total} attempt(s). Retry or choose another source.';busy=false;phase='Stopped';});
           }
           return;
@@ -563,8 +617,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         decoderStage=true;
         final CinemaDecoder c=decoderPolicy.native
           ?NativeCinemaDecoder(uri,widget.engine.headers,tv:widget.engine.tv)
-          :CompatibilityDecoder(direct?VideoPlayerController.contentUri(directUri!):
-            VideoPlayerController.networkUrl(uri,httpHeaders:widget.engine.headers));
+          :CompatibilityDecoder(direct?VideoPlayerController.contentUri(directUri!,
+            videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:!widget.engine.tv,mixWithOthers:_mediaLease)):
+            VideoPlayerController.networkUrl(uri,httpHeaders:widget.engine.headers,
+              videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:!widget.engine.tv,mixWithOthers:_mediaLease)));
         bool adopted=false;
         try{
           await cancellable(c.initialize().timeout(const Duration(seconds:45)),cancel);
@@ -593,8 +649,13 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           // Subtitle discovery and audio preference are applied after adoption; neither blocks startup.
           if(!active(n))return;
           if(wantsPlayback){
-            playRequestedMs=startupClock.elapsedMilliseconds;
-            await cancellable(c.play(),cancel);
+            final focus=await cancellable(_requestMediaFocus(),cancel);
+            if(!active(n))return;
+            if(!focus){wantsPlayback=false;notice('Playback paused: audio focus unavailable.');}
+            if(wantsPlayback){
+              playRequestedMs=startupClock.elapsedMilliseconds;
+              await cancellable(c.play(),cancel);
+            }
           }
           if(!active(n))return;
           final frame=c.firstFrame;
@@ -602,6 +663,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             activePlaybackSource=ActivePlaybackSource.fromState(state);
             source=activePlaybackSource?.index??index;busy=false;phase='Playing';});
           adopted=true;
+          unawaited(_updateMediaSession(c));
           if(frame!=null)unawaited(frame.timeout(const Duration(seconds:45)).then<void>((_){
             if(samePlayer(c,n)){
               setState((){firstFrameMs=startupClock.elapsedMilliseconds;waitingForPlayerFrame=false;});
@@ -648,9 +710,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       lastPosition=v.position;resume=v.position;lastAdvance=DateTime.now();
     }
     sampleAdaptiveBuffer(c);
+    unawaited(_updateMediaSession(c));
     unawaited(checkEngineHealth(c,n));
     _sampleNext(c,n);
-    if(v.isCompleted){wantsPlayback=false;syncPlaybackScreen(false);lastAdvance=DateTime.now();return;}
+    if(v.isCompleted){wantsPlayback=false;syncPlaybackScreen(false);if(_mediaLease)unawaited(_mediaCall('abandonFocus'));lastAdvance=DateTime.now();return;}
     if(!wantsPlayback){lastAdvance=DateTime.now();return;}
     final stalledFor=DateTime.now().difference(lastAdvance);
     final stalled=_foreground&&stalledFor>=const Duration(seconds:2);
@@ -702,6 +765,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     setState((){player=null;activePlaybackSource=null;busy=true;phase='Stopping';});
     if(c!=null){rememberPosition(c);await save(c);await disposePlayback(c);}
     try{await widget.engine.stop();}catch(_){}
+    if(active(n)&&_mediaLease){unawaited(_mediaCall('abandonFocus'));unawaited(_updateMediaSession());}
     if(active(n))setState((){busy=false;controls=true;phase='Stopped';error=message??'Playback could not recover. Retry or choose another source.';});
   }
   Future<void> showDiagnostics() async {
@@ -811,13 +875,19 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   }
   Future<void> setPlaying(bool value) async{
     final c=player;if(c==null||closed||busy)return;
+    if(value&&!(await _requestMediaFocus())){
+      if(mounted&&!closed)notice('Playback paused: audio focus unavailable.');
+      return;
+    }
+    if(!mounted||closed||!identical(c,player))return;
     setState((){wantsPlayback=value;playerClockStalled=false;});lastAdvance=DateTime.now();
     if(!value&&adaptiveBuffering){bufferUrgent=false;unawaited(sendBufferUrgency(c,false));if(fastStartup)unawaited(finishPriority(c));}
     syncPlaybackScreen(value);
     if(!value){_stopCountdown();_nextGate.reset();_cancelPreparation();if(c.value.isCompleted)setState(()=>_nextDismissed=true);}
     try{
       if(value){if(c.value.isCompleted){_markSeek(Duration.zero,c.value.duration);await c.seekTo(Duration.zero);}await c.play();}
-      else{await c.pause();}
+      else{await c.pause();if(_mediaLease)await _mediaCall('abandonFocus');}
+      unawaited(_updateMediaSession(c));
     }catch(e){if(identical(c,player)&&!closed)recoverRuntime(e);}
     if(identical(c,player))showControls();
   }
@@ -1032,12 +1102,25 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     }
   }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
-    _foreground=state==AppLifecycleState.resumed;
-    if(!_foreground){syncPlaybackScreen(false);_stopCountdown();_nextGate.reset();_cancelPreparation();wantsPlayback=false;final c=player;if(c!=null){if(adaptiveBuffering){bufferUrgent=false;unawaited(sendBufferUrgency(c,false));if(fastStartup)unawaited(finishPriority(c));}unawaited(c.pause());unawaited(save(c));}}
-    if(mounted&&!closed)setState((){});
+    if(closed)return;
+    _foreground=widget.engine.tv?state==AppLifecycleState.resumed:playbackVisible(state);
+    if(!_foreground){
+      syncPlaybackScreen(false);_stopCountdown();_nextGate.reset();_cancelPreparation();
+      final c=player;
+      if(c!=null)unawaited(save(c));
+    }else{
+      syncPlaybackScreen(wantsPlayback);
+    }
+    if(pauseForLifecycle(state,tv:widget.engine.tv)){
+      wantsPlayback=false;final c=player;
+      if(c!=null){if(adaptiveBuffering){bufferUrgent=false;unawaited(sendBufferUrgency(c,false));if(fastStartup)unawaited(finishPriority(c));}unawaited(c.pause());}
+    }
+    if(mounted)setState((){});
   }
   Future<void> shutdown() async {
-    if(closed)return;_screenGuard.dispose();closed=true;generation++;subtitleSession.reset();cancelAttempt();hide?.cancel();saveTimer?.cancel();watchdog?.cancel();_stopCountdown();_cancelPreparation();
+    if(closed)return;_screenGuard.dispose();closed=true;
+    generation++;subtitleSession.reset();cancelAttempt();hide?.cancel();saveTimer?.cancel();watchdog?.cancel();_stopCountdown();_cancelPreparation();
+    if(!widget.engine.tv){_mediaChannel.setMethodCallHandler(null);await _mediaCall('stop');_mediaLease=false;}
     final c=player;player=null;
     if(c!=null){await save(c);try{await disposePlayback(c);}catch(_){}}
     // Cancel engine while a pending initialization/poll is in flight.
@@ -1276,7 +1359,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:()=>start(index:source,manual:explicitSource),child:const Text('Retry')),
           if(sources.length>1)TextButton(focusNode:otherSourceFocus,onPressed:chooseSource,child:const Text('Other source'))
         ]))),
-        if(c!=null&&!leaving)ValueListenableBuilder<VideoPlayerValue>(valueListenable:c,builder:(_,v,__){
+        if(c!=null&&!leaving&&!_inPip)ValueListenableBuilder<VideoPlayerValue>(valueListenable:c,builder:(_,v,__){
           final caption=subtitleSession.textAt(v.position);
           return Stack(children:[
           if(v.hasError)loadingView(caption:'Checking playback…',pose:IsmePlaybackPose.retrying),
@@ -1292,7 +1375,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           if(!widget.engine.tv&&!_touchLocked&&!_showNext)Center(child:_touchCenter(v)),
           if(widget.engine.tv||!_touchLocked)Positioned(left:0,right:0,bottom:0,child:playbackControls(c,v)),
         ]);}),
-        if(!leaving&&(widget.engine.tv||!_touchLocked))Positioned(left:0,top:0,right:0,child:controlOverlay(Container(
+        if(!leaving&&!_inPip&&(widget.engine.tv||!_touchLocked))Positioned(left:0,top:0,right:0,child:controlOverlay(Container(
           decoration:const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,
             colors:[Color(0xDD000000),Colors.transparent])),
           padding:EdgeInsets.fromLTRB(widget.engine.tv?24:8,8,widget.engine.tv?24:8,22),

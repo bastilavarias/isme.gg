@@ -8,6 +8,8 @@ class AppPreferences {
     nativeDirectKey='isme-experimental-native-direct', fastStartupKey='isme-experimental-fast-startup',
     adaptiveBufferingKey='isme-experimental-adaptive-buffering', decoderKey='isme-playback-decoder';
   static const audioLanguageKey='isme-audio-language';
+  static const pictureInPictureKey='isme-picture-in-picture';
+  static bool pictureInPicture(SharedPreferences p)=>p.getBool(pictureInPictureKey)??false;
   static const audioLanguages={'auto':'Automatic','eng':'English','jpn':'Japanese','kor':'Korean','fil':'Filipino','spa':'Spanish','fra':'French','deu':'German','zho':'Chinese','hin':'Hindi'};
   static String? audioLanguage(String? raw){
     final value=raw?.trim().toLowerCase().split(RegExp(r'[-_]')).first;
