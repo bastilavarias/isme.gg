@@ -645,6 +645,36 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),37);
   });
+  testWidgets('v0.5.2 mobile presents approved multitasking modal and acknowledges once',(t)async{
+    final p=await open(t,version:'0.5.2',code:38,saved:{
+      WhatsNewController.acknowledgedKey:37,AppPreferences.pictureInPictureKey:false,
+    });
+    for(final label in ["What's New",'Keep watching, keep multitasking.','v0.5.2',
+      'Background playback','Continue listening while using other apps.',
+      'Automatic fullscreen','Movies and episodes automatically open in fullscreen.',
+      'Picture-in-Picture','Enable floating video playback in Settings.',
+      'Media controls','Control playback from notifications and the lock screen.']){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await confirm(t);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),38);
+    expect(AppPreferences.pictureInPicture(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.5.2 TV remote can acknowledge the modal',(t)async{
+    final p=await open(t,version:'0.5.2',code:38,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),38);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);
