@@ -76,6 +76,9 @@ jobs:
           javac -d "$RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/StorageBudget.java tools/StorageBudgetTest.java android/app/src/main/java/gg/isme/tv/StartupPieceWindow.java tools/StartupPieceWindowTest.java
           java -cp "$RUNNER_TEMP" gg.isme.tv.StorageBudgetTest
           java -cp "$RUNNER_TEMP" gg.isme.tv.StartupPieceWindowTest
+          javac -d "$RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/MobileQualityPolicy.java android/app/src/main/java/gg/isme/tv/CodecRanking.java tools/MobileQualityPolicyTest.java tools/CodecRankingTest.java
+          java -cp "$RUNNER_TEMP" gg.isme.tv.MobileQualityPolicyTest
+          java -cp "$RUNNER_TEMP" gg.isme.tv.CodecRankingTest
           python3 -B -m unittest discover -s tools -p 'test_*.py'
           python3 tools/check_toolchain.py --clean
       - name: Build signed ARM APK and verify

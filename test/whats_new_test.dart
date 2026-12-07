@@ -580,6 +580,40 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),35);
   });
+  testWidgets('v0.5.0 mobile presents approved player overhaul and acknowledges once',(t)async{
+    final p=await open(t,version:'0.5.0',code:36,saved:{
+      WhatsNewController.acknowledgedKey:35,AppPreferences.fastStartupKey:false,
+      AppPreferences.nativeDirectKey:false,AppPreferences.decoderKey:'compatibility',
+    });
+    for(final label in ["What's New",'A better way to watch.','v0.5.0',
+      'Redesigned player settings','Quality, audio, subtitles and playback controls in one place.',
+      'Easy quality switching','Choose your resolution without browsing individual sources.',
+      'Smarter playback engine','Improved codec compatibility and decoder recovery.',
+      'Better loading experience','See when your video is preparing or buffering.',
+      'More playback controls','Adjust playback speed, volume and picture size.']){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await confirm(t);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),36);
+    expect(AppPreferences.fastStartup(p),isFalse);
+    expect(AppPreferences.nativeDirect(p),isFalse);
+    expect(AppPreferences.decoder(p),'compatibility');
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.5.0 TV remote can acknowledge the modal',(t)async{
+    final p=await open(t,version:'0.5.0',code:36,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),36);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);
