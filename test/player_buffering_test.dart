@@ -25,6 +25,17 @@ void main(){
     expect(gate.show(value:sample(position:200),wantsPlayback:true,foreground:true,
       frameRendered:true,waitingForFrame:false),isFalse);
   });
+  test('early first frame does not hide loading while playback remains at zero',(){
+    final gate=PlayerStartupGate(Duration.zero);
+    bool show(int position,{bool stalled=false})=>gate.show(value:sample(position:position),
+      wantsPlayback:true,foreground:true,frameRendered:true,waitingForFrame:false,clockStalled:stalled);
+    expect(show(0),isTrue);
+    expect(show(50),isTrue);
+    expect(show(50),isTrue);
+    expect(show(150),isFalse);
+    expect(show(150,stalled:true),isTrue);
+    expect(show(300),isFalse);
+  });
   test('missing native frame event falls back to observed progress',(){
     final gate=PlayerStartupGate(Duration.zero);
     expect(gate.show(value:sample(position:200),wantsPlayback:true,foreground:true,
@@ -62,6 +73,8 @@ void main(){
     await render(sample(),key:const ValueKey(2));
     expect(find.byType(CircularProgressIndicator),findsOneWidget);
     await render(sample(),key:const ValueKey(2),frame:true);
+    expect(find.byType(CircularProgressIndicator),findsOneWidget);
+    await render(sample(position:200),key:const ValueKey(2),frame:true);
     expect(find.byType(CircularProgressIndicator),findsNothing);
   });
 }

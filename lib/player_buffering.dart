@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 /// Initialization is not evidence that video has reached the screen.
-/// Compatibility playback uses advancing playback as a proxy; Native Cinema
-/// uses its first-frame signal when available.
+/// Native Cinema may report a frame before playback advances. Require
+/// observed playback progress too; Compatibility uses progress as a proxy.
 class PlayerStartupGate {
   PlayerStartupGate(Duration position):_lastPosition=position;
   Duration _lastPosition;
-  bool _advanced=false;
+  Duration _progress=Duration.zero;
+  static const minimumProgress=Duration(milliseconds:150);
 
   bool show({
     required VideoPlayerValue value,
@@ -15,15 +16,16 @@ class PlayerStartupGate {
     required bool foreground,
     required bool frameRendered,
     required bool waitingForFrame,
+    bool clockStalled=false,
   }){
-    if(wantsPlayback&&foreground&&value.isPlaying&&!value.isBuffering&&
-        value.position>_lastPosition){
-      _advanced=true;
-    }
+    final delta=value.position-_lastPosition;
     _lastPosition=value.position;
     if(!wantsPlayback||!foreground||value.hasError||value.isCompleted)return false;
-    if(value.isBuffering)return true;
-    return !frameRendered&&(waitingForFrame||!_advanced);
+    if(value.isPlaying&&!value.isBuffering&&delta>Duration.zero){
+      _progress+=delta;
+    }
+    return value.isBuffering||clockStalled||
+      (waitingForFrame&&!frameRendered)||_progress<minimumProgress;
   }
 }
 
@@ -31,12 +33,12 @@ class PlayerStartupGate {
 class PlayerBufferingIndicator extends StatefulWidget {
   final VideoPlayerValue value;
   final Duration initialPosition;
-  final bool wantsPlayback,foreground,frameRendered,waitingForFrame;
+  final bool wantsPlayback,foreground,frameRendered,waitingForFrame,clockStalled;
   final Alignment alignment;
   const PlayerBufferingIndicator({super.key,required this.value,
     required this.initialPosition,required this.wantsPlayback,required this.foreground,
     required this.frameRendered,required this.waitingForFrame,
-    this.alignment=Alignment.center});
+    this.clockStalled=false,this.alignment=Alignment.center});
   @override State<PlayerBufferingIndicator> createState()=>_PlayerBufferingIndicatorState();
 }
 class _PlayerBufferingIndicatorState extends State<PlayerBufferingIndicator>{
@@ -44,7 +46,7 @@ class _PlayerBufferingIndicatorState extends State<PlayerBufferingIndicator>{
   @override Widget build(BuildContext context){
     final visible=gate.show(value:widget.value,wantsPlayback:widget.wantsPlayback,
       foreground:widget.foreground,frameRendered:widget.frameRendered,
-      waitingForFrame:widget.waitingForFrame);
+      waitingForFrame:widget.waitingForFrame,clockStalled:widget.clockStalled);
     if(!visible)return const SizedBox.shrink();
     return IgnorePointer(child:Align(alignment:widget.alignment,child:
       Semantics(label:'Buffering video',liveRegion:true,child:const SizedBox(

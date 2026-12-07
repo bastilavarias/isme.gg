@@ -216,7 +216,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   final Stopwatch startupClock=Stopwatch();
   int? nativeReadyMs, probeMs, initializedMs, playRequestedMs, firstAdvanceMs, firstFrameMs;
   Duration playerStartupPosition=Duration.zero;
-  bool waitingForPlayerFrame=false;
+  bool waitingForPlayerFrame=false,playerClockStalled=false;
   bool checkingEngineHealth=false;
   bool get nativeDirect=>AppPreferences.nativeDirect(widget.history.prefs);
   String transport='http';
@@ -598,7 +598,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           }
           if(!active(n))return;
           final frame=c.firstFrame;
-          setState((){player=c;playerStartupPosition=c.value.position;waitingForPlayerFrame=frame!=null;
+          setState((){player=c;playerStartupPosition=c.value.position;waitingForPlayerFrame=frame!=null;playerClockStalled=false;
             activePlaybackSource=ActivePlaybackSource.fromState(state);
             source=activePlaybackSource?.index??index;busy=false;phase='Playing';});
           adopted=true;
@@ -652,7 +652,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     _sampleNext(c,n);
     if(v.isCompleted){wantsPlayback=false;syncPlaybackScreen(false);lastAdvance=DateTime.now();return;}
     if(!wantsPlayback){lastAdvance=DateTime.now();return;}
-    if(DateTime.now().difference(lastAdvance)>const Duration(seconds:40)){
+    final stalledFor=DateTime.now().difference(lastAdvance);
+    final stalled=_foreground&&stalledFor>=const Duration(seconds:2);
+    if(stalled!=playerClockStalled&&mounted)setState(()=>playerClockStalled=stalled);
+    if(stalledFor>const Duration(seconds:40)){
       debugPrint('IsmePlayback: recovery trigger=stall generation=$n');
       recoverRuntime(const PlaybackFailure(PlaybackFault.transient,'Playback stalled'));
     }
@@ -808,7 +811,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   }
   Future<void> setPlaying(bool value) async{
     final c=player;if(c==null||closed||busy)return;
-    setState(()=>wantsPlayback=value);lastAdvance=DateTime.now();
+    setState((){wantsPlayback=value;playerClockStalled=false;});lastAdvance=DateTime.now();
     if(!value&&adaptiveBuffering){bufferUrgent=false;unawaited(sendBufferUrgency(c,false));if(fastStartup)unawaited(finishPriority(c));}
     syncPlaybackScreen(value);
     if(!value){_stopCountdown();_nextGate.reset();_cancelPreparation();if(c.value.isCompleted)setState(()=>_nextDismissed=true);}
@@ -1277,10 +1280,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           final caption=subtitleSession.textAt(v.position);
           return Stack(children:[
           if(v.hasError)loadingView(caption:'Checking playback…',pose:IsmePlaybackPose.retrying),
-          if(!busy)PlayerBufferingIndicator(key:ObjectKey(c),value:v,initialPosition:playerStartupPosition,
+          if(!busy)Positioned.fill(child:PlayerBufferingIndicator(key:ObjectKey(c),value:v,initialPosition:playerStartupPosition,
             wantsPlayback:wantsPlayback,foreground:_foreground,frameRendered:firstFrameMs!=null,
-            waitingForFrame:waitingForPlayerFrame,
-            alignment:!widget.engine.tv&&controls&&!_touchLocked?const Alignment(0,-.48):Alignment.center),
+            waitingForFrame:waitingForPlayerFrame,clockStalled:playerClockStalled,
+            alignment:!widget.engine.tv&&controls&&!_touchLocked?const Alignment(0,-.48):Alignment.center)),
           if(caption.isNotEmpty)AnimatedAlign(duration:motion,curve:Curves.easeOutCubic,
             alignment:controls?const Alignment(0,.34):const Alignment(0,.84),
             child:ConstrainedBox(constraints:BoxConstraints(maxWidth:MediaQuery.sizeOf(context).width*.88),
