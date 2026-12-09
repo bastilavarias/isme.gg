@@ -1,33 +1,19 @@
 import 'package:video_player/video_player.dart';
 import 'app_preferences.dart';
-import 'automatic_subtitles.dart';
+import 'subtitle_policy.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 
 /// A full preferred-language embedded track is stronger evidence of sync
 /// than an external result matched only by title or episode.
 bool preferredEmbeddedSubtitle(List<SubtitleTrack> tracks, String language) {
-  if (language == 'off') return false;
-  final preferred = language == 'auto' ? 'eng' : AutomaticSubtitles.normalize(language);
-  return tracks.any((t) => t.id!='auto'&&t.id!='no'&&t.id.isNotEmpty&&AutomaticSubtitles.languageOf(t) == preferred &&
-    !RegExp(r'\b(forced|commentary|signs|songs|karaoke)\b', caseSensitive:false).hasMatch(t.title ?? ''));
+  return SubtitlePolicy.preferredEmbedded(tracks,language);
 }
 
 /// Match the original cinema player's language preference and explicit Off.
 List<Map<String,dynamic>> subtitleCandidates(List<Map<String,dynamic>> tracks, String language) {
-  if (language == 'off') return [];
-  final ordered = <Map<String,dynamic>>[];
-  final seen = <int>{};
-  for (final group in [
-    tracks.where((t) => AppPreferences.languageAliases[t['lang']?.toString().toLowerCase()] == language),
-    tracks.where((t) => AppPreferences.languageAliases[t['lang']?.toString().toLowerCase()] == 'eng'),
-    tracks,
-  ]) {
-    for (final track in group) {
-      final id = track['id'];
-      if (id is int && seen.add(id)) ordered.add(track);
-    }
-  }
-  return ordered;
+  return SubtitlePolicy.rank<Map<String,dynamic>,int>(tracks,language,
+    lang:(t)=>t['lang']?.toString(),key:(t)=>t['id'] is int?t['id'] as int:null,
+    normalize:(lang)=>AppPreferences.languageAliases[lang?.toLowerCase()]??(lang??''));
 }
 
 String audioTrackLabel(VideoAudioTrack track) {

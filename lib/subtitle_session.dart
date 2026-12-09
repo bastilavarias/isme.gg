@@ -32,7 +32,7 @@ class SubtitleSession extends ChangeNotifier {
     return true;
   }
 
-  Future<bool> select(int revision, int id, Future<String> Function(int) fetch, {String? label, Future<void> Function(String)? attach}) async {
+  Future<bool> select(int revision, int id, Future<String> Function(int) fetch, {String? label, Future<void> Function(String)? attach, Future<void> Function()? beforeOverlay}) async {
     if (!isCurrent(revision)) return false;
     final cached = id>=0?_cache[id]:null;
     final raw = cached?.raw ?? await fetch(id);
@@ -42,6 +42,9 @@ class SubtitleSession extends ChangeNotifier {
     if (attach != null) {
       await attach(raw);
       if (!isCurrent(revision)) return false;
+    }else if(beforeOverlay!=null){
+      await beforeOverlay();
+      if(!isCurrent(revision))return false;
     }
     if(cached==null&&id>=0){
       if(_cache.length>=4)_cache.remove(_cache.keys.first);

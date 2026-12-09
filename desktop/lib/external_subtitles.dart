@@ -5,6 +5,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
 import 'package:ismegg/subtitle_text.dart';
+import 'package:ismegg/subtitle_policy.dart';
 import 'automatic_subtitles.dart';
 
 class ExternalSubtitle {
@@ -91,14 +92,8 @@ class ExternalSubtitleSession extends ChangeNotifier{
   int get generation=>_generation;
   void _notify(){if(!_disposed)notifyListeners();}
   bool _valid(int g,int r)=>!_disposed&&g==_generation&&r==_revision;
-  static List<ExternalSubtitle> candidates(List<ExternalSubtitle> rows,String language){
-    final preferred=language=='auto'?'eng':AutomaticSubtitles.normalize(language);
-    return <ExternalSubtitle>[
-      ...rows.where((t)=>AutomaticSubtitles.normalize(t.language)==preferred),
-      ...rows.where((t)=>AutomaticSubtitles.normalize(t.language)=='eng'&&preferred!='eng'),
-      ...rows.where((t)=>!{preferred,'eng'}.contains(AutomaticSubtitles.normalize(t.language))),
-    ];
-  }
+  static List<ExternalSubtitle> candidates(List<ExternalSubtitle> rows,String language)=>
+    SubtitlePolicy.rank<ExternalSubtitle,Uri>(rows,language,lang:(t)=>t.language,key:(t)=>t.url);
   void reset(){
     _generation++;_revision++;_lookup=null;_id='';tracks=[];_cache.clear();
     localName=null;selected=null;error=null;loading=false;selecting=false;_notify();
@@ -119,7 +114,7 @@ class ExternalSubtitleSession extends ChangeNotifier{
   Future<void> _discover(int g,String id)async{
     loading=true;error=null;_notify();
     try{
-      final result=await service.tracks(id);
+      final result=await SubtitlePolicy.discover(()=>service.tracks(id),valid:()=>!_disposed&&g==_generation);
       if(_disposed||g!=_generation)return;
       tracks=result;
     }catch(_){
@@ -130,19 +125,19 @@ class ExternalSubtitleSession extends ChangeNotifier{
   }
   Future<void> _auto(int g,int r)async{
     if(language=='off')return;
-    // Android tries external tracks first. Embedded subtitles remain a fallback.
-    for(final candidate in candidates(tracks,language).take(3)){
-      if(!_valid(g,r))return;
-      if(await _apply(candidate,g,r))return;
-    }
+    if(embedded.hasPreferredTrack(language))return;
+    final applied=await SubtitlePolicy.select(candidates(tracks,language),valid:()=>_valid(g,r),
+      skip:(_)=>embedded.hasPreferredTrack(language),
+      apply:(track)=>_apply(track,g,r,automatic:true));
+    if(applied||embedded.hasPreferredTrack(language))return;
     if(_valid(g,r)&&tracks.isNotEmpty){error='Automatic external subtitle loading failed. Choose another track.';_notify();}
   }
-  Future<bool> _apply(ExternalSubtitle track,int g,int r)async{
+  Future<bool> _apply(ExternalSubtitle track,int g,int r,{bool automatic=false})async{
     if(!_valid(g,r))return false;
     selecting=true;_notify();
     try{
       final file=_cache[track.url]??await service.download(track);
-      if(!_valid(g,r))return false;
+      if(!_valid(g,r)||(automatic&&embedded.hasPreferredTrack(language)))return false;
       if(_cache.length>=4&&!_cache.containsKey(track.url))_cache.remove(_cache.keys.first);
       _cache[track.url]=file;
       await embedded.selectExternal(SubtitleTrack.data(file,title:track.label,language:track.language));

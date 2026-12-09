@@ -10,6 +10,8 @@ import 'package:ismegg/playback_loading_caption.dart';
 import 'package:ismegg/playback_selection.dart';
 import 'package:ismegg/player_quality.dart';
 import 'package:ismegg/playback_recovery.dart';
+import 'package:ismegg/playback_core.dart';
+import 'package:ismegg/source_health.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -55,7 +57,9 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   DesktopEpisode? get nextEpisode=>nextDesktopEpisode(episodes,activeEpisode);
   bool get autoplay=>widget.prefs.getBool('desktop.autoplayNext')??true;
   bool ready=false,polling=false,opening=false,explicitSource=false;
-  final recovery=RecoveryBudget();
+  static final _sourceHealth=SourceHealth();
+  final playbackCore=PlaybackCore(health:_sourceHealth);
+  RecoveryBudget get recovery=>playbackCore.recovery;
   DateTime? recoveryDeadline;
   bool get withinRecoveryDeadline=>recoveryDeadline==null||DateTime.now().isBefore(recoveryDeadline!);
   int source=0,generation=0;
@@ -64,7 +68,6 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   List<dynamic> sources=[];
   String? requestedQuality;
   bool settingsOpen=false,fillPicture=false,wantsPlayback=true;
-  List<Map<String,dynamic>> get eligibleSources=>qualityCandidates(sources,requestedQuality);
   int peers=0,percent=0;
   int lastSaved=0;
   String get resumeKey=>'desktop.resume.${widget.movie.id}:$activeEpisode';
@@ -82,6 +85,9 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       if(mounted&&ready&&!opening)unawaited(fail(generation,'Playback failed. Try another source.',cause:error));
     });
     progress=player.stream.position.listen((position){
+      if(ready&&playbackCore.progress.observe(position,playing:player.state.playing)){
+        playbackCore.record(sources,source,successful:true);
+      }
       if(!ready||(position.inSeconds-lastSaved).abs()<10)return;
       lastSaved=position.inSeconds;
       unawaited(saveResume());
@@ -194,10 +200,11 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     poll?.cancel();
     final subtitleStop=Future.wait([subtitles.stop(),audio.stop()]);
     final wasReady=ready;
-    if(wasReady){lastSaved=player.state.position.inSeconds;recoveryDeadline=DateTime.now().add(const Duration(minutes:4));}
-    final next=cause!=null&&withinRecoveryDeadline?recovery.next(current:source,
-      fault:classifyPlaybackError(cause),candidates:eligibleSources.map((row)=>row['index']).whereType<int>(),
-      manualSource:explicitSource):null;
+    if(wasReady){lastSaved=player.state.position.inSeconds;recoveryDeadline=DateTime.now().add(PlaybackCore.recoveryWindow);}
+    final fault=cause==null?null:classifyPlaybackError(cause);
+    if(fault==PlaybackFault.transient)playbackCore.record(sources,source,successful:false);
+    final next=fault!=null&&withinRecoveryDeadline?playbackCore.next(rows:sources,current:source,
+      fault:fault,quality:requestedQuality,manualSource:explicitSource):null;
     var cleaned=false;
     setState((){ready=false;activePlaybackSource=null;opening=true;status=next==null?'error':'recovering';
       message=next==null?reason:'Recovering playback…';});
@@ -225,7 +232,8 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   }
   Future<void> begin(int index,{String? episode,bool resetBudget=true,bool manual=false})async{
     if(opening)return;
-    if(resetBudget){recovery.reset();explicitSource=manual;recoveryDeadline=DateTime.now().add(const Duration(minutes:4));}
+    if(resetBudget){recovery.reset();explicitSource=manual;recoveryDeadline=DateTime.now().add(PlaybackCore.recoveryWindow);}
+    playbackCore.progress.reset(Duration.zero);
     recovery.record(index);
     final gen=++generation;
     externalSubtitles.reset();
@@ -289,7 +297,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           final decoderClock=Stopwatch()..start();
           final uri=current.streamUri(state['streamUrl'] as String);
           await player.open(Media(uri.toString(),httpHeaders:current.headers),play:false)
-            .timeout(const Duration(seconds:45));
+            .timeout(PlaybackCore.decoderOpenTimeout);
           if(!mounted||gen!=generation)return;
           decoderOpenMs=decoderClock.elapsedMilliseconds;
           audio.start(AppPreferences.audio(widget.prefs));
@@ -305,6 +313,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           if(!mounted||gen!=generation)return;
           setState((){activePlaybackSource=ActivePlaybackSource.fromState(state);
             source=activePlaybackSource?.index??index;ready=true;opening=false;recoveryDeadline=null;});
+          playbackCore.progress.reset(player.state.position);
           externalSubtitles.start(ExternalSubtitleService.mediaId(widget.movie.id,activeEpisode),preference:language);
           monitor(gen,current);
           unawaited(prepareNext(gen,current));
@@ -332,6 +341,12 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           await fail(gen,'The media session stopped.',cause:state['status']=='error'?state['error']?.toString():null);
         }else if(ready){
           latestMetrics=state;
+          final playing=player.state.playing&&!player.state.completed;
+          if(!playing)playbackCore.progress.observe(player.state.position,playing:false);
+          if(playing&&playbackCore.progress.stalledFor()>PlaybackCore.stallTimeout){
+            await fail(gen,'Playback stalled. Trying another source.',cause:const PlaybackFailure(PlaybackFault.transient,'Playback stalled'));
+            return;
+          }
           unawaited(prepareNext(gen,current));
         }
       }catch(_){
@@ -391,7 +406,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     settingsOpen=true;
     QualityChoice? choice;
     try{choice=await showPlayerPanel<QualityChoice>(context,title:'Quality',child:PlayerQualityMenu(
-      rows:sources,current:activePlaybackSource?.index??source,requested:requestedQuality,exact:explicitSource,
+      rows:playbackCore.rank(sources),current:activePlaybackSource?.index??source,requested:requestedQuality,exact:explicitSource,
       details:activePlaybackSource?.details(player.state.width,player.state.height)??''));}
     finally{settingsOpen=false;}
     if(!mounted||gen!=generation||choice==null)return;

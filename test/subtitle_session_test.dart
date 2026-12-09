@@ -88,6 +88,21 @@ void main() {
     session.dispose();
   });
 
+  test('compatibility overlay disables embedded cues only after valid text', () async {
+    final session=SubtitleSession();
+    var disabled=0;
+    Future<void> beforeOverlay() async {disabled++;}
+    expect(await session.select(session.begin(),1,(_)async=>vtt('External'),beforeOverlay:beforeOverlay),isTrue);
+    expect(disabled,1);
+    expect(session.textAt(position),'External');
+    final pending=Completer<String>();
+    final future=session.select(session.begin(),2,(_) => pending.future,beforeOverlay:beforeOverlay);
+    session.clear(session.begin());pending.complete(vtt('Stale'));
+    expect(await future,isFalse);
+    expect(disabled,1);
+    session.dispose();
+  });
+
   test('stale subtitle download never attaches to native decoder', () async {
     final session = SubtitleSession();
     final delayed = Completer<String>();

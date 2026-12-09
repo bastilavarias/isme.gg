@@ -226,6 +226,7 @@ public final class MainActivity extends FlutterActivity {
                 }
             }catch(RuntimeException e){stopMediaLease();result.success(false);}
         });
+        new EmbeddedSubtitleBridge(engine).install();
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "gg.isme/native")
             .setMethodCallHandler((call, result) -> {
                 if ("connect".equals(call.method)) {

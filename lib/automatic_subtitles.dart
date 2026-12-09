@@ -28,6 +28,11 @@ class AutomaticSubtitles {
   String _language='auto';
   String? _appliedId;
   bool get isAutomatic=>_active&&_automatic&&_language!='off';
+  bool hasPreferredTrack(String language){
+    if(language=='off')return false;
+    final target=choose(_readTracks(),language:language);
+    return target!=null&&_score(target,language)==130;
+  }
 
   static String normalize(String? language){
     final value=(language??'').trim().toLowerCase().split(RegExp('[-_]')).first;
@@ -105,7 +110,8 @@ class AutomaticSubtitles {
     await _enqueue(generation,()async{
       final target=id=='no'?SubtitleTrack.no():
         _readTracks().where((t)=>t.id==id).firstOrNull;
-      if(target!=null)await _selectTrack(target);
+      if(target==null)throw StateError('Subtitle track no longer available');
+      await _selectTrack(target);
     });
   }
   /// Attach validated external text through the same serialized selection path.

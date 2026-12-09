@@ -60,6 +60,7 @@ android {
             ndk { abiFilters.addAll(releaseAbis + ["x86_64"]) }
         }
         release {
+            proguardFiles "proguard-rules.pro"
             ndk { abiFilters.addAll(releaseAbis) }
             buildConfigField "String", "RELEASE_REPO", '"bastilavarias/isme.gg"'
             if (releaseSigningReady) signingConfig signingConfigs.release
@@ -88,6 +89,8 @@ gradle.taskGraph.whenReady { graph ->
 flutter { source "../.." }
 dependencies {
     implementation "androidx.core:core:1.16.0"
+    // Keep in sync with pinned video_player_android 2.9.1.
+    implementation "androidx.media3:media3-exoplayer:1.8.0"
     implementation "org.libtorrent4j:libtorrent4j:2.1.0-39"
     implementation "org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-39"
     implementation "org.libtorrent4j:libtorrent4j-android-arm:2.1.0-39"
