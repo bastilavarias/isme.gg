@@ -1,7 +1,7 @@
 name: ismegg_desktop
 description: isme.gg experimental desktop client
 publish_to: none
-version: 0.5.2+38
+version: 0.5.3+39
 environment:
   sdk: '>=3.14.0 <4.0.0'
   flutter: '>=3.50.1'
