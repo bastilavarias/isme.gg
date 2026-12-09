@@ -705,6 +705,36 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),39);
   });
+  testWidgets('v0.5.4 mobile shows approved anti-resale modal and acknowledges once',(t)async{
+    final p=await open(t,version:'0.5.4',code:40,saved:{
+      WhatsNewController.acknowledgedKey:39,AppPreferences.pictureInPictureKey:false,
+    });
+    for(final label in ['🐕','Always free. Never for sale.','isme.gg v0.5.4',
+      "Movie nights shouldn't come with a price tag.",
+      '100% free','No subscriptions, activation fees or premium access.',
+      'Always up to date','Required updates keep everyone on the latest version.',
+      'System announcements','Important information directly inside the app.','Continue watching']){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.tap(find.text('Continue watching'));await t.pumpAndSettle();
+    expect(p.getInt(WhatsNewController.acknowledgedKey),40);
+    expect(AppPreferences.pictureInPicture(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.5.4 TV remote can acknowledge the modal',(t)async{
+    final p=await open(t,version:'0.5.4',code:40,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),40);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);
