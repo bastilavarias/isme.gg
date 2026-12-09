@@ -62,13 +62,13 @@ Future<void> openSupportMenu(BuildContext context,NativeEngine engine,Future<Sup
   }
 }
 
-Future<void> showReportProblem(BuildContext context,NativeEngine engine)=>showDialog<void>(
+Future<void> showReportProblem(BuildContext context,NativeEngine engine,{bool seller=false})=>showDialog<void>(
   context:context,
   builder:(ctx)=>AlertDialog(
-    title:const Text('Report a problem'),
+    title:Text(seller?'Report a seller':'Report a problem'),
     scrollable:true,
     content:SizedBox(width:340,child:Column(mainAxisSize:MainAxisSize.min,children:[
-      const Text('Something not working? Scan the QR code to report a problem on GitHub.',textAlign:TextAlign.center),
+      Text(seller?'isme.gg is free. Report suspected paid access or activation fees on GitHub. Include the public listing link; do not share private payment information.':'Something not working? Scan the QR code to report a problem on GitHub.',textAlign:TextAlign.center),
       const SizedBox(height:16),
       Semantics(label:'QR code for the isme.gg GitHub issue form',image:true,
         child:const SizedBox.square(dimension:184,child:CustomPaint(painter:_IssueQrPainter()))),

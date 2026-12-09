@@ -25,6 +25,7 @@ abstract final class DesktopUpdates {
   static const maxInstallerBytes=1024*1024*1024;
   static const acknowledgedKey='desktop.update.acknowledgedVersion';
   static const pendingInstallerKey='desktop.update.pendingInstaller';
+  static const requiredVersionKey='desktop.update.requiredVersion';
   static List<int>? parseVersion(String value){
     final match=RegExp(r'^([0-9]{1,5})\.([0-9]{1,5})\.([0-9]{1,5})$').firstMatch(value);
     return match==null?null:[for(var i=1;i<=3;i++)int.parse(match[i]!)];

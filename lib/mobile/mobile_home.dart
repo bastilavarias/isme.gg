@@ -7,6 +7,7 @@ import '../engine.dart';
 import '../platform_rail.dart';
 import '../player.dart';
 import '../support_menu.dart';
+import '../system_notice.dart';
 import '../home_sections.dart';
 import '../category_catalog.dart';
 import '../back_navigation.dart';
@@ -477,12 +478,13 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
     final keyboard=MediaQuery.viewInsetsOf(context).bottom>0;
     final content=Column(children:[
       Padding(padding:const EdgeInsets.fromLTRB(16,2,8,2),child:Row(children:[
-        const Expanded(child:Text.rich(TextSpan(style:TextStyle(fontSize:26,fontWeight:FontWeight.w800,letterSpacing:-1),children:[
+        Expanded(child:Row(children:[const Flexible(child:Text.rich(TextSpan(style:TextStyle(fontSize:26,fontWeight:FontWeight.w800,letterSpacing:-1),children:[
           TextSpan(text:'isme'),TextSpan(text:'.',style:TextStyle(color:CinemaColors.accent)),TextSpan(text:'gg'),
-        ]))),
-        const PresenceIndicator(color:CinemaColors.muted),
+        ]),maxLines:1)),const SizedBox(width:6),VersionPill(version:engine.appVersion)])),
+        PresenceIndicator(compact:MediaQuery.sizeOf(context).width<360,color:CinemaColors.muted),
         IconButton(key:menuAnchor,tooltip:'Menu',onPressed:settings,icon:const Icon(Icons.more_vert)),
       ])),
+      SystemNotice(onReport:()=>showReportProblem(context,engine,seller:true)),
       Expanded(child:PageStorage(bucket:pageStorage,child:KeyedSubtree(key:ValueKey('$tab:$category:${platform.key}'),child:page))),
       if(manager!=null&&tab!=3&&!keyboard)OfflineTray(manager:manager,onOpen:()=>setState(()=>tab=3)),
     ]);

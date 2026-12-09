@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import 'desktop_style.dart';
 import 'desktop_updates.dart';
 
@@ -45,33 +46,32 @@ class _DesktopUpdateDialogState extends State<DesktopUpdateDialog>{
         try{await directory.delete(recursive:true);}catch(_){}
       }
       if(mounted){
-        if(cancelled){Navigator.pop(context);}
-        else{setState(()=>busy=false);}
+        setState(()=>busy=false);
       }
     }
   }
   void cancel(){
     if(busy){cancelled=true;client?.close();setState((){});}
-    else{Navigator.pop(context);}
+    else{return;}
   }
   @override void dispose(){cancelled=true;client?.close();super.dispose();}
-  @override Widget build(BuildContext context)=>PopScope(canPop:!busy,child:AlertDialog(
+  @override Widget build(BuildContext context)=>PopScope(canPop:false,child:AlertDialog(
     constraints:const BoxConstraints(maxWidth:440),scrollable:true,
     title:Column(children:[
       const Icon(Icons.system_update_alt,size:42,color:DesktopStyle.accent),
       const SizedBox(height:12),
-      const Text('A new update is available!',textAlign:TextAlign.center),
+      const Text('Update required',textAlign:TextAlign.center),
       const SizedBox(height:6),
       Text('isme.gg Desktop · v${widget.release.version}',style:const TextStyle(fontSize:13,color:DesktopStyle.muted)),
     ]),
     content:SizedBox(width:400,child:Column(mainAxisSize:MainAxisSize.min,children:[
       if(widget.canInstall)...[
-        const Text('Download the update and restart isme.gg. Your library, settings and watch history will be kept.',textAlign:TextAlign.center),
+        const Text('Update isme.gg to continue. Your library, settings and watch history will be kept.',textAlign:TextAlign.center),
         if(DesktopUpdates.signer.isEmpty)...[
           const SizedBox(height:12),
           const Text('This build uses a checksum-verified installer. Windows may ask you to confirm installation.',textAlign:TextAlign.center,style:TextStyle(fontSize:12,color:DesktopStyle.muted)),
         ],
-      ]else const Text('Open the official GitHub release to download the Windows installer manually.',textAlign:TextAlign.center),
+      ]else const Text('Update isme.gg to continue. Open the official GitHub release to download the Windows installer manually, then restart the app.',textAlign:TextAlign.center),
       if(busy)...[
         const SizedBox(height:18),
         LinearProgressIndicator(value:total>0?received/total:null),
@@ -84,10 +84,37 @@ class _DesktopUpdateDialogState extends State<DesktopUpdateDialog>{
       ],
     ])),
     actions:[
-      TextButton(onPressed:cancelled?null:cancel,child:Text(busy?'Cancel':'Later')),
-      FilledButton(onPressed:busy?null:widget.canInstall?download:()=>Navigator.pop(context,true),
+      if(busy)TextButton(onPressed:cancelled?null:cancel,child:const Text('Cancel download')),
+      FilledButton(onPressed:busy?null:widget.canInstall?download:()async{
+        try{if(!await launchUrl(widget.release.url,mode:LaunchMode.externalApplication))throw StateError('Could not open release');}
+        catch(_){if(mounted)setState(()=>error='Could not open the official release. Please retry.');}
+      },
         child:Text(widget.canInstall?'Update now':'View release')),
     ],
+  ));
+}
+
+class DesktopRequiredCheckDialog extends StatefulWidget{
+  const DesktopRequiredCheckDialog({super.key});
+  @override State<DesktopRequiredCheckDialog> createState()=>_DesktopRequiredCheckDialogState();
+}
+class _DesktopRequiredCheckDialogState extends State<DesktopRequiredCheckDialog>{
+  bool busy=false;
+  String? error;
+  @override void initState(){super.initState();WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)check();});}
+  Future<void> check()async{
+    if(busy)return;
+    setState((){busy=true;error=null;});
+    try{
+      final release=await DesktopUpdates.check();
+      if(mounted)Navigator.pop(context,release);
+    }catch(_){if(mounted)setState(()=>error='Connect to the internet and retry.');}
+    finally{if(mounted)setState(()=>busy=false);}
+  }
+  @override Widget build(BuildContext context)=>PopScope(canPop:false,child:AlertDialog(
+    title:const Text('Update required'),
+    content:Text(busy?'Checking the official update…':error??'A previously detected update is required.'),
+    actions:[FilledButton(onPressed:busy?null:check,child:const Text('Retry'))],
   ));
 }
 

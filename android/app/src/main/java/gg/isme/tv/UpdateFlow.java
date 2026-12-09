@@ -24,7 +24,9 @@ final class UpdateFlow {
     private boolean foreground,playing,supportActive,checking,downloading,cancelRequested,ready,installing,closed;
     private long lastCheck=-CHECK_INTERVAL;
     private ReleaseUpdater.Release pending;
-    private AlertDialog dialog;
+    private AlertDialog dialog,requiredCheckDialog;
+    private static final String REQUIRED_CODE="update_required_code";
+    private boolean knownRequired(){return activity.getPreferences(Activity.MODE_PRIVATE).getLong(REQUIRED_CODE,0)>BuildConfig.VERSION_CODE;}
     private ProgressBar progress;
     private TextView status;
     UpdateFlow(Activity activity){this.activity=activity;updater=new ReleaseUpdater(activity);}
@@ -51,7 +53,8 @@ final class UpdateFlow {
             else{ready=true;toast("Installation permission was not granted.");}
         }else if(installing){
             // Android's installer may have been cancelled. Never relaunch it automatically.
-            installing=false;ready=false;pending=null;updater.discard();
+            installing=false;
+            if(pending!=null)ready=true;
         }
         if(ready&&dialog==null&&canPrompt())showReady();
         schedule(1600);
@@ -69,9 +72,18 @@ final class UpdateFlow {
         if(checking||downloading||installing||dialog!=null){if(manual)toast("An update check or download is already in progress.");return;}
         if(ready){if(canPrompt())showReady();return;}
         if(pending!=null){if(canPrompt())showAvailable();return;}
+        if(knownRequired()&&canPrompt()){showRequiredCheck();return;}
         long now=SystemClock.elapsedRealtime();
         if(!manual&&now-lastCheck<CHECK_INTERVAL)return;
-        checking=true;lastCheck=now;
+        fetchRelease(manual);
+    }
+    private void fetchRelease(boolean manual){
+        if(checking||closed)return;
+        checking=true;lastCheck=SystemClock.elapsedRealtime();
+        if(requiredCheckDialog!=null&&dialog==requiredCheckDialog){
+            requiredCheckDialog.setMessage("Checking the official update…");
+            requiredCheckDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        }
         if(manual)toast("Checking for updates…");
         updater.check((release,error)->{
             checking=false;
@@ -79,29 +91,42 @@ final class UpdateFlow {
             if(error!=null){
                 // Retry on the next foreground opportunity after a shorter cooldown.
                 lastCheck=SystemClock.elapsedRealtime()-CHECK_INTERVAL+RETRY_INTERVAL;
-                if(manual&&foreground)toast(error);
+                if(requiredCheckDialog!=null&&dialog==requiredCheckDialog){
+                    requiredCheckDialog.setMessage("An update is required. Connect to the internet and retry.\n\n"+error);
+                    requiredCheckDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                }else if(knownRequired()&&canPrompt()){showRequiredCheck(false);}
+                else if(manual&&foreground)toast(error);
                 return;
             }
-            if(release==null){if(manual&&foreground)toast("isme.gg is up to date.");return;}
-            long postponed=activity.getPreferences(Activity.MODE_PRIVATE).getLong("update_later_code",0);
-            long until=activity.getPreferences(Activity.MODE_PRIVATE).getLong("update_later_until",0);
-            if(!manual&&postponed==release.code&&System.currentTimeMillis()<until)return;
+            if(requiredCheckDialog!=null&&dialog==requiredCheckDialog)dismiss();
+            requiredCheckDialog=null;
+            if(release==null){activity.getPreferences(Activity.MODE_PRIVATE).edit().remove(REQUIRED_CODE).apply();if(manual&&foreground)toast("isme.gg is up to date.");return;}
+            activity.getPreferences(Activity.MODE_PRIVATE).edit().putLong(REQUIRED_CODE,release.code).apply();
             pending=release;
             if(canPrompt())showAvailable();
         });
     }
-    private void later(){
-        if(pending!=null)activity.getPreferences(Activity.MODE_PRIVATE).edit()
-            .putLong("update_later_code",pending.code)
-            .putLong("update_later_until",System.currentTimeMillis()+CHECK_INTERVAL).apply();
-        lastCheck=SystemClock.elapsedRealtime();
-        pending=null;ready=false;updater.discard();
+    private void showRequiredCheck(){showRequiredCheck(true);}
+    private void showRequiredCheck(boolean auto){
+        if(!canPrompt()||dialog!=null)return;
+        AlertDialog value=builder().setTitle("Update required")
+            .setMessage("An update is required. Connect to the internet and retry.")
+            .setPositiveButton("Retry",null).create();
+        requiredCheckDialog=value;show(value);
+        value.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->fetchRelease(false));
+        if(auto)fetchRelease(false);
+    }
+    private void returnToRequired(){
+        ready=false;updater.discard();
+        if(canPrompt())showAvailable();else schedule(500);
     }
     private AlertDialog.Builder builder(){return new AlertDialog.Builder(activity,R.style.UpdateDialogTheme);}
     private void show(AlertDialog value){
         if(!canPrompt())return;
         dialog=value;
         value.setOnDismissListener(d->{if(dialog==value)dialog=null;});
+        value.setCancelable(false);
+        value.setCanceledOnTouchOutside(false);
         value.show();
         if(value.getButton(AlertDialog.BUTTON_POSITIVE)!=null)value.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus();
     }
@@ -109,11 +134,10 @@ final class UpdateFlow {
         if(pending==null||!canPrompt()||dialog!=null)return;
         ReleaseUpdater.Release release=pending;
         String notes=release.notes.isEmpty()?"Performance and stability improvements.":release.notes;
-        AlertDialog value=builder().setTitle("Update available")
-            .setMessage("v"+BuildConfig.VERSION_NAME+"  →  v"+release.version+"\n\nWhat's new\n"+notes+"\n\nDownload size: "+String.format(java.util.Locale.ROOT,"%.1f MB",release.size/1048576.0))
+        AlertDialog value=builder().setTitle("Update required")
+            .setMessage("Update isme.gg to continue.\n\nv"+BuildConfig.VERSION_NAME+"  →  v"+release.version+"\n\nWhat's new\n"+notes+"\n\nDownload size: "+String.format(java.util.Locale.ROOT,"%.1f MB",release.size/1048576.0))
             .setPositiveButton("Update now",(d,w)->{dialog=null;startDownload();})
-            .setNegativeButton("Maybe later",(d,w)->later()).create();
-        value.setOnCancelListener(d->later());
+            .create();
         show(value);
     }
     private void startDownload(){
@@ -139,12 +163,12 @@ final class UpdateFlow {
             }
             public void ready(){
                 downloading=false;dismiss();
-                if(cancelRequested){later();return;}
+                if(cancelRequested){returnToRequired();return;}
                 ready=true;if(canPrompt())showReady();
             }
             public void error(String message){
                 downloading=false;dismiss();
-                if(cancelRequested){later();return;}
+                if(cancelRequested){returnToRequired();return;}
                 if(canPrompt())showError(message);
             }
         });
@@ -153,8 +177,8 @@ final class UpdateFlow {
         if(!canPrompt()||dialog!=null)return;
         AlertDialog value=builder().setTitle("Update failed").setMessage(message)
             .setPositiveButton("Retry",(d,w)->{dialog=null;startDownload();})
-            .setNegativeButton("Later",(d,w)->later()).create();
-        value.setOnCancelListener(d->later());show(value);
+            .create();
+        show(value);
     }
     private void showReady(){
         if(!ready||!canPrompt()||dialog!=null)return;
@@ -163,9 +187,9 @@ final class UpdateFlow {
             .setPositiveButton("Install update",(d,w)->{
                 dialog=null;
                 try{installing=true;updater.install();}
-                catch(Exception error){installing=false;toast("Unable to open Android installer. Try again.");handler.postDelayed(()->showReady(),300);}
-            }).setNegativeButton("Later",(d,w)->later()).create();
-        value.setOnCancelListener(d->later());show(value);
+                catch(Exception error){installing=false;toast("Unable to open Android installer. Download again.");handler.postDelayed(()->returnToRequired(),300);}
+            }).create();
+        show(value);
     }
     private void toast(String message){if(!closed&&foreground)Toast.makeText(activity,message,Toast.LENGTH_LONG).show();}
     private void dismiss(){if(dialog!=null){dialog.dismiss();dialog=null;}}
