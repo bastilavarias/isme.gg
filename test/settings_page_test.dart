@@ -70,6 +70,11 @@ void main(){
     addTearDown(engine.dispose);
     expect(supportMenuItems(engine,includeSettings:true).first,isA<PopupMenuItem<SupportAction>>());
     await tester.pumpWidget(MaterialApp(theme:cinemaTheme(),home:SettingsPage(engine:engine,history:history)));
+    expect(find.text('EXPERIMENTAL PLAYBACK'),findsNothing);
+    expect(find.text('Playback engine'),findsNothing);
+    expect(find.text('Playback transport'),findsNothing);
+    expect(find.text('Fast startup'),findsNothing);
+    expect(find.text('Adaptive buffering'),findsNothing);
     await tester.tap(find.text('Autoplay next episode'));
     await tester.pumpAndSettle();
     expect(AppPreferences.autoplay(prefs),isFalse);

@@ -5,6 +5,27 @@ import 'package:ismegg/app_preferences.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main(){
+  test('automatic playback policy ignores historical experimental preferences',()async{
+    SharedPreferences.setMockInitialValues({
+      AppPreferences.decoderKey:'compatibility',
+      AppPreferences.nativeDirectKey:false,
+      AppPreferences.fastStartupKey:false,
+      AppPreferences.adaptiveBufferingKey:false,
+    });
+    final prefs=await SharedPreferences.getInstance();
+    final policy=DecoderPolicy()..resetAutomatic();
+    expect(policy.native,isTrue);
+    expect(DecoderPolicy.transportFor(native:policy.native),'http');
+    policy.resetAutomatic(compatibilityPreferred:true);
+    expect(policy.native,isFalse);
+    final transport=DecoderPolicy.transportFor(native:policy.native);
+    expect(transport,'direct');
+    expect(DecoderPolicy.fastStartupFor(transport),isTrue);
+    expect(DecoderPolicy.adaptiveBufferingFor(transport),isTrue);
+    expect(DecoderPolicy.fastStartupFor('http'),isFalse);
+    expect(DecoderPolicy.adaptiveBufferingFor('http'),isFalse);
+    expect(prefs.getBool(AppPreferences.nativeDirectKey),isFalse);
+  });
   test('Native Cinema and all acceleration settings default to enabled',()async{
     SharedPreferences.setMockInitialValues({});
     final prefs=await SharedPreferences.getInstance();

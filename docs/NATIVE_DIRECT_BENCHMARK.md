@@ -1,5 +1,7 @@
 # Native Direct benchmark
 
+> Historical benchmark: on the Android reliability branch, the Experimental playback section is removed. Native Cinema and Compatibility are selected automatically; Native Direct, Fast Startup and Adaptive buffering are enabled when the Compatibility transport uses them. The instructions below describe the earlier experimental UI.
+
 As of v0.2.0, the experimental transport is available in both debug and release builds. Native Direct now defaults on for unset preferences; existing choices are preserved. Settings > Experimental playback allows switching back to Legacy HTTP. The provider is private in both build variants. Diagnostic logs and the modal preview remain debug-only. The original benchmark below describes the experimental implementation; its algorithms and limits are unchanged.
 
 ## Implementation

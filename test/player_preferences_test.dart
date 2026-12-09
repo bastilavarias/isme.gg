@@ -5,6 +5,14 @@ import 'package:ismegg/app_preferences.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 
 void main() {
+  test('mobile caption sizes increase without changing TV preferences',(){
+    expect(captionFontSizeFor(1,tv:false),22);
+    expect(captionFontSizeFor(2,tv:false),27.5);
+    expect(captionFontSizeFor(3,tv:false),33);
+    expect(captionFontSizeFor(1,tv:true),24);
+    expect(captionFontSizeFor(1,tv:false,renderScale:.5),44);
+    expect(captionFontSizeFor(1,tv:false,renderScale:0),22);
+  });
   final subtitles = <Map<String,dynamic>>[
     {'id': 0, 'lang': 'kor'},
     {'id': 1, 'lang': 'eng'},

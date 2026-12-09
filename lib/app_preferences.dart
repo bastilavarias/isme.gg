@@ -22,6 +22,7 @@ class AppPreferences {
     return audioLanguages.containsKey(normalized)?normalized:null;
   }
   static String audio(SharedPreferences p)=>audioLanguage(p.getString(audioLanguageKey))??'auto';
+  // Historical release modal compatibility only. Live playback is managed by DecoderPolicy.
   static const decoders={'compatibility':'Compatibility (ExoPlayer)','cinema':'Native Cinema (experimental)'};
   static String decoder(SharedPreferences p)=>(p.getString(decoderKey)??'cinema')=='cinema'?'cinema':'compatibility';
   static const languages={'eng':'English','fil':'Filipino','off':'Off'};

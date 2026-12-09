@@ -10,6 +10,14 @@ class DecoderPolicy {
     _native=preference=='cinema'&&(explicitCinema||(!emulator&&!compatibilityPreferred));
     compatibilityFallbackPending=false;
   }
+  /// Managed production policy: old experimental preferences no longer
+  /// determine the decoder or transport. Explicit test callers can still
+  /// exercise reset() directly.
+  void resetAutomatic({bool emulator=false,bool compatibilityPreferred=false}) =>
+    reset('cinema',emulator:emulator,compatibilityPreferred:compatibilityPreferred);
+  static String transportFor({required bool native})=>native?'http':'direct';
+  static bool fastStartupFor(String transport)=>transport=='direct';
+  static bool adaptiveBufferingFor(String transport)=>transport=='direct';
   /// Only remember a decoder incompatibility after the alternative actually
   /// plays. A slow network alone must not bias later titles.
   bool confirmCompatibilityPlayback(){

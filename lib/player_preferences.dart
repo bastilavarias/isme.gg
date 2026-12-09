@@ -3,6 +3,14 @@ import 'app_preferences.dart';
 import 'subtitle_policy.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 
+/// Logical-pixel sizes shared by native and overlay text captions. Preserve
+/// the four user-visible choices and compensate for a scaled video surface.
+double captionFontSizeFor(int size,{required bool tv,double renderScale=1}){
+  final base=tv?24.0:22.0;
+  final scale=renderScale.isFinite&&renderScale>0?renderScale:1.0;
+  return base*[.8,1.0,1.25,1.5][size.clamp(0,3).toInt()]/scale;
+}
+
 /// A full preferred-language embedded track is stronger evidence of sync
 /// than an external result matched only by title or episode.
 bool preferredEmbeddedSubtitle(List<SubtitleTrack> tracks, String language) {

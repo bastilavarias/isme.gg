@@ -270,7 +270,6 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Duration playerStartupPosition=Duration.zero;
   bool waitingForPlayerFrame=false,playerClockStalled=false;
   bool checkingEngineHealth=false;
-  bool get nativeDirect=>AppPreferences.nativeDirect(widget.history.prefs);
   String transport='http';
   bool fastStartup=false, adaptiveBuffering=false, bufferUrgent=false;
   int startupBufferTargetMs=0,startupBufferHoldMs=0,rebufferCount=0;
@@ -381,7 +380,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   List<FocusNode> get topNodes=>[backFocus,if(kDebugMode)debugFocus];
   int get subtitleSize=>AppPreferences.size(widget.history.prefs);
   static const subtitleSizes=AppPreferences.sizes;
-  double get captionFontSize=>(widget.engine.tv?24.0:17.0)*[.8,1.0,1.25,1.5][subtitleSize];
+  double get captionFontSize=>captionFontSizeFor(subtitleSize,tv:widget.engine.tv);
   Duration get motion=>MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:220);
   String get loadingCaption {
     if(leaving)return 'Closing playback…';
@@ -508,12 +507,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     cancelAttempt();subtitleSession.reset();audioRevision++;recommendedAudioId=null;audioTracks=[];watchdog?.cancel();saveTimer?.cancel();hide?.cancel();
     if(resetBudget){
       explicitSource=manual;recovery.reset();
-      final prefs=widget.history.prefs;
       deviceProfile=PlaybackDeviceProfile.choose(tv:widget.engine.tv,lowRam:widget.engine.lowRam,
         ramMiB:widget.engine.ramMiB,emulator:widget.engine.emulator,memoryPressure:widget.engine.memoryPressure);
-      decoderPolicy.reset(AppPreferences.decoder(prefs),emulator:widget.engine.emulator,
-        compatibilityPreferred:widget.engine.preferCompatibilityForSession||deviceProfile.preferCompatibility,
-        explicitCinema:prefs.getString(AppPreferences.decoderKey)=='cinema');
+      decoderPolicy.resetAutomatic(emulator:widget.engine.emulator,
+        compatibilityPreferred:widget.engine.preferCompatibilityForSession||deviceProfile.preferCompatibility);
       lastFault='none';lastFailureDetail=null;if(player==null&&widget.engine.tv)wantsPlayback=_foreground;
     }
     syncPlaybackScreen(wantsPlayback);
@@ -545,9 +542,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       decoderRetry=false;
       startupClock..reset()..start();
       decoderStage=false;
-      transport=decoderPolicy.native?'http':nativeDirect?'direct':'http';
-      fastStartup=transport=='direct'&&AppPreferences.fastStartup(widget.history.prefs);
-      adaptiveBuffering=transport=='direct'&&AppPreferences.adaptiveBuffering(widget.history.prefs);
+      transport=DecoderPolicy.transportFor(native:decoderPolicy.native);
+      fastStartup=DecoderPolicy.fastStartupFor(transport);
+      adaptiveBuffering=DecoderPolicy.adaptiveBufferingFor(transport);
       bufferUrgent=false;rebufferSince=null;rebufferCount=0;startupBufferTargetMs=startupBufferHoldMs=0;
       if(kDebugMode)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup adaptiveBuffering=$adaptiveBuffering stage=start attempt=${recovery.total} sourceIndex=$candidate');
       nativeReadyMs=probeMs=initializedMs=playRequestedMs=firstAdvanceMs=firstFrameMs=null;
@@ -1479,9 +1476,15 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             final x=_doubleTapX;if(x==null)return;
             unawaited(seek(x<MediaQuery.sizeOf(context).width/2?-10:10));
           },
-          child:fillPicture?ClipRect(child:SizedBox.expand(child:FittedBox(fit:BoxFit.cover,
-            child:SizedBox(width:c.value.size.width>0?c.value.size.width:16,height:c.value.size.height>0?c.value.size.height:9,child:c.surface(subtitleFontSize:captionFontSize))))):
-            Center(child:AspectRatio(aspectRatio:c.value.aspectRatio,child:c.surface(subtitleFontSize:captionFontSize)))),
+          child:fillPicture?LayoutBuilder(builder:(context,constraints){
+            final width=c.value.size.width>0?c.value.size.width:16.0;
+            final height=c.value.size.height>0?c.value.size.height:9.0;
+            final sx=constraints.maxWidth/width,sy=constraints.maxHeight/height;
+            final scale=sx>sy?sx:sy;
+            return ClipRect(child:SizedBox.expand(child:FittedBox(fit:BoxFit.cover,
+              child:SizedBox(width:width,height:height,child:c.surface(subtitleFontSize:
+                captionFontSizeFor(subtitleSize,tv:widget.engine.tv,renderScale:scale))))));
+          }):Center(child:AspectRatio(aspectRatio:c.value.aspectRatio,child:c.surface(subtitleFontSize:captionFontSize)))),
         if(busy||leaving)loadingView(caption:loadingCaption,pose:mascotPose,percentage:mascotProgress,showPeers:true),
         if(error!=null&&!leaving)Center(child:Padding(padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
           PlaybackMascot(pose:IsmePlaybackPose.failed,size:(MediaQuery.sizeOf(context).height*.22).clamp(48.0,120.0).toDouble()),
@@ -1518,7 +1521,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             },compact:true),
             Expanded(child:Text(_movie.title,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w600))),
             if(!widget.engine.tv&&c!=null)_touchButton('Lock controls',Icons.lock_open,_toggleLock),
-            if(kDebugMode&&widget.engine.tv)controlButton(debugFocus,'Playback diagnostics',Icons.bug_report_outlined,showDiagnostics,compact:true),
+            if(kDebugMode)controlButton(debugFocus,'Playback diagnostics',Icons.bug_report_outlined,showDiagnostics,compact:true),
           ])),top:true)),
         if(_touchLocked&&!widget.engine.tv&&!leaving)Positioned(top:8,right:8,child:IconButton.filledTonal(
           tooltip:'Unlock controls',onPressed:_toggleLock,icon:const Icon(Icons.lock))),

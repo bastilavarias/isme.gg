@@ -100,25 +100,6 @@ class _SettingsPageState extends State<SettingsPage>{
           toggle(Icons.play_circle_outline,'Autoplay next episode','Continue to the next episode automatically',AppPreferences.autoplay(p),(v)=>saveBool(AppPreferences.autoplayKey,v)),
           toggle(Icons.monitor_outlined,'Keep screen awake','Prevent sleep during playback',AppPreferences.awake(p),(v)=>saveBool(AppPreferences.awakeKey,v)),
           if(!tv)toggle(Icons.picture_in_picture_alt,'Picture-in-Picture','Keep watching in a floating window when leaving the app',AppPreferences.pictureInPicture(p),(v)=>saveBool(AppPreferences.pictureInPictureKey,v)),
-          ...[
-            section('Experimental playback'),
-            row(Icons.movie_outlined,'Playback engine',()async{
-              final value=await choose('Playback engine',AppPreferences.decoders,AppPreferences.decoder(p));
-              if(value!=null&&mounted)await run(()async{
-                if(!await p.setString(AppPreferences.decoderKey,value))throw StateError('Preference write failed');
-              });
-            },subtitle:'Native Cinema uses decoder-managed buffering. Falls back to Compatibility if playback fails.',
-              trailing:Text(AppPreferences.decoders[AppPreferences.decoder(p)]!)),
-            row(Icons.science_outlined,'Playback transport',()async{
-              final value=await choose('Playback transport',{false:'Legacy HTTP',true:'Native Direct'},AppPreferences.nativeDirect(p));
-              if(value!=null&&mounted)await saveBool(AppPreferences.nativeDirectKey,value);
-            },subtitle:'Compatibility mode only. Native Cinema uses local HTTP.',
-              trailing:Text(AppPreferences.nativeDirect(p)?'Native Direct':'Legacy HTTP')),
-            if(AppPreferences.nativeDirect(p))...[
-              toggle(Icons.speed,'Fast startup','Prioritize initial media data; optional experimental acceleration',AppPreferences.fastStartup(p),(v)=>saveBool(AppPreferences.fastStartupKey,v)),
-              toggle(Icons.network_check,'Adaptive buffering','Adjust the startup buffer and prioritize reads when it runs low',AppPreferences.adaptiveBuffering(p),(v)=>saveBool(AppPreferences.adaptiveBufferingKey,v)),
-            ],
-          ],
           section('Subtitles'),
           row(Icons.audiotrack,'Preferred audio language',audioLanguage,subtitle:'Uses embedded audio when available',trailing:Text(AppPreferences.audioLanguages[AppPreferences.audio(p)]!)),
           row(Icons.translate,'Preferred subtitle language',language,subtitle:'English or Filipino; availability varies',trailing:Text(AppPreferences.languages[AppPreferences.subtitles(p)]!)),
