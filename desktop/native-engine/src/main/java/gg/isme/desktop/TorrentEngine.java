@@ -119,7 +119,7 @@ final class TorrentEngine {
         message = error;
     }
     private final Object lock = new Object();
-    private final java.util.Set<Thread> cleanupWorkers = new java.util.HashSet<>();
+    private CacheRetirement cleanup;
 
     TorrentEngine(File privateCache) { this(privateCache, null); }
     // Package-private injection for isolated integration tests.
@@ -129,7 +129,7 @@ final class TorrentEngine {
         sourceLookup = lookup;
         root = new File(privateCache, "torrent-pieces");
         // Clear abandoned pieces from a process crash before beginning playback.
-        removeRecursively(root);
+        cleanup = CacheRetirement.start(null, root);
     }
 
     List<MediaCatalog.Source> lookupOfflineSources(String key,String title) throws Exception {
@@ -170,6 +170,7 @@ final class TorrentEngine {
         final String lookupKey = episodeKey.isEmpty() ? id : episodeKey;
         final List<MediaCatalog.Source> prior;
         final FutureTask<List<MediaCatalog.Source>> warmed;
+        final CacheRetirement previousCleanup;
         synchronized (lock) {
             // Reuse the exact candidate snapshot for retries of the same title.
             prior = lookupKey.equals(choiceId) && (directMagnet == null || directMagnet.isEmpty())
@@ -184,6 +185,7 @@ final class TorrentEngine {
             }else{discardPreparationLocked();warmed=null;}
             stopLocked();
             token = ++sequence;
+            previousCleanup = cleanup;
             fastStartup = fastStart;
             adaptiveBuffering = adaptive;
             directReadMaxWaitMs = 0;
@@ -227,8 +229,12 @@ final class TorrentEngine {
                 if (found.isEmpty()) throw new IOException("No matching torrent sources found");
                 int selection = MediaCatalog.offlineSelection(found,sourceIndex,offlineKey,offlineIdentity);
                 MediaCatalog.Source chosen = found.get(selection);
+                // Retire previous native disk ownership before admitting another file.
+                if (previousCleanup != null && !previousCleanup.awaitClean(25, TimeUnit.SECONDS))
+                    throw new IOException("Previous playback cache cleanup failed");
                 synchronized (lock) {
                     if (token != sequence) return;
+                    DesktopPlatform.Log.d("IsmeTorrent", "cache-retirement-ready");
                     resolvedAt = elapsed();
                     choices = found;
                     if (directMagnet == null || directMagnet.isEmpty()) {
@@ -739,42 +745,21 @@ final class TorrentEngine {
         choices = new ArrayList<>(); status = "idle"; currentId = ""; title = "";
         message = "Choose a title to begin"; error = ""; imdbId = "";
         // Stop and delete asynchronously, outside the UI/main thread.
-        if (previous != null) {
-            Thread worker = new Thread(() -> {
-            try {
-                previous.stop();
-                if (oldPath != null) removeRecursively(oldPath);
-            } catch (Throwable e) {
-                // Do not remove data while a native session may still own it.
-                DesktopPlatform.Log.w("IsmeTorrent", "Engine stop failed", e);
-            }
-            finally { synchronized (lock) { cleanupWorkers.remove(Thread.currentThread()); } }
-            }, "isme-torrent-cleanup");
-            cleanupWorkers.add(worker);
-            worker.start();
-        } else if (oldPath != null) removeRecursively(oldPath);
+        if (previous != null || oldPath != null)
+            cleanup = CacheRetirement.start(previous == null ? null : previous::stop, oldPath);
     }
 
     void awaitCleanup() {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
-        while (true) {
-            Thread worker;
-            synchronized (lock) {
-                if (cleanupWorkers.isEmpty()) return;
-                worker = cleanupWorkers.iterator().next();
-            }
-            long remaining = deadline - System.nanoTime();
-            if (remaining <= 0) return;
-            try { worker.join(Math.max(1, TimeUnit.NANOSECONDS.toMillis(remaining))); }
-            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }
+        final CacheRetirement retired;
+        synchronized (lock) { retired = cleanup; }
+        if (retired == null) return;
+        try {
+            if (!retired.awaitClean(8, TimeUnit.SECONDS))
+                DesktopPlatform.Log.w("IsmeTorrent", "Cache retirement incomplete");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (Exception failure) {
+            DesktopPlatform.Log.w("IsmeTorrent", "Cache retirement wait failed: " + failure.getClass().getSimpleName());
         }
-    }
-
-    private static void removeRecursively(File file) {
-        if (file.isDirectory() && !java.nio.file.Files.isSymbolicLink(file.toPath())) {
-            File[] children = file.listFiles();
-            if (children != null) for (File child : children) removeRecursively(child);
-        }
-        if ((file.exists() || java.nio.file.Files.isSymbolicLink(file.toPath())) && !file.delete()) DesktopPlatform.Log.w("IsmeTorrent", "Cache removal failed: " + file.getName());
     }
 }

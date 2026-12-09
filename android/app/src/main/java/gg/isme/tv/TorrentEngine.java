@@ -35,7 +35,7 @@ final class TorrentEngine {
     private PieceReadSignal pieceReadSignal;
     // At most one retired native session owns cache files. The next start
     // waits outside the engine lock before checking free disk space.
-    private FutureTask<Boolean> cleanup;
+    private CacheRetirement cleanup;
     private TorrentHandle handle;
     private File movieFile;
     private FileStorage storage;
@@ -128,7 +128,7 @@ final class TorrentEngine {
         this.playbackRanking=playbackRanking;
         root = new File(privateCache, "torrent-pieces");
         // Clear abandoned pieces from a process crash before beginning playback.
-        removeRecursively(root);
+        cleanup = CacheRetirement.start(null, root);
     }
 
     boolean prepareNext(String current,String next,Callable<List<MediaCatalog.Source>> lookup){
@@ -169,7 +169,7 @@ final class TorrentEngine {
         final MobileQualityPolicy policy;
         final List<MediaCatalog.Source> prior;
         final FutureTask<List<MediaCatalog.Source>> warmed;
-        final FutureTask<Boolean> previousCleanup;
+        final CacheRetirement previousCleanup;
         synchronized (lock) {
             // Reuse the exact candidate snapshot for retries of the same title.
             policy=requestedPolicy!=null?requestedPolicy:id.equals(choiceId)?choicePolicy:MobileQualityPolicy.LEGACY;
@@ -236,10 +236,11 @@ final class TorrentEngine {
                 MediaCatalog.Source chosen = found.get(selection);
                 // A prior decoder may have released its UI while libtorrent
                 // still owns gigabytes of disk. Do not race that cleanup.
-                if (previousCleanup != null && !previousCleanup.get(25, TimeUnit.SECONDS))
+                if (previousCleanup != null && !previousCleanup.awaitClean(25, TimeUnit.SECONDS))
                     throw new IOException("Previous playback cache cleanup failed");
                 synchronized (lock) {
                     if (token != sequence) return;
+                    android.util.Log.d("IsmeTorrent", "cache-retirement-ready");
                     resolvedAt = elapsed();
                     choices = found;
                     if (directMagnet == null || directMagnet.isEmpty()) {
@@ -773,10 +774,10 @@ final class TorrentEngine {
             if (!"idle".equals(status) || session != null || activePath != null) return false;
             if (cleanup != null) {
                 if (!cleanup.isDone()) return false;
-                try { if (!Boolean.TRUE.equals(cleanup.get())) return false; }
+                try { if (!cleanup.awaitClean(0, TimeUnit.MILLISECONDS)) return false; }
                 catch (Exception e) { return false; }
             }
-            removeRecursively(root);
+            if (!CacheRetirement.deleteTree(root)) return false;
             choiceId = "";
             choiceSnapshot.clear();
             return !root.exists();
@@ -803,29 +804,8 @@ final class TorrentEngine {
         choices = new ArrayList<>(); status = "idle"; currentId = ""; title = "";
         message = "Choose a title to begin"; error = ""; imdbId = "";
         // Stop and delete asynchronously, outside the UI/main thread.
-        if (previous != null) {
-            cleanup = new FutureTask<>(() -> {
-                try {
-                    previous.stop();
-                    if (oldPath != null) removeRecursively(oldPath);
-                    return oldPath == null || !oldPath.exists();
-                } catch (Throwable e) {
-                    // Never delete files that may still be owned by libtorrent.
-                    android.util.Log.w("IsmeTorrent", "Engine stop failed", e);
-                    return false;
-                }
-            });
-            Thread worker = new Thread(cleanup, "isme-torrent-cleanup");
-            worker.setDaemon(true);
-            worker.start();
-        } else if (oldPath != null) removeRecursively(oldPath);
+        if (previous != null || oldPath != null)
+            cleanup = CacheRetirement.start(previous == null ? null : previous::stop, oldPath);
     }
 
-    private static void removeRecursively(File file) {
-        if (file.isDirectory()) {
-            File[] children = file.listFiles();
-            if (children != null) for (File child : children) removeRecursively(child);
-        }
-        if (file.exists() && !file.delete()) android.util.Log.w("IsmeTorrent", "Cache removal failed: " + file.getName());
-    }
 }

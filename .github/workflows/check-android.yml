@@ -56,18 +56,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/check_toolchain.py --debug-apk build/app/outputs/flutter-apk/app-debug.apk
       - name: Verify compiled preview diagnostics and identify APK
-        if: github.ref == 'refs/heads/feature/event-driven-reads' || github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability'
+        if: github.ref == 'refs/heads/feature/cache-v2' || github.ref == 'refs/heads/feature/event-driven-reads' || github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability'
         shell: powershell
         run: |
           $apk = 'build/app/outputs/flutter-apk/app-debug.apk'
           python tools/check_toolchain.py --debug-apk $apk --dex-marker startup-tail --dex-marker read-breakdown --dex-marker pieceWaitMs= --dex-marker diskIoMs= --dex-marker lastDirectTimeoutAgeMs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if ($env:GITHUB_REF -eq 'refs/heads/feature/playback-scheduler-v2' -or $env:GITHUB_REF -eq 'refs/heads/feature/event-driven-reads') {
+          if ($env:GITHUB_REF -eq 'refs/heads/feature/playback-scheduler-v2' -or $env:GITHUB_REF -eq 'refs/heads/feature/event-driven-reads' -or $env:GITHUB_REF -eq 'refs/heads/feature/cache-v2') {
             python tools/check_toolchain.py --debug-apk $apk --dex-marker runtime-demand-disabled
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          if ($env:GITHUB_REF -eq 'refs/heads/feature/event-driven-reads') {
+          if ($env:GITHUB_REF -eq 'refs/heads/feature/event-driven-reads' -or $env:GITHUB_REF -eq 'refs/heads/feature/cache-v2') {
             python tools/check_toolchain.py --debug-apk $apk --dex-marker piece-notifications-enabled
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if ($env:GITHUB_REF -eq 'refs/heads/feature/cache-v2') {
+            python tools/check_toolchain.py --debug-apk $apk --dex-marker cache-retirement-ready
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           $sha = $env:GITHUB_SHA.Substring(0, 7)
@@ -107,6 +111,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           java -cp "$env:RUNNER_TEMP" gg.isme.tv.PieceReadSignalTest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test cache retirement ownership
+        shell: powershell
+        run: |
+          javac -d "$env:RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/CacheRetirement.java tools/CacheRetirementTest.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java -cp "$env:RUNNER_TEMP" gg.isme.tv.CacheRetirementTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test mobile network quality policy
         shell: powershell
         run: |
@@ -140,7 +151,7 @@ jobs:
         if: always()
         run: python tools/check_toolchain.py --clean
       - name: Upload verified Android preview APK
-        if: success() && (github.ref == 'refs/heads/feature/event-driven-reads' || github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability')
+        if: success() && (github.ref == 'refs/heads/feature/cache-v2' || github.ref == 'refs/heads/feature/event-driven-reads' || github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability')
         uses: actions/upload-artifact@v4
         with:
           name: ismegg-android-preview-debug
