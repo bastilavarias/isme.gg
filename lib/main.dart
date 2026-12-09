@@ -15,6 +15,7 @@ import 'series_page.dart';
 import 'platform_rail.dart';
 import 'mobile/mobile_home.dart';
 import 'support_menu.dart';
+import 'system_notice.dart';
 import 'home_sections.dart';
 import 'category_catalog.dart';
 import 'back_navigation.dart';
@@ -170,7 +171,7 @@ class _CinemaHomeState extends State<CinemaHome> {
   final search=TextEditingController();
   final homeScroll=ScrollController(keepScrollOffset:false);
   final homeNav=FocusNode(debugLabel:'Home'), searchNav=FocusNode(debugLabel:'Search'),
-    menuNav=FocusNode(debugLabel:'Menu'), heroFocus=FocusNode(debugLabel:'Hero watch');
+    menuNav=FocusNode(debugLabel:'Menu'), heroFocus=FocusNode(debugLabel:'Hero watch'), reportFocus=FocusNode(debugLabel:'Report seller');
   final movieNav=FocusNode(debugLabel:'Movies'),seriesNav=FocusNode(debugLabel:'TV Series'),animeNav=FocusNode(debugLabel:'Anime'),pinoyNav=FocusNode(debugLabel:'Pinoy');
   final myListNav=FocusNode(debugLabel:'My List');
   bool openingList=false;
@@ -225,6 +226,7 @@ class _CinemaHomeState extends State<CinemaHome> {
       if(menuNav.hasFocus){openNavMenu();return KeyEventResult.handled;}
     }
     if(key==LogicalKeyboardKey.arrowDown){
+      if(menuNav.hasFocus){reportFocus.requestFocus();return KeyEventResult.handled;}
       if(searching){searchPageKey.currentState?.focusKeyboard();}
       else{focusHero();}
       return KeyEventResult.handled;
@@ -411,14 +413,14 @@ class _CinemaHomeState extends State<CinemaHome> {
     await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>CinemaPlayer(movie:const Movie(id:'manual',title:'Media source'),engine:engine,history:widget.history,magnet:value)));
     if(mounted)setState((){});
   }
-  @override void dispose(){debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();pinoyNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();platformStatusFocus.dispose();super.dispose();}
+  @override void dispose(){debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();pinoyNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();reportFocus.dispose();platformStatusFocus.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final tv=engine.tv;
     final nav=Focus(canRequestFocus:false,onKeyEvent:navKeys,child:Container(
       decoration:tv?const BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0xF0000000),Color(0xB0000000),Colors.transparent])):null,
       padding:EdgeInsets.symmetric(horizontal:tv?40:16,vertical:10),
       child:Row(children:[
-        if(tv)const SizedBox(width:100,child:Wordmark()),
+        if(tv)Row(mainAxisSize:MainAxisSize.min,children:[const Wordmark(),const SizedBox(width:6),VersionPill(version:engine.appVersion)]),
         Expanded(child:Center(child:SingleChildScrollView(scrollDirection:Axis.horizontal,
           child:Row(mainAxisSize:MainAxisSize.min,children:[
             navButton('Home',homeNav,!searching&&section=='Home',()=>showSection('Home'),category:'Home'),
@@ -442,6 +444,12 @@ class _CinemaHomeState extends State<CinemaHome> {
       if(tv&&!searching)Positioned.fill(child:ambient()),
       Positioned.fill(child:Column(children:[
         nav,
+        Focus(canRequestFocus:false,onKeyEvent:(node,event){
+          if(!tv||event is! KeyDownEvent&&event is! KeyRepeatEvent)return KeyEventResult.ignored;
+          if(event.logicalKey==LogicalKeyboardKey.arrowUp){menuNav.requestFocus();return KeyEventResult.handled;}
+          if(event.logicalKey==LogicalKeyboardKey.arrowDown){if(searching){searchPageKey.currentState?.focusKeyboard();}else{focusHero();}return KeyEventResult.handled;}
+          return KeyEventResult.ignored;
+        },child:SystemNotice(tv:tv,reportFocus:reportFocus,onReport:()=>showReportProblem(context,engine,seller:true))),
         Expanded(child:searching?buildSearch(tv):KeyedSubtree(key:ValueKey('catalog:$section:${platform.key}'),child:buildHome(tv)))
       ]))
     ])))));

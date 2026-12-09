@@ -5,7 +5,7 @@
 ## Information
 - [Website](https://bastilavarias.github.io/isme.gg/): product features, supported device targets and category overview.
 - [Windows](https://bastilavarias.github.io/isme.gg/#windows): desktop catalog, navigation and playback controls.
-- [Built differently](https://bastilavarias.github.io/isme.gg/#technology): peer-to-peer delivery, local privacy and the native playback architecture.
+- [Source repository](https://github.com/bastilavarias/isme.gg): technical documentation and development.
 - [Source code](https://github.com/bastilavarias/isme.gg): Android, Android TV, Windows and website code.
 - [FAQ](https://bastilavarias.github.io/isme.gg/#faq): content availability, privacy, platform support and advertising.
 - [Project releases](https://github.com/bastilavarias/isme.gg/releases): available builds and release details.

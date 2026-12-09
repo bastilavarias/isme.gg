@@ -91,9 +91,10 @@ class WebsiteValidationTest(unittest.TestCase):
         self.assertEqual(html.count("Awwwwww... 🐕"), 2)
         self.assertNotIn("Play media you have permission to access.", html)
         self.assertIn('id="windows"', html)
-        self.assertIn('id="source"', html)
+        self.assertNotIn('id="source"', html)
         self.assertIn('href="https://github.com/bastilavarias/isme.gg"', html)
-        self.assertLess(html.index('id="windows"'), html.index('id="technology"'))
+        self.assertNotIn('id="technology"', html)
+        self.assertNotIn("Native playback</h3>", html)
         self.assertTrue((web / "assets/consumer.css").is_file())
         workflow = (web.parent / ".github/workflows/deploy-website.yml").read_text(encoding="utf-8")
         self.assertIn("consumer.css", workflow)
@@ -116,7 +117,7 @@ class WebsiteValidationTest(unittest.TestCase):
             self.assertIn("assets/navigation.js", html)
         self.assertEqual(menus[0], menus[1])
         self.assertEqual([label for label, _ in menus[0]],
-                         ["Download", "Features", "Explore", "Devices", "Source", "Compatibility", "FAQ"])
+                         ["Download", "Features", "Explore", "Devices", "Compatibility", "FAQ"])
 
 
 if __name__ == "__main__":

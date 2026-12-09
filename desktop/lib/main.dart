@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/app_preferences.dart';
 import 'package:ismegg/presence.dart';
+import 'package:ismegg/system_notice.dart';
 import 'package:ismegg/performance_recovery.dart';
 import 'package:ismegg/offline_downloads.dart';
 import 'package:ismegg/offline_ui.dart';
@@ -98,9 +99,11 @@ class _DesktopHomeState extends State<DesktopHome>{
     }
   }
   Future<void> playOffline(BuildContext context,String path)async{
+    if(requiredRelease!=null||knownRequired){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Update required. Return to Home to update isme.gg.')));return;}
     await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>DesktopLocalPlayer(path:path,prefs:widget.prefs)));
   }
   void openDownloads(){
+    if(requiredRelease!=null||knownRequired){unawaited(checkUpdates(quiet:true));return;}
     final manager=downloads;
     if (manager != null) {
       unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
@@ -129,6 +132,10 @@ class _DesktopHomeState extends State<DesktopHome>{
   int platformGeneration=0,metadataGeneration=0;
   String pageGenre='All';
   bool checkingUpdates=false,installingUpdate=false;
+  Timer? updateTimer;
+  DesktopRelease? requiredRelease;
+  DateTime? lastUpdateCheck;
+  bool get knownRequired=>DesktopUpdates.isUpgrade(DesktopUpdates.version,widget.prefs.getString(DesktopUpdates.requiredVersionKey)??'');
   bool get canOfferUpdate=>mounted&&!saving&&(ModalRoute.of(context)?.isCurrent??false);
   Future<void> updateOnStartup()async{
     if(!mounted||!DesktopUpdates.publicBuild)return;
@@ -215,15 +222,22 @@ class _DesktopHomeState extends State<DesktopHome>{
     }
     checkingUpdates=true;
     try{
-      final release=await DesktopUpdates.check();
-      if(!canOfferUpdate)return;
+      lastUpdateCheck=DateTime.now();
+      final release=requiredRelease??(knownRequired
+        ?await showDialog<DesktopRelease>(context:context,barrierDismissible:false,builder:(_)=>const DesktopRequiredCheckDialog())
+        :await DesktopUpdates.check());
+      if(!mounted)return;
       if(release==null){
+        await widget.prefs.remove(DesktopUpdates.requiredVersionKey);
+        if(!canOfferUpdate)return;
         if(!quiet)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('You are up to date.')));
         return;
       }
+      requiredRelease=release;
+      await widget.prefs.setString(DesktopUpdates.requiredVersionKey,release.version);
+      while(canOfferUpdate){
       final action=await showDialog<Object>(context:context,barrierDismissible:false,builder:(_)=>
         DesktopUpdateDialog(release:release,canInstall:DesktopUpdates.installedWindows&&release.verifiedDownload));
-      if(action==true){await launchUrl(release.url,mode:LaunchMode.externalApplication);}
       if(action is File){
         installingUpdate=true;
         try{
@@ -241,6 +255,8 @@ class _DesktopHomeState extends State<DesktopHome>{
           if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content:Text('Could not start the update installer. Please retry.')));
         }finally{installingUpdate=false;}
+      }
+      if(!mounted)return;
       }
     }catch(_){
       if(!quiet&&mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not check for updates.')));
@@ -354,7 +370,12 @@ class _DesktopHomeState extends State<DesktopHome>{
     readWatched();unawaited(loadRegional());unawaited(loadHome());
     unawaited(loadAnimeFallback());
     if(metadata.configured)unawaited(refreshMetadata());
-    if(DesktopUpdates.publicBuild)WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(updateOnStartup());});
+    if(DesktopUpdates.publicBuild){
+      WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(updateOnStartup());});
+      updateTimer=Timer.periodic(const Duration(seconds:15),(_){
+        if(mounted&&(requiredRelease!=null||knownRequired||lastUpdateCheck==null||DateTime.now().difference(lastUpdateCheck!)>=const Duration(minutes:15)))unawaited(checkUpdates(quiet:true));
+      });
+    }
   }
   Future<void> loadRegional()async{
     Future<List<Movie>> read(String name)async{
@@ -382,7 +403,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     }
   }
   @override void dispose(){
-    downloads?.dispose();DesktopPoster.dismissPreview();debounce?.cancel();
+    downloads?.dispose();DesktopPoster.dismissPreview();debounce?.cancel();updateTimer?.cancel();
     search.dispose();searchFocus.dispose();scroll.dispose();metadata.close();widget.catalog.close();super.dispose();
   }
   Future<void> loadHome()async{
@@ -471,6 +492,7 @@ class _DesktopHomeState extends State<DesktopHome>{
   }
   Future<void> play(Movie movie,{String episode=''})async{
     if(installingUpdate)return;
+    if(requiredRelease!=null||knownRequired){await checkUpdates(quiet:true);return;}
     DesktopPoster.dismissPreview();
     if(!DesktopNativeEngine.available){
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Prepare the native desktop engine to watch online.')));return;
@@ -479,7 +501,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>
       DesktopStreamPlayer(movie:movie,prefs:widget.prefs,library:library,episode:episode,
         loadEpisodes:movie.episodic&&catalog is CinemetaDesktopCatalog?()=>catalog.episodes(movie):null)));
-    if(mounted)setState(readWatched);
+    if(mounted){setState(readWatched);if(requiredRelease!=null||knownRequired)unawaited(checkUpdates(quiet:true));}
   }
   void details(Movie m){
     DesktopPoster.dismissPreview();searchFocus.unfocus();
@@ -686,7 +708,9 @@ class _DesktopHomeState extends State<DesktopHome>{
             const DesktopBrandMark(size:36),
             if(!compact)...[
               const SizedBox(width:10),
-              const Expanded(child:Text('isme.gg',style:TextStyle(fontSize:24,fontWeight:FontWeight.w800,letterSpacing:-.8))),
+              const Flexible(child:Text('isme.gg',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:20,fontWeight:FontWeight.w800,letterSpacing:-.8))),
+              const SizedBox(width:5),
+              const VersionPill(version:DesktopUpdates.version),
             ],
           ])))),
       if(!narrow)Align(alignment:compact?Alignment.center:Alignment.centerRight,
@@ -879,6 +903,8 @@ class _DesktopHomeState extends State<DesktopHome>{
       return Row(children:[
         rail(compact,narrow),
         Expanded(child:Column(children:[
+          if(compact)const Align(alignment:Alignment.centerLeft,child:Padding(padding:EdgeInsets.all(6),child:VersionPill(version:DesktopUpdates.version))),
+          SystemNotice(onReport:()=>launchUrl(Uri.parse('https://github.com/bastilavarias/isme.gg/issues/new'),mode:LaunchMode.externalApplication)),
           Expanded(child:NotificationListener<ScrollNotification>(
             onNotification:(notification){if(notification is ScrollStartNotification)DesktopPoster.dismissPreview();return false;},
             child:content())),

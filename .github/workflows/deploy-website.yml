@@ -44,7 +44,7 @@ jobs:
           mkdir -p site/assets/{screenshots,fonts,posters,platforms,brands} site/compatibility site/data
           cp web/index.html web/robots.txt web/sitemap.xml web/llms.txt site/
           cp web/compatibility/index.html site/compatibility/
-          cp web/data/compatibility.json site/data/
+          cp web/data/{compatibility,announcement}.json site/data/
           cp web/assets/brands/tcl.svg site/assets/brands/
           cp web/assets/{hero.js,releases.js,navigation.js,tmdb.svg,isme-p2p-preview.jpg,isme-orbital.svg,compatibility.js,layout.css,consumer.css} site/assets/
           cp web/assets/fonts/{nunito-latin.woff2,OFL.txt} site/assets/fonts/

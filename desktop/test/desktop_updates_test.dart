@@ -93,6 +93,19 @@ void main(){
       expect(await temp.exists(),isFalse);
     });
   });
+  testWidgets('required update has no skip and cannot be dismissed by system back',(tester)async{
+    await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>TextButton(
+      onPressed:()=>showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>
+        DesktopUpdateDialog(release:release(hash:'sha256:$digest',size:bytes.length)!,canInstall:false)),
+      child:const Text('Open')))));
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Update required'),findsOneWidget);
+    expect(find.text('Later'),findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopUpdateDialog),findsOneWidget);
+  });
   testWidgets('success dialog shows actual version and acknowledges on continue',(tester)async{
     var acknowledged=false;
     await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>TextButton(
