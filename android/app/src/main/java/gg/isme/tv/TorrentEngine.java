@@ -66,7 +66,7 @@ final class TorrentEngine {
     private boolean fastStartup, adaptiveBuffering;
     private long runtimeUrgentUntil, directReadMaxWaitMs;
     private static final long BUFFER_URGENCY_LEASE_MS = 6500;
-    private StartupPieceWindow startupWindow;
+    private StartupPieceWindow startupWindow, startupTail;
     private long startedAt, resolvedAt = -1, metadataAt = -1, readyAt = -1;
     private long usableBytes = -1, totalBytes = -1, inspectedVideoBytes = -1, allocatedVideoBytes = 0;
     private boolean sourceTooLargeForStorage;
@@ -394,7 +394,11 @@ final class TorrentEngine {
         fileOffset = files.fileOffset(picked);
         movieLength = files.fileSize(picked);
         handle.setSequentialRange(Math.toIntExact(fileOffset / pieceLength));
-        if (fastStartup) scheduleStartupLocked(0);
+        if (fastStartup) {
+            if (StartupPieceWindow.mayNeedTail(files.fileName(picked)))
+                startupTail = StartupPieceWindow.tail(fileOffset, movieLength, pieceLength);
+            scheduleStartupLocked(0);
+        }
         status = "buffering";
         message = "Waiting for verified initial data";
     }
@@ -419,6 +423,21 @@ final class TorrentEngine {
                     missing++;
                 }
             }
+            // Retain a small, lower-priority end-of-file hint while startup
+            // moves between reads. A real requested range always wins.
+            if (fastStartup && startupTail != null) {
+                int tailMissing = 0;
+                for (long p = startupTail.first; p <= startupTail.last; p++) {
+                    int index = (int)p;
+                    if (!next.covers(index) && !handle.havePiece(index)) {
+                        handle.setPieceDeadline(index, StartupPieceWindow.TAIL_DEADLINE_MS +
+                            (startupTail.last - index) * StartupPieceWindow.DEADLINE_STEP_MS);
+                        tailMissing++;
+                    }
+                }
+                android.util.Log.d("IsmeDirect", "startup-tail first=" + startupTail.first +
+                    " last=" + startupTail.last + " missing=" + tailMissing + " elapsedMs=" + elapsed());
+            }
             android.util.Log.d("IsmeDirect", (fastStartup ? "startup-window" : "buffer-window") + " first=" + next.first +
                 " last=" + next.last + " missing=" + missing + " elapsedMs=" + elapsed());
         } catch (RuntimeException | LinkageError failure) {
@@ -433,6 +452,7 @@ final class TorrentEngine {
     private void finishStartupLocked() {
         if (!fastStartup) return;
         fastStartup = false;
+        startupTail = null;
         clearPriorityWindowLocked();
         android.util.Log.d("IsmeDirect", "startup-window-finished elapsedMs=" + elapsed());
     }
@@ -542,32 +562,57 @@ final class TorrentEngine {
             }
             int count = (int)Math.min((long)requested, size - position);
             int received = 0;
-            long deadline = android.os.SystemClock.elapsedRealtime() + 35000;
-            file.seek(position);
-            while (received < count) {
-                long absolute = offset + position + received;
-                int piece = Math.toIntExact(absolute / pieceSize);
-                int chunk = Math.min(count - received, pieceSize - (int)(absolute % pieceSize));
-                while (true) {
-                    synchronized (lock) {
-                        if (token != sequence || epoch != directReadEpoch || torrent != handle || !torrent.isValid())
-                            throw new IOException("Playback changed");
-                        if (torrent.havePiece(piece)) break;
-                        if (fastStartup || runtimeUrgentUntil != 0) scheduleStartupLocked(position + received);
+            long readStart = android.os.SystemClock.elapsedRealtime();
+            long deadline = readStart + 35000;
+            long pieceWaitMs = 0, diskIoMs = 0;
+            int missingPieces = 0;
+            try {
+                long seekStart = android.os.SystemClock.elapsedRealtime();
+                file.seek(position);
+                diskIoMs += android.os.SystemClock.elapsedRealtime() - seekStart;
+                while (received < count) {
+                    long absolute = offset + position + received;
+                    int piece = Math.toIntExact(absolute / pieceSize);
+                    int chunk = Math.min(count - received, pieceSize - (int)(absolute % pieceSize));
+                    long waitStart = android.os.SystemClock.elapsedRealtime();
+                    boolean wasMissing = false;
+                    try {
+                        while (true) {
+                            synchronized (lock) {
+                                if (token != sequence || epoch != directReadEpoch || torrent != handle || !torrent.isValid())
+                                    throw new IOException("Playback changed");
+                                if (torrent.havePiece(piece)) break;
+                                wasMissing = true;
+                                if (fastStartup || runtimeUrgentUntil != 0) scheduleStartupLocked(position + received);
+                            }
+                            if (android.os.SystemClock.elapsedRealtime() >= deadline)
+                                throw new IOException("Media data deadline exceeded");
+                            Thread.sleep(125);
+                        }
+                    } finally {
+                        pieceWaitMs += android.os.SystemClock.elapsedRealtime() - waitStart;
+                        if (wasMissing) missingPieces++;
                     }
-                    if (android.os.SystemClock.elapsedRealtime() >= deadline)
-                        throw new IOException("Media data deadline exceeded");
-                    Thread.sleep(125);
+                    synchronized (lock) {
+                        if (token != sequence || epoch != directReadEpoch || torrent != handle)
+                            throw new IOException("Playback changed");
+                        long diskStart = android.os.SystemClock.elapsedRealtime();
+                        try { file.readFully(data, received, chunk); }
+                        finally { diskIoMs += android.os.SystemClock.elapsedRealtime() - diskStart; }
+                    }
+                    received += chunk;
                 }
-                synchronized (lock) {
-                    if (token != sequence || epoch != directReadEpoch || torrent != handle)
-                        throw new IOException("Playback changed");
-                    file.readFully(data, received, chunk);
+                nextOffset = position + received;
+                return received;
+            } finally {
+                long totalMs = android.os.SystemClock.elapsedRealtime() - readStart;
+                if (totalMs >= 1000) {
+                    android.util.Log.d("IsmeDirect", "read-breakdown offset=" + position +
+                        " requested=" + count + " received=" + received +
+                        " missingPieces=" + missingPieces + " pieceWaitMs=" + pieceWaitMs +
+                        " diskIoMs=" + diskIoMs + " totalMs=" + totalMs);
                 }
-                received += chunk;
             }
-            nextOffset = position + received;
-            return received;
         }
 
         @Override public void close() throws IOException {
@@ -665,6 +710,7 @@ final class TorrentEngine {
         adaptiveBuffering = false;
         runtimeUrgentUntil = 0;
         startupWindow = null;
+        startupTail = null;
         SessionManager previous = session;
         File oldPath = activePath;
         activePath = null;
