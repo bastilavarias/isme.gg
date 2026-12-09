@@ -29,7 +29,7 @@ final class SubtitleSupport {
                 reset();
                 lastGeneration = generation;
             }
-            if (imdb.equals(lastImdb)) return publicTracks(rows);
+            if (imdb.equals(lastImdb) && rows.length() > 0) return publicTracks(rows);
             requestRevision = revision;
         }
         {
@@ -37,15 +37,17 @@ final class SubtitleSupport {
                 "https://opensubtitles-v3.strem.io/subtitles/"+(imdb.contains(":")?"series":"movie")+"/" + imdb + ".json", 2 * 1024 * 1024);
             JSONArray incoming = data.optJSONArray("subtitles");
             JSONArray valid = new JSONArray();
+            java.util.HashSet<String> seenUrls = new java.util.HashSet<>();
             if (incoming != null) for (int i = 0; i < incoming.length() && valid.length() < 150; i++) {
                 JSONObject item = incoming.optJSONObject(i);
                 if (item != null && allowed(item.optString("url")) &&
-                    item.optString("lang").matches("[a-z]{2,3}")) valid.put(item);
+                    item.optString("lang").matches("[a-z]{2,3}") &&
+                    seenUrls.add(item.optString("url"))) valid.put(item);
             }
             synchronized (this) {
                 if (requestRevision != revision) throw new IOException("Stale subtitle request");
                 // Keep stable IDs if another request already populated this media.
-                if (!imdb.equals(lastImdb)) {
+                if (!imdb.equals(lastImdb) || rows.length() == 0) {
                     rows = valid;
                     lastImdb = imdb;
                 }
@@ -93,7 +95,7 @@ final class SubtitleSupport {
                 }
             }
         } finally { connection.disconnect(); }
-        String raw = buffer.toString("UTF-8").replace("\r\n", "\n").replace("\r", "\n");
+        String raw = buffer.toString("UTF-8").replaceFirst("^\uFEFF", "").replace("\r\n", "\n").replace("\r", "\n");
         String vtt = raw.startsWith("WEBVTT") ? raw : "WEBVTT\n\n" + raw;
         Pattern time = Pattern.compile("(\\d{2}:\\d{2}:\\d{2})[,.](\\d{3})");
         Matcher m = time.matcher(vtt);

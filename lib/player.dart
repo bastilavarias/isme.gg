@@ -240,7 +240,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     // the next episode. Native preparation is consumed by its exact ID.
     setState((){
       _movie=next;resume=widget.history.position(next);lastPosition=resume;
-      lastAdvance=DateTime.now();sources=[];requestedQuality=null;subtitleSession.reset();lastControl=null;lastBottom=null;
+      lastAdvance=DateTime.now();sources=[];requestedQuality=null;manualSubtitleChoice=null;subtitleSession.reset();lastControl=null;lastBottom=null;
       _resetNext();_transitioning=false;wantsPlayback=true;
     });
     await start();
@@ -352,7 +352,14 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   final subtitleSession=SubtitleSession();
   int? get captionId=>subtitleSession.selectedId;
   ActivePlaybackSource? activePlaybackSource;
-  String get activeSubtitleLabel=>captionId==null?'Off':(subtitleSession.selectedLabel?.isNotEmpty==true?subtitleSession.selectedLabel!:'Subtitle');
+  String get activeSubtitleLabel {
+    if(captionId!=null)return subtitleSession.selectedLabel??'Subtitle';
+    final track=player?.activeSubtitle;
+    if(track==null||track.id=='no'||track.id=='auto')return 'Off';
+    final label=[track.title,track.language].whereType<String>().where((s)=>s.isNotEmpty).join(' · ');
+    return label.isEmpty?'Embedded subtitle':label;
+  }
+  Map<String,dynamic>? manualSubtitleChoice;
   bool settingsOpen=false;
   String? audioChoice, recommendedAudioId;
   int audioRevision=0;
@@ -734,6 +741,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       final failure=state['error']?.toString();
       if(state['status']=='error'&&failure!=null&&storageFailureMessage(failure)!=null){
         recoverRuntime(PlaybackFailure(PlaybackFault.internal,failure));
+      }else if(state['status']=='error'&&failure!=null&&wantsPlayback&&
+          (c.value.isBuffering||playerClockStalled)){
+        // A failed media session is not a decoder failure. Recover only when
+        // playback is affected; an already buffered segment may still play.
+        recoverRuntime(PlaybackFailure(classifyPlaybackError(failure),failure));
       }else if((diagnostics||(c.value.isBuffering&&peersChanged))&&mounted){
         setState((){});
       }
@@ -746,7 +758,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     debugPrint('IsmePlayback: runtime recovery generation=$generation category=$lastFault');
     final fault=classifyPlaybackError(failure);
     if(!decoderPolicy.native)decoderPolicy.compatibilityFallbackPending=false;
-    if(decoderPolicy.fallback(fault:fault,decoderStage:player is NativeCinemaDecoder,attempts:recovery.total,remember:failure is! TimeoutException)){
+    // Network/data stalls should use the source recovery budget, not burn the
+    // one decoder compatibility attempt. Preserve fallback on renderer errors.
+    if(fault==PlaybackFault.incompatible&&decoderPolicy.fallback(fault:fault,decoderStage:player is NativeCinemaDecoder,attempts:recovery.total,remember:failure is! TimeoutException)){
       if(kDebugMode)debugPrint('IsmePlayback: runtime fallback to Compatibility');
       final reuse=ReadyDecoderSession.capture(nativeState,_movie.id,manual:widget.magnet.isNotEmpty,source:source);
       unawaited(start(index:source,resetBudget:false,decoderRetry:true,reuse:reuse));return;
@@ -902,24 +916,49 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     catch(e){if(!closed&&identical(c,player))recoverRuntime(e);}
   }
   bool samePlayer(CinemaDecoder c,int n)=>active(n)&&identical(c,player);
+  Future<bool> applyExternalSubtitle(CinemaDecoder c,int revision,Map<String,dynamic> track,{bool Function()? skipIf}) =>
+    subtitleSession.select(revision,track['id'] as int,widget.engine.caption,label:subtitleTrackLabel(track),
+      attach:c.nativeSubtitles?(text)async{
+        if(skipIf?.call()==true)throw StateError('Preferred embedded subtitle already active');
+        await c.attachSubtitle(text,subtitleTrackLabel(track),track['lang']?.toString()??'');
+      }:null);
   Future<void> autoSubtitles(CinemaDecoder c,int n) async{
     final revision=subtitleSession.begin();
     final language=subtitleLanguage;
-    if(language=='off'||widget.magnet.isNotEmpty)return;
+    if(!samePlayer(c,n))return;
+    c.startSubtitles(language);
+    if(language=='off')return;
     bool valid()=>samePlayer(c,n)&&subtitleSession.isCurrent(revision);
-    try{
-      final tracks=await widget.engine.subtitles();
+    final manual=manualSubtitleChoice;
+    if(manual!=null&&manual['embedded']==true&&c.nativeSubtitles){
+      final match=c.embeddedSubtitles.where((t)=>t.title==manual['name']&&t.language==manual['lang']).firstOrNull;
+      if(match!=null){try{await c.selectSubtitle(match.id);if(valid())setState((){});return;}catch(_){if(!valid())return;}}
+    }
+    if(widget.magnet.isNotEmpty)return;
+    bool preferredActive(){
+      final track=c.activeSubtitle;
+      return track!=null&&preferredEmbeddedSubtitle([track],language);
+    }
+    if(manual==null&&preferredActive())return;
+    List<Map<String,dynamic>> tracks=[];
+    for(var attempt=0;attempt<2;attempt++){
       if(!valid())return;
-      for(final track in subtitleCandidates(tracks,language).take(3)){
-        try{
-          final id=track['id'] as int;
-          if(!valid())return;
-          final applied=await subtitleSession.select(revision,id,widget.engine.caption,label:subtitleTrackLabel(track));
-          if(applied&&valid())setState((){});
-          return;
-        }catch(_){if(!valid())return;}
-      }
-    }catch(_){if(kDebugMode)debugPrint('IsmePlayback: auto subtitles unavailable');}
+      try{tracks=await widget.engine.subtitles();if(tracks.isNotEmpty)break;}catch(_){if(!valid())return;}
+      if(attempt==0)await Future<void>.delayed(const Duration(seconds:2));
+    }
+    if(!valid())return;
+    final ranked=subtitleCandidates(tracks,language);
+    final exact=manual!=null&&manual['embedded']!=true?ranked.where((t)=>t['name']==manual['name']&&t['lang']==manual['lang']).firstOrNull:null;
+    if(exact==null&&preferredActive())return;
+    final candidates=[if(exact!=null)exact,...ranked.where((t)=>t!=exact)];
+    for(final track in candidates.take(3)){
+      if(!valid())return;
+      if(track!=exact&&preferredActive())return;
+      try{
+        if(await applyExternalSubtitle(c,revision,track,skipIf:track==exact?null:preferredActive)&&valid()){setState((){});return;}
+      }catch(_){if(!valid())return;}
+    }
+    if(valid()&&kDebugMode)debugPrint('IsmePlayback: auto external subtitles unavailable; embedded fallback retained');
   }
   void notice(String message){
     if(mounted&&!closed)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message)));
@@ -938,15 +977,19 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     final c=player;final n=generation;if(c==null||settingsOpen)return;
     hide?.cancel();
     // Show a focusable menu immediately, while provider discovery runs.
-    final tracksFuture=widget.engine.subtitles();
+    final tracksFuture=widget.magnet.isEmpty?widget.engine.subtitles():Future.value(<Map<String,dynamic>>[]);
     try {
       final choice=await settingsDialog<Map<String,dynamic>>((ctx)=>ListenableBuilder(
         listenable:subtitleSession,builder:(_,__)=>SimpleDialog(
         title:const Text('Subtitles'),children:[
           Padding(padding:const EdgeInsets.fromLTRB(24,0,24,8),child:Text('Active: $activeSubtitleLabel')),
           TextButton(autofocus:true,onPressed:()=>Navigator.pop(ctx,{'id':-2}),child:Text('Subtitle size: ${subtitleSizes[subtitleSize]}')),
+          TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-3}),child:const Text('Automatic')),
+          if(c.nativeSubtitles&&c.embeddedSubtitles.isNotEmpty)const Padding(padding:EdgeInsets.all(8),child:Text('Embedded subtitles')),
+          for(final track in c.embeddedSubtitles)TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-4,'trackId':track.id,'name':track.title,'lang':track.language,'embedded':true}),
+            child:Text([if(c.activeSubtitle?.id==track.id)'✓',track.title??'Track ${track.id}',track.language??''].join(' · '))),
           TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-1,'lang':'off'}),child:Row(mainAxisSize:MainAxisSize.min,children:[
-            if(captionId==null)const Icon(Icons.check,size:18),const SizedBox(width:6),const Text('Off'),
+            if(activeSubtitleLabel=='Off')const Icon(Icons.check,size:18),const SizedBox(width:6),const Text('Off'),
           ])),
           FutureBuilder<List<Map<String,dynamic>>>(future:tracksFuture,builder:(_,snapshot){
             if(snapshot.hasError)return const Padding(padding:EdgeInsets.all(16),child:Text('Subtitles unavailable'));
@@ -965,13 +1008,26 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       final id=choice['id'] as int;
       if(id==-2){await chooseSubtitleSize();return;}
       final revision=subtitleSession.begin();
-      final applied=id<0?subtitleSession.clear(revision):
-        await subtitleSession.select(revision,id,widget.engine.caption,label:subtitleTrackLabel(choice));
+      if(id==-3){
+        manualSubtitleChoice=null;
+        subtitleSession.clear(revision);
+        if(subtitleLanguage=='off')await widget.history.prefs.setString(AppPreferences.subtitleLanguageKey,'eng');
+        if(samePlayer(c,n)&&subtitleSession.isCurrent(revision))unawaited(autoSubtitles(c,n));
+        return;
+      }
+      bool applied;
+      if(id==-1||id==-4){
+        await c.selectSubtitle(id==-1?'no':choice['trackId'] as String);
+        applied=subtitleSession.clear(revision);
+      }else{
+        applied=await applyExternalSubtitle(c,revision,choice);
+      }
       if(applied&&samePlayer(c,n)&&subtitleSession.isCurrent(revision)){
+        manualSubtitleChoice=id==-1?null:Map<String,dynamic>.of(choice);
         setState((){});
         debugPrint('IsmePlayback: subtitle selection applied generation=$n');
         await widget.history.prefs.setString(AppPreferences.subtitleLanguageKey,
-          id<0?'off':AppPreferences.language(choice['lang']?.toString()));
+          id==-1?'off':AppPreferences.language(choice['lang']?.toString()));
       }
     }catch(_){if(samePlayer(c,n))notice('Subtitles unavailable.');}
     finally{if(samePlayer(c,n))showControls();}
@@ -1159,7 +1215,12 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       'Transport':transport,
       if(!widget.engine.tv&&nativeState['qualityPolicy'] is String)'Quality preference':nativeState['qualityPolicy'] as String,
       if(adaptiveBuffering)'Adaptive buffer':'${startupBufferTargetMs} ms target / ${startupBufferHoldMs} ms hold',
-      if(adaptiveBuffering)'Buffer urgency / stalls':'$bufferUrgent / $rebufferCount',
+      if(adaptiveBuffering)'Buffer urgency':'$bufferUrgent',
+      'Rebuffer events':'$rebufferCount',
+      'Download rate':nativeState['downloadSpeed'] is num?'${((nativeState['downloadSpeed'] as num)/1024).round()} KiB/s':'—',
+      'Subtitle renderer':player?.nativeSubtitles==true?'Native Cinema':'Flutter overlay',
+      'Embedded tracks':'${player?.embeddedSubtitles.length??0}',
+      'Subtitle active':activeSubtitleLabel,
       'Phase':phase,'Attempts':'${recovery.total}/${RecoveryBudget.maxTotalAttempts}',
       'Last error':lastFault,'Engine':nativeState['status']?.toString()??'—',
       if(lastFailureDetail!=null)'Failure detail':lastFailureDetail!,
@@ -1351,8 +1412,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             unawaited(seek(x<MediaQuery.sizeOf(context).width/2?-10:10));
           },
           child:fillPicture?ClipRect(child:SizedBox.expand(child:FittedBox(fit:BoxFit.cover,
-            child:SizedBox(width:c.value.size.width>0?c.value.size.width:16,height:c.value.size.height>0?c.value.size.height:9,child:c.surface())))):
-            Center(child:AspectRatio(aspectRatio:c.value.aspectRatio,child:c.surface()))),
+            child:SizedBox(width:c.value.size.width>0?c.value.size.width:16,height:c.value.size.height>0?c.value.size.height:9,child:c.surface(subtitleFontSize:captionFontSize))))):
+            Center(child:AspectRatio(aspectRatio:c.value.aspectRatio,child:c.surface(subtitleFontSize:captionFontSize)))),
         if(busy||leaving)loadingView(caption:loadingCaption,pose:mascotPose,percentage:mascotProgress,showPeers:true),
         if(error!=null&&!leaving)Center(child:Padding(padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
           PlaybackMascot(pose:IsmePlaybackPose.failed,size:(MediaQuery.sizeOf(context).height*.22).clamp(48.0,120.0).toDouble()),

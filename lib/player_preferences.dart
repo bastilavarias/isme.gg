@@ -1,5 +1,16 @@
 import 'package:video_player/video_player.dart';
 import 'app_preferences.dart';
+import 'automatic_subtitles.dart';
+import 'package:media_kit/media_kit.dart' show SubtitleTrack;
+
+/// A full preferred-language embedded track is stronger evidence of sync
+/// than an external result matched only by title or episode.
+bool preferredEmbeddedSubtitle(List<SubtitleTrack> tracks, String language) {
+  if (language == 'off') return false;
+  final preferred = language == 'auto' ? 'eng' : AutomaticSubtitles.normalize(language);
+  return tracks.any((t) => t.id!='auto'&&t.id!='no'&&t.id.isNotEmpty&&AutomaticSubtitles.languageOf(t) == preferred &&
+    !RegExp(r'\b(forced|commentary|signs|songs|karaoke)\b', caseSensitive:false).hasMatch(t.title ?? ''));
+}
 
 /// Match the original cinema player's language preference and explicit Off.
 List<Map<String,dynamic>> subtitleCandidates(List<Map<String,dynamic>> tracks, String language) {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:media_kit_video/media_kit_video.dart' as mv;
 import 'package:video_player/video_player.dart';
+import 'automatic_subtitles.dart';
 
 /// Preserve the existing cinema player's value contract and controls across
 /// both native decoders. No decoder-specific UI is exposed by this adapter.
@@ -18,7 +19,13 @@ abstract class CinemaDecoder extends ValueNotifier<VideoPlayerValue>{
   bool isAudioTrackSupportAvailable();
   Future<List<VideoAudioTrack>> getAudioTracks();
   Future<void> selectAudioTrack(String id);
-  Widget surface();
+  Widget surface({double? subtitleFontSize});
+  List<mk.SubtitleTrack> get embeddedSubtitles => const [];
+  mk.SubtitleTrack? get activeSubtitle => null;
+  bool get nativeSubtitles => false;
+  void startSubtitles(String language) {}
+  Future<void> selectSubtitle(String id) async {}
+  Future<void> attachSubtitle(String text, String label, String language) async {}
   Future<void>? get firstFrame=>null;
   Future<void> release();
 }
@@ -38,7 +45,7 @@ class CompatibilityDecoder extends CinemaDecoder{
   @override bool isAudioTrackSupportAvailable()=>controller.isAudioTrackSupportAvailable();
   @override Future<List<VideoAudioTrack>> getAudioTracks()=>controller.getAudioTracks();
   @override Future<void> selectAudioTrack(String id)=>controller.selectAudioTrack(id);
-  @override Widget surface()=>VideoPlayer(controller);
+  @override Widget surface({double? subtitleFontSize})=>VideoPlayer(controller);
   @override Future<void> release()async{
     if(_released)return;
     _released=true;controller.removeListener(_sync);
@@ -56,6 +63,7 @@ class NativeCinemaDecoder extends CinemaDecoder{
     try{
       _video=mv.VideoController(_player,configuration:const mv.VideoControllerConfiguration(
         enableHardwareAcceleration:true));
+      _subtitles=AutomaticSubtitles.forPlayer(_player);
       _errors=_player.stream.error.listen((_) {
         if(!_released)value=value.copyWith(errorDescription:'Native Cinema decoder error');
       });
@@ -73,6 +81,7 @@ class NativeCinemaDecoder extends CinemaDecoder{
   final bool tv;
   late final mk.Player _player;
   late final mv.VideoController _video;
+  late final AutomaticSubtitles _subtitles;
   StreamSubscription<String>? _errors;
   StreamSubscription<mk.PlayerLog>? _videoLogs;
   Timer? _sample;
@@ -102,7 +111,7 @@ class NativeCinemaDecoder extends CinemaDecoder{
       await Future<void>.delayed(const Duration(milliseconds:60));
     }
     if(_released)throw StateError('Decoder released');
-    // Android's existing external caption overlay stays the single renderer.
+    // Arm the shared subtitle coordinator only after playback adoption.
     await _player.setSubtitleTrack(mk.SubtitleTrack.no());
     if(_released)throw StateError('Decoder released');
     _initialized=true;_sync();
@@ -127,11 +136,22 @@ class NativeCinemaDecoder extends CinemaDecoder{
     await _player.setAudioTrack(track);
   }
   @override Future<void> get firstFrame=>_video.waitUntilFirstFrameRendered;
-  @override Widget surface()=>mv.Video(controller:_video,controls:mv.NoVideoControls,
-    wakelock:false,fit:BoxFit.contain);
+  @override bool get nativeSubtitles=>true;
+  @override List<mk.SubtitleTrack> get embeddedSubtitles=>_released?const []:_player.state.tracks.subtitle.where((t)=>t.id!='auto'&&t.id!='no'&&t.id.isNotEmpty).toList();
+  @override mk.SubtitleTrack? get activeSubtitle=>_released?null:_player.state.track.subtitle;
+  @override void startSubtitles(String language)=>_subtitles.start(language:language);
+  @override Future<void> selectSubtitle(String id)async{
+    if(_released)throw StateError('Decoder released');
+    if(id!='no'&&id!='auto'&&!embeddedSubtitles.any((t)=>t.id==id))throw StateError('Subtitle track no longer available');
+    await _subtitles.select(id);
+  }
+  @override Future<void> attachSubtitle(String text,String label,String language)=>_subtitles.selectExternal(mk.SubtitleTrack.data(text,title:label,language:language));
+  @override Widget surface({double? subtitleFontSize})=>mv.Video(controller:_video,controls:mv.NoVideoControls,
+    wakelock:false,fit:BoxFit.contain,subtitleViewConfiguration:mv.SubtitleViewConfiguration(
+      style:TextStyle(fontSize:subtitleFontSize??17,height:1.25,color:Colors.white,backgroundColor:const Color(0xCC000000))));
   @override Future<void> release()async{
     if(_released)return;
     _released=true;_sample?.cancel();
-    try{await _videoLogs?.cancel();await _errors?.cancel();await _player.dispose();}finally{super.dispose();}
+    try{await _videoLogs?.cancel();await _errors?.cancel();await _subtitles.dispose().timeout(const Duration(seconds:3));}finally{try{await _player.dispose();}finally{super.dispose();}}
   }
 }

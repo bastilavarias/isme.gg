@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:video_player/video_player.dart';
 import 'package:ismegg/player_preferences.dart';
 import 'package:ismegg/app_preferences.dart';
+import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 
 void main() {
   final subtitles = <Map<String,dynamic>>[
@@ -17,6 +18,13 @@ void main() {
         [1, 3, 0, 2]);
     expect(subtitleCandidates(subtitles, 'off'), isEmpty);
     expect(subtitleCandidates([], 'eng'), isEmpty);
+  });
+  test('preferred full embedded track should not be replaced by title-only external match', () {
+    expect(preferredEmbeddedSubtitle([SubtitleTrack('1','English forced','eng')],'eng'),isFalse);
+    expect(preferredEmbeddedSubtitle([SubtitleTrack('2','English SDH','en-US')],'eng'),isTrue);
+    expect(preferredEmbeddedSubtitle([SubtitleTrack('3','Tagalog','tgl')],'fil'),isTrue);
+    expect(preferredEmbeddedSubtitle([SubtitleTrack('2','English','eng')],'fil'),isFalse);
+    expect(preferredEmbeddedSubtitle([SubtitleTrack.no(),SubtitleTrack.auto()],'eng'),isFalse);
   });
   test('Filipino preference recognizes Tagalog language aliases', () {
     expect(subtitleCandidates([{'id': 1, 'lang': 'eng'}, {'id': 2, 'lang': 'tgl'}], 'fil').first['id'], 2);

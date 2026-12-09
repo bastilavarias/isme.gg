@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:video_player/video_player.dart';
 
-/// External captions are display state, not part of the video controller.
+/// External captions are validated once per selection and either rendered by
+/// the compatibility overlay or attached to the native decoder.
 /// A new playback generation invalidates requests and their per-media cache.
 class SubtitleSession extends ChangeNotifier {
   int _revision = 0;
@@ -31,17 +32,22 @@ class SubtitleSession extends ChangeNotifier {
     return true;
   }
 
-  Future<bool> select(int revision, int id, Future<String> Function(int) fetch, {String? label}) async {
+  Future<bool> select(int revision, int id, Future<String> Function(int) fetch, {String? label, Future<void> Function(String)? attach}) async {
     if (!isCurrent(revision)) return false;
+    final raw = attach != null ? await fetch(id) : null;
     final cached = _cache[id];
-    final file = cached ?? WebVTTCaptionFile(await fetch(id));
+    final file = raw != null ? WebVTTCaptionFile(raw) : (cached ?? WebVTTCaptionFile(await fetch(id)));
     if (!isCurrent(revision)) return false;
     if (file.captions.isEmpty) throw const FormatException('Empty subtitles');
     if (cached == null) {
       if (_cache.length >= 4) _cache.remove(_cache.keys.first);
       _cache[id] = file;
     }
-    _active = file;
+    if (attach != null) {
+      await attach(raw!);
+      if (!isCurrent(revision)) return false;
+    }
+    _active = attach == null ? file : null;
     selectedId = id;
     selectedLabel = label;
     notifyListeners();

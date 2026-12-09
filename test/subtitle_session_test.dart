@@ -74,6 +74,33 @@ void main() {
     expect(session.selectedLabel,isNull);
   });
 
+  test('native caption attachment validates data and suppresses overlay', () async {
+    final session = SubtitleSession();
+    String? attached;
+    expect(await session.select(session.begin(), 1, (_) async => vtt('Native'), label:'English',
+      attach:(text) async {attached=text;}), isTrue);
+    expect(attached, contains('Native'));
+    expect(session.selectedLabel,'English');
+    expect(session.textAt(position),isEmpty);
+    await expectLater(session.select(session.begin(),2,(_) async => vtt('Failure'),
+      attach:(_) async => throw StateError('Decoder rejected subtitle')),throwsStateError);
+    expect(session.selectedId,1);
+    session.dispose();
+  });
+
+  test('stale subtitle download never attaches to native decoder', () async {
+    final session = SubtitleSession();
+    final delayed = Completer<String>();
+    var attached = false;
+    final pending = session.select(session.begin(),1,(_) => delayed.future,
+      attach:(_) async {attached=true;});
+    session.clear(session.begin());
+    delayed.complete(vtt('Stale'));
+    expect(await pending,isFalse);
+    expect(attached,isFalse);
+    session.dispose();
+  });
+
   test('reset during download drops stale response', () async {
     final session = SubtitleSession();
     final delayed = Completer<String>();
