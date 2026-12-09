@@ -67,6 +67,7 @@ final class TorrentEngine {
     private long runtimeUrgentUntil, directReadMaxWaitMs;
     private static final long BUFFER_URGENCY_LEASE_MS = 6500;
     private StartupPieceWindow startupWindow;
+    private final PlaybackDemandScheduler playbackDemands = new PlaybackDemandScheduler();
     private long startedAt, resolvedAt = -1, metadataAt = -1, readyAt = -1;
     private long usableBytes = -1, totalBytes = -1, inspectedVideoBytes = -1;
     private String failureStage = "", failureType = "";
@@ -383,7 +384,7 @@ final class TorrentEngine {
     private void scheduleStartupLocked(long position) {
         expireBufferUrgencyLocked();
         if (fastStartup && elapsed() >= 110000) finishStartupLocked();
-        if ((!fastStartup && runtimeUrgentUntil == 0) || handle == null || !handle.isValid()) return;
+        if (!fastStartup || handle == null || !handle.isValid()) return;
         try {
             int piece = Math.toIntExact((fileOffset + position) / pieceLength);
             if (startupWindow != null && startupWindow.covers(piece)) return;
@@ -416,19 +417,55 @@ final class TorrentEngine {
         DesktopPlatform.Log.d("IsmeDirect", "startup-window-finished elapsedMs=" + elapsed());
     }
 
+    private final PlaybackDemandScheduler.Target playbackTarget = new PlaybackDemandScheduler.Target() {
+        public boolean available(int piece) { return handle.havePiece(piece); }
+        public void setDeadline(int piece, int milliseconds) { handle.setPieceDeadline(piece, milliseconds); }
+        public void resetDeadline(int piece) { handle.resetPieceDeadline(piece); }
+    };
+
+    private void scheduleReadLocked(Object reader, long position) {
+        if (fastStartup) scheduleStartupLocked(position);
+        if (fastStartup || !adaptiveBuffering || handle == null || !handle.isValid()) return;
+        try {
+            playbackDemands.request(reader, fileOffset, movieLength, pieceLength, position, playbackTarget);
+        } catch (RuntimeException | LinkageError failure) {
+            disablePlaybackDemandsLocked(failure);
+        }
+    }
+
+    private void releaseReadLocked(Object reader, long token, long epoch, TorrentHandle torrent) {
+        if (token != sequence || epoch != directReadEpoch || torrent != handle || !adaptiveBuffering) return;
+        try {
+            playbackDemands.release(reader, fileOffset, movieLength, pieceLength, playbackTarget);
+        } catch (RuntimeException | LinkageError failure) {
+            disablePlaybackDemandsLocked(failure);
+        }
+    }
+
+    private void disablePlaybackDemandsLocked(Throwable failure) {
+        // Keep the existing verified sequential path when native hints fail.
+        adaptiveBuffering = false;
+        runtimeUrgentUntil = 0;
+        try { if (handle != null && handle.isValid()) handle.clearPieceDeadlines(); }
+        catch (RuntimeException | LinkageError ignored) { }
+        playbackDemands.clear();
+        DesktopPlatform.Log.w("IsmeDirect", "runtime-demand-disabled type=" + failure.getClass().getSimpleName());
+    }
+
     private void clearPriorityWindowLocked() {
         try {
-            if (startupWindow != null && handle != null && handle.isValid()) handle.clearPieceDeadlines();
+            if ((startupWindow != null || playbackDemands.hasDeadlines()) && handle != null && handle.isValid()) handle.clearPieceDeadlines();
         } catch (RuntimeException | LinkageError ignored) {
             DesktopPlatform.Log.w("IsmeDirect", "priority-window-clear-failed");
         }
         startupWindow = null;
+        playbackDemands.clear();
     }
 
     private void expireBufferUrgencyLocked() {
         if (runtimeUrgentUntil != 0 && DesktopPlatform.elapsedRealtime() >= runtimeUrgentUntil) {
             runtimeUrgentUntil = 0;
-            if (!fastStartup) clearPriorityWindowLocked();
+            // Runtime deadlines follow reader demand, not the urgency lease.
         }
     }
 
@@ -439,7 +476,7 @@ final class TorrentEngine {
             expireBufferUrgencyLocked();
             boolean wasUrgent = runtimeUrgentUntil != 0;
             runtimeUrgentUntil = urgent ? DesktopPlatform.elapsedRealtime() + BUFFER_URGENCY_LEASE_MS : 0;
-            if (!urgent && wasUrgent && !fastStartup) clearPriorityWindowLocked();
+            // A healthy player still benefits from a bounded runtime window.
             if (urgent != wasUrgent)
                 DesktopPlatform.Log.d("IsmeDirect", "buffer-urgency=" + urgent);
         }
@@ -577,38 +614,42 @@ final class TorrentEngine {
                 if (position >= size || requested == 0) return 0;
                 if (position != nextOffset)
                     torrent.setSequentialRange(Math.toIntExact((offset + position) / pieceSize));
-                if (fastStartup || runtimeUrgentUntil != 0) scheduleStartupLocked(position);
+                if (fastStartup) scheduleStartupLocked(position);
             }
             int count = (int)Math.min((long)requested, size - position);
             int received = 0;
             long deadline = DesktopPlatform.elapsedRealtime() + 35000;
-            file.seek(position);
-            while (received < count) {
-                long absolute = offset + position + received;
-                int piece = Math.toIntExact(absolute / pieceSize);
-                int chunk = Math.min(count - received, pieceSize - (int)(absolute % pieceSize));
-                while (true) {
-                    synchronized (lock) {
-                        if (token != sequence || epoch != directReadEpoch || torrent != handle || !torrent.isValid())
-                            throw new IOException("Playback changed");
-                        if (torrent.havePiece(piece)) break;
-                        durablePieces.clear(piece);
-                        if (fastStartup || runtimeUrgentUntil != 0) scheduleStartupLocked(position + received);
+            try {
+                file.seek(position);
+                while (received < count) {
+                    long absolute = offset + position + received;
+                    int piece = Math.toIntExact(absolute / pieceSize);
+                    int chunk = Math.min(count - received, pieceSize - (int)(absolute % pieceSize));
+                    while (true) {
+                        synchronized (lock) {
+                            if (token != sequence || epoch != directReadEpoch || torrent != handle || !torrent.isValid())
+                                throw new IOException("Playback changed");
+                            scheduleReadLocked(this, position + received);
+                            if (torrent.havePiece(piece)) break;
+                            durablePieces.clear(piece);
+                        }
+                        if (DesktopPlatform.elapsedRealtime() >= deadline)
+                            throw new IOException("Media data deadline exceeded");
+                        Thread.sleep(125);
                     }
-                    if (DesktopPlatform.elapsedRealtime() >= deadline)
-                        throw new IOException("Media data deadline exceeded");
-                    Thread.sleep(125);
+                    ensureDiskVisible(torrent, piece, token, epoch, deadline);
+                    synchronized (lock) {
+                        if (token != sequence || epoch != directReadEpoch || torrent != handle || !torrent.havePiece(piece))
+                            throw new IOException("Playback changed or piece lost");
+                        file.readFully(data, received, chunk);
+                    }
+                    received += chunk;
                 }
-                ensureDiskVisible(torrent, piece, token, epoch, deadline);
-                synchronized (lock) {
-                    if (token != sequence || epoch != directReadEpoch || torrent != handle || !torrent.havePiece(piece))
-                        throw new IOException("Playback changed or piece lost");
-                    file.readFully(data, received, chunk);
-                }
-                received += chunk;
+                nextOffset = position + received;
+                return received;
+            } finally {
+                synchronized (lock) { releaseReadLocked(this, token, epoch, torrent); }
             }
-            nextOffset = position + received;
-            return received;
         }
 
         @Override public void close() throws IOException {
@@ -657,6 +698,7 @@ final class TorrentEngine {
         fastStartup = false;
         adaptiveBuffering = false;
         runtimeUrgentUntil = 0;
+        playbackDemands.clear();
         startupWindow = null;
         durablePieces.clear();
         SessionManager previous = session;

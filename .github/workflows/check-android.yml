@@ -85,6 +85,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           java -cp "$env:RUNNER_TEMP" gg.isme.tv.StartupPieceWindowTest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test runtime playback demand scheduler
+        shell: powershell
+        run: |
+          javac -d "$env:RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/PlaybackDemandScheduler.java tools/PlaybackDemandSchedulerTest.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java -cp "$env:RUNNER_TEMP" gg.isme.tv.PlaybackDemandSchedulerTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test mobile network quality policy
         shell: powershell
         run: |
