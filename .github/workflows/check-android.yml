@@ -55,6 +55,8 @@ jobs:
           & .\tools\setup-windows.ps1 -SkipPull -BuildOnly -JdkDir "$env:JAVA_HOME"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/check_toolchain.py --debug-apk build/app/outputs/flutter-apk/app-debug.apk
+      - name: Verify ExoPlayer-only Android package
+        run: python -c "import zipfile; z=zipfile.ZipFile('build/app/outputs/flutter-apk/app-debug.apk'); assert not any(n.endswith('/libmpv.so') for n in z.namelist()), 'Retired libmpv decoder bundled in Android preview'"
       - name: Test native storage budget
         shell: powershell
         run: |

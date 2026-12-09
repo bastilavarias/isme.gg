@@ -26,6 +26,10 @@ PlaybackFault classifyPlaybackError(Object error) {
       text.contains('not enough free device storage')) {
     return PlaybackFault.internal;
   }
+  // A timed-out initialization/seek is not proof of unsupported hardware.
+  if (text.contains('timeout') || text.contains('timed out') || text.contains('deadline')) {
+    return PlaybackFault.transient;
+  }
   if (text.contains('decoder') || text.contains('unsupported') ||
       text.contains('mediacodecvideorenderer') || text.contains('no_exceeds_capabilities') ||
       text.contains('unrecognizedinputformat') || text.contains('no playable video')) {

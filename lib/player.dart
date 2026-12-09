@@ -8,7 +8,6 @@ import 'playback_device_profile.dart';
 import 'media_identity.dart';
 import 'cinema_decoder.dart';
 import 'decoder_policy.dart';
-import 'decoder_session.dart';
 import 'playback_screen_guard.dart';
 import 'playback_mascot.dart';
 import 'playback_loading_caption.dart';
@@ -259,8 +258,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Map<String,dynamic> audio={}, nativeState={};
   late final PlaybackCore playbackCore=PlaybackCore(health:widget.engine.sourceHealth);
   RecoveryBudget get recovery=>playbackCore.recovery;
-  DecoderPolicy get decoderPolicy=>playbackCore.decoderPolicy;
-  bool decoderStage=false, explicitSource=false;
+  bool explicitSource=false;
   String? requestedQuality;
   double playbackRate=1,playbackVolume=100;
   bool fillPicture=false;
@@ -500,7 +498,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     lastFailureDetail='$detail; stage=$stage; type=$type; selectedBytes=${number(storage is Map?storage['selectedBytes']:null)}; freeBytes=${number(storage is Map?storage['usableBytes']:null)}; reserveBytes=${number(storage is Map?storage['reserveBytes']:null)}; metadataMs=${number(timings is Map?timings['metadataMs']:null)}';
     if(kDebugMode)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup phase=$phase category=$lastFault attempt=${recovery.total} elapsedMs=${startupClock.elapsedMilliseconds} $lastFailureDetail');
   }
-  Future<void> start({int index=0,bool resetBudget=true,bool manual=false,bool decoderRetry=false,ReadyDecoderSession? reuse}) async {
+  Future<void> start({int index=0,bool resetBudget=true,bool manual=false}) async {
     if(closed||!mounted)return;
     final old=pending;
     final n=++generation;
@@ -509,8 +507,6 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       explicitSource=manual;recovery.reset();
       deviceProfile=PlaybackDeviceProfile.choose(tv:widget.engine.tv,lowRam:widget.engine.lowRam,
         ramMiB:widget.engine.ramMiB,emulator:widget.engine.emulator,memoryPressure:widget.engine.memoryPressure);
-      decoderPolicy.resetAutomatic(emulator:widget.engine.emulator,
-        compatibilityPreferred:widget.engine.preferCompatibilityForSession||deviceProfile.preferCompatibility);
       lastFault='none';lastFailureDetail=null;if(player==null&&widget.engine.tv)wantsPlayback=_foreground;
     }
     syncPlaybackScreen(wantsPlayback);
@@ -523,12 +519,12 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     }
     if(!active(n))return;
     final cancel=Completer<void>();cancellation=cancel;
-    final job=load(n,index,cancel,decoderRetry:decoderRetry,reuse:old==null?reuse:null);
+    final job=load(n,index,cancel);
     pending=job;
     await job;
     if(identical(pending,job))pending=null;
   }
-  Future<void> load(int n,int index,Completer<void> cancel,{bool decoderRetry=false,ReadyDecoderSession? reuse}) async {
+  Future<void> load(int n,int index,Completer<void> cancel) async {
     final previous=player;
     if(previous!=null){
       rememberPosition(previous);
@@ -538,11 +534,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     var candidate=index;
     final overall=DateTime.now().add(PlaybackCore.recoveryWindow);
     while(active(n)){
-      recovery.record(candidate,decoderRetry:decoderRetry);
-      decoderRetry=false;
+      recovery.record(candidate);
       startupClock..reset()..start();
-      decoderStage=false;
-      transport=DecoderPolicy.transportFor(native:decoderPolicy.native);
+      transport=DecoderPolicy.androidTransport;
       fastStartup=DecoderPolicy.fastStartupFor(transport);
       adaptiveBuffering=DecoderPolicy.adaptiveBufferingFor(transport);
       bufferUrgent=false;rebufferSince=null;rebufferCount=0;startupBufferTargetMs=startupBufferHoldMs=0;
@@ -553,21 +547,12 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         ramMiB:widget.engine.ramMiB,emulator:widget.engine.emulator,memoryPressure:widget.engine.memoryPressure);
       setState((){source=candidate;phase=recovery.total>1?'Recovering playback':'Preparing media';progress=0;nativeState={};});
       try{
-        final existing=reuse;reuse=null;
-        await attempt(n,candidate,cancel,overall,reuse:existing);
+        await attempt(n,candidate,cancel,overall);
         return;
       }catch(e){
         if(!active(n))return;
         logFault(e);
         final fault=classifyPlaybackError(e);
-        if(!decoderPolicy.native)decoderPolicy.compatibilityFallbackPending=false;
-        if(DateTime.now().isBefore(overall)&&decoderPolicy.fallback(fault:fault,decoderStage:decoderStage,attempts:recovery.total,remember:e is! TimeoutException)){
-          if(kDebugMode)debugPrint('IsmePlayback: Native Cinema fallback to Compatibility');
-          decoderRetry=true;
-          reuse=ReadyDecoderSession.capture(nativeState,_movie.id,manual:widget.magnet.isNotEmpty,source:candidate);
-          setState(()=>phase='Recovering playback');
-          continue;
-        }
         if(fault==PlaybackFault.transient)recordSourceHealth(false);
         final storage=nativeState['storage'];
         final sourceRejected=storageFailureMessage(e)!=null&&storage is Map&&storage['sourceTooLarge']==true;
@@ -591,32 +576,15 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       }
     }
   }
-  Future<void> attempt(int n,int index,Completer<void> cancel,DateTime overall,{ReadyDecoderSession? reuse}) async {
+  Future<void> attempt(int n,int index,Completer<void> cancel,DateTime overall) async {
     final deadline=DateTime.now().add(const Duration(seconds:65));
-    Map<String,dynamic>? initialState;
-    if(reuse!=null&&!decoderPolicy.native&&reuse.source==index){
-      try{
-        final current=await cancellable(widget.engine.status(),cancel);
-        if(!active(n))return;
-        if(reuse.matches(current,_movie.id,manual:widget.magnet.isNotEmpty,direct:transport=='direct')){
-          initialState=current;
-          // The existing HTTP session never enabled direct startup priorities.
-          // Do not wait for or claim acceleration flags it does not have.
-          fastStartup=false;adaptiveBuffering=false;
-          if(kDebugMode)debugPrint('IsmePlayback: decoder fallback reused ready media session');
-        }
-      }catch(_){if(!active(n))return;}
-    }
     if(!active(n))return;
-    if(initialState==null){
-      await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering,
-        sourceKey:widget.magnet.isEmpty?sourceKey(sources,index):null,
-        refreshSourceOrder:!widget.engine.tv&&widget.magnet.isEmpty&&sources.isEmpty&&recovery.total==1&&index==0);
-    }
+    await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering,
+      sourceKey:widget.magnet.isEmpty?sourceKey(sources,index):null,
+      refreshSourceOrder:!widget.engine.tv&&widget.magnet.isEmpty&&sources.isEmpty&&recovery.total==1&&index==0);
     while(active(n)){
       if(DateTime.now().isAfter(deadline)||DateTime.now().isAfter(overall))throw const PlaybackFailure(PlaybackFault.transient,'Media readiness deadline exceeded');
-      final Map<String,dynamic> state=initialState??await cancellable<Map<String,dynamic>>(widget.engine.status(),cancel);
-      initialState=null;
+      final state=await cancellable<Map<String,dynamic>>(widget.engine.status(),cancel);
       if(!active(n))return;
       nativeState=state;
       final status=state['status'];
@@ -627,19 +595,16 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           throw const PlaybackFailure(PlaybackFault.internal,'Playback identity mismatch');
         }
         nativeReadyMs=startupClock.elapsedMilliseconds;
+        if(kDebugMode){
+          final timing=state['timing'];
+          if(timing is Map)debugPrint('IsmePlayback: nativeTiming resolvedMs=${timing['resolvedMs']} metadataMs=${timing['metadataMs']} readyMs=${timing['readyMs']}');
+        }
         setState(()=>phase='Validating stream');
         final path=state['streamUrl'] as String?;
         if(path==null||!path.startsWith('/stream/video'))throw const PlaybackFailure(PlaybackFault.internal,'Invalid media endpoint');
-        final uri=widget.engine.url(path);
-        final direct=transport=='direct';
         final directUri=Uri.tryParse(state['directUri']?.toString()??'');
-        if(direct&&(directUri==null||directUri.scheme!='content'||!directUri.host.endsWith('.directmedia'))){
+        if(directUri==null||directUri.scheme!='content'||!directUri.host.endsWith('.directmedia')){
           throw const PlaybackFailure(PlaybackFault.internal,'Native Direct unavailable');
-        }
-        if(!direct&&!decoderPolicy.native){
-          await cancellable(widget.engine.probe(uri),cancel);
-          if(!active(n))return;
-          probeMs=startupClock.elapsedMilliseconds;
         }
         setState(()=>phase='Initializing player');
         if(kDebugMode)debugPrint('IsmePlayback: transport=$transport stage=initialize attempt=${recovery.total} sourceIndex=$index selectedBytes=${state['bytes']} readyMs=$nativeReadyMs probeMs=$probeMs');
@@ -651,20 +616,15 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           const supportHints=['HARDWARE','SUPPORTED','LIMITED','UNKNOWN'];
           debugPrint('IsmePlayback: codecHint=${codecs.contains(codec)?codec:'UNKNOWN'} codecSupportHint=${supportHints.contains(support)?support:'UNKNOWN'}');
         }
-        decoderStage=true;
-        final CinemaDecoder c=decoderPolicy.native
-          ?NativeCinemaDecoder(uri,widget.engine.headers,tv:widget.engine.tv,cacheMiB:deviceProfile.cacheMiB)
-          :CompatibilityDecoder(direct?VideoPlayerController.contentUri(directUri!,
-            videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:!widget.engine.tv,mixWithOthers:_mediaLease)):
-            VideoPlayerController.networkUrl(uri,httpHeaders:widget.engine.headers,
-              videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:!widget.engine.tv,mixWithOthers:_mediaLease)));
+        final CinemaDecoder c=ExoPlayerDecoder(VideoPlayerController.contentUri(directUri,
+          videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:!widget.engine.tv,mixWithOthers:_mediaLease)));
         bool adopted=false;
         try{
           await cancellable(c.initialize().timeout(PlaybackCore.decoderOpenTimeout),cancel);
           if(!active(n))return;
           initializedMs=startupClock.elapsedMilliseconds;
           // Unsupported optional controls must not make an otherwise
-          // playable source fail when the compatibility decoder is adopted.
+          // playable source fail when the Media3 decoder is adopted.
           if(playbackRate!=1){
             try{await cancellable(c.setRate(playbackRate),cancel);}
             catch(_){if(!active(n))return;playbackRate=1;}
@@ -674,10 +634,15 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             catch(_){if(!active(n))return;playbackVolume=100;}
           }
           if(!active(n))return;
-          if(fastStartup&&direct&&!adaptiveBuffering)await cancellable(finishPriority(c),cancel);
+          if(fastStartup&&!adaptiveBuffering)await cancellable(finishPriority(c),cancel);
           if(!active(n))return;
           final resuming=resume>Duration.zero&&resume<c.value.duration;
-          if(resuming)await cancellable(c.seekTo(resume),cancel);
+          if(resuming){
+            final seekClock=Stopwatch()..start();
+            if(kDebugMode)debugPrint('IsmePlayback: resume seekStartMs=${startupClock.elapsedMilliseconds} targetMs=${resume.inMilliseconds}');
+            await cancellable(c.seekTo(resume).timeout(const Duration(seconds:15)),cancel);
+            if(kDebugMode)debugPrint('IsmePlayback: resume seekCompleteMs=${seekClock.elapsedMilliseconds}');
+          }
           if(!active(n))return;
           if(adaptiveBuffering)await prepareAdaptiveBuffer(c,n,cancel,overall,resuming);
           if(!active(n))return;
@@ -695,22 +660,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             }
           }
           if(!active(n))return;
-          final frame=c.firstFrame;
-          setState((){player=c;playerStartupPosition=c.value.position;waitingForPlayerFrame=frame!=null;playerClockStalled=false;
+          setState((){player=c;playerStartupPosition=c.value.position;waitingForPlayerFrame=false;playerClockStalled=false;
             activePlaybackSource=ActivePlaybackSource.fromState(state);
             source=activePlaybackSource?.index??index;busy=false;phase='Playing';});
           adopted=true;
           unawaited(_updateMediaSession(c));
-          if(frame!=null)unawaited(frame.timeout(const Duration(seconds:45)).then<void>((_){
-            if(samePlayer(c,n)){
-              setState((){firstFrameMs=startupClock.elapsedMilliseconds;waitingForPlayerFrame=false;});
-              if(kDebugMode)debugPrint('IsmePlayback: decoder=cinema firstFrameMs=$firstFrameMs');
-            }
-          },onError:(Object _,StackTrace __){
-            // Fall back to observed progress if a decoder cannot report a frame.
-            // The existing watchdog still handles actual playback stalls.
-            if(samePlayer(c,n))setState(()=>waitingForPlayerFrame=false);
-          }));
           syncPlaybackScreen(wantsPlayback);
           lastPosition=c.value.position;playbackCore.progress.reset(lastPosition);
           saveTimer=Timer.periodic(const Duration(seconds:15),(_){final current=player;if(current!=null)unawaited(save(current));});
@@ -733,16 +687,17 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       debugPrint('IsmePlayback: recovery trigger=player-error generation=$n');
       recoverRuntime(v.errorDescription??'Playback error');return;
     }
+    if(firstFrameMs==null&&c.renderedFrameObserved){
+      firstFrameMs=startupClock.elapsedMilliseconds;
+      if(kDebugMode)debugPrint('IsmePlayback: decoder=exo firstFrameObservedMs=$firstFrameMs');
+      if(firstAdvanceMs!=null)startupClock.stop();
+    }
     playbackCore.progress.observe(v.position,playing:wantsPlayback);
     if(v.position!=lastPosition){
       if(firstAdvanceMs==null&&wantsPlayback&&v.isPlaying&&v.position>lastPosition){
         firstAdvanceMs=startupClock.elapsedMilliseconds;
         recordSourceHealth(true);
-        if(decoderPolicy.confirmCompatibilityPlayback()){
-          widget.engine.preferCompatibilityForSession=true;
-          if(kDebugMode)debugPrint('IsmePlayback: confirmed compatibility preference for this app session');
-        }
-        if(c.firstFrame==null||firstFrameMs!=null)startupClock.stop();
+        if(firstFrameMs!=null)startupClock.stop();
         if(fastStartup&&adaptiveBuffering)unawaited(finishPriority(c));
         if(kDebugMode)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup adaptiveBuffering=$adaptiveBuffering result=playing attempt=${recovery.total} readyMs=$nativeReadyMs probeMs=$probeMs initializedMs=$initializedMs playMs=$playRequestedMs firstAdvanceMs=$firstAdvanceMs startupBufferTargetMs=$startupBufferTargetMs startupBufferHoldMs=$startupBufferHoldMs');
       }
@@ -790,14 +745,6 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     watchdog?.cancel();logFault(failure);
     debugPrint('IsmePlayback: runtime recovery generation=$generation category=$lastFault');
     final fault=classifyPlaybackError(failure);
-    if(!decoderPolicy.native)decoderPolicy.compatibilityFallbackPending=false;
-    // Network/data stalls should use the source recovery budget, not burn the
-    // one decoder compatibility attempt. Preserve fallback on renderer errors.
-    if(fault==PlaybackFault.incompatible&&decoderPolicy.fallback(fault:fault,decoderStage:player is NativeCinemaDecoder,attempts:recovery.total,remember:failure is! TimeoutException)){
-      if(kDebugMode)debugPrint('IsmePlayback: runtime fallback to Compatibility');
-      final reuse=ReadyDecoderSession.capture(nativeState,_movie.id,manual:widget.magnet.isNotEmpty,source:source);
-      unawaited(start(index:source,resetBudget:false,decoderRetry:true,reuse:reuse));return;
-    }
     if(fault==PlaybackFault.transient)recordSourceHealth(false);
     final next=nextSource(fault);
     if(next!=null){unawaited(start(index:next,resetBudget:false));return;}
@@ -827,7 +774,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     }
   }
   Future<void> save(CinemaDecoder c) async {
-    if(widget.magnet.isEmpty&&c.value.isInitialized){try{await widget.history.save(_movie,c.value.position,c.value.duration);}catch(_){}}
+    if(widget.magnet.isEmpty&&c.value.isInitialized){
+      final position=c.value.hasError?resume:c.value.position;
+      try{await widget.history.save(_movie,position,c.value.duration);}catch(_){}
+    }
   }
   // Manual dismissal and idle timeout share the same animated visibility
   // state. Restore focus to the video so invisible buttons cannot be used.
@@ -955,17 +905,13 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   bool samePlayer(CinemaDecoder c,int n)=>active(n)&&identical(c,player);
   Future<bool> applyExternalSubtitle(CinemaDecoder c,int revision,Map<String,dynamic> track,{bool Function()? skipIf}) =>
     subtitleSession.select(revision,track['id'] as int,widget.engine.caption,label:subtitleTrackLabel(track),
-      attach:c.nativeSubtitles?(text)async{
-        if(skipIf?.call()==true)throw StateError('Preferred embedded subtitle already active');
-        await c.attachSubtitle(text,subtitleTrackLabel(track),track['lang']?.toString()??'');
-      }:null,beforeOverlay:c.nativeSubtitles?null:()async{
+      beforeOverlay:()async{
         if(skipIf?.call()==true)throw StateError('Preferred embedded subtitle already active');
         await c.suspendEmbeddedSubtitles();
       });
   Future<bool> applyLocalSubtitle(CinemaDecoder c,int revision,String text)=>
     subtitleSession.select(revision,-5,(_)async=>text,label:'Local subtitle',
-      attach:c.nativeSubtitles?(data)=>c.attachSubtitle(data,'Local subtitle',''):null,
-      beforeOverlay:c.nativeSubtitles?null:c.suspendEmbeddedSubtitles);
+      beforeOverlay:c.suspendEmbeddedSubtitles);
   Future<void> autoSubtitles(CinemaDecoder c,int n) async{
     final revision=subtitleSession.begin();
     final language=subtitleLanguage;
@@ -1266,12 +1212,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       'Resolve / metadata': '${ms(timings is Map?timings['resolvedMs']:null)} / ${ms(timings is Map?timings['metadataMs']:null)}',
       'Ready / probe / init': '${ms(nativeReadyMs)} / ${ms(probeMs)} / ${ms(initializedMs)}',
       'Play / first advance': '${ms(playRequestedMs)} / ${ms(firstAdvanceMs)}',
-      if(decoderPolicy.native)'First rendered frame':ms(firstFrameMs),
+      'First rendered frame (observed)':ms(firstFrameMs),
       'Free / reserved': '${mib(storage is Map?storage['usableBytes']:null)} / ${mib(storage is Map?storage['reserveBytes']:null)}',
       'Selected / allocated': '${mib(storage is Map?storage['selectedBytes']:null)} / ${mib(storage is Map?storage['allocatedBytes']:null)}',
-      'Decoder':decoderPolicy.native?'Native Cinema / libmpv':'Compatibility / ExoPlayer',
+      'Decoder':'ExoPlayer / Media3',
       'Device profile':deviceProfile.label,
-      if(decoderPolicy.native)'Decoder cache target':'${deviceProfile.cacheMiB} MiB',
       'Device RAM':'${widget.engine.ramMiB} MiB',
       'Available RAM':memoryMetrics['availableMiB'] is num?'${memoryMetrics['availableMiB']} MiB':'—',
       'Memory pressure':widget.engine.memoryPressure?'Yes':'No',
@@ -1283,10 +1228,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       if(adaptiveBuffering)'Buffer urgency':'$bufferUrgent',
       'Rebuffer events':'$rebufferCount',
       'Download rate':nativeState['downloadSpeed'] is num?'${((nativeState['downloadSpeed'] as num)/1024).round()} KiB/s':'—',
-      'Subtitle renderer':player?.nativeSubtitles==true?'Native Cinema':'Media3 cues / Flutter overlay',
+      'Subtitle renderer':'Media3 cues / Flutter overlay',
       'Embedded tracks':'${player?.embeddedSubtitles.length??0}',
       'Subtitle active':activeSubtitleLabel,
-      'Phase':phase,'Attempts':'${recovery.total}/${RecoveryBudget.maxTotalAttempts}',
+      'Phase':phase,'Attempts':'${recovery.total}/${RecoveryBudget.maxAttempts}',
       'Last error':lastFault,'Engine':nativeState['status']?.toString()??'—',
       if(lastFailureDetail!=null)'Failure detail':lastFailureDetail!,
       'Resolution':v==null?'—':'${v.size.width.round()} × ${v.size.height.round()}',

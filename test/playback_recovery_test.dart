@@ -70,6 +70,7 @@ void main() {
     expect(classifyPlaybackError('HTTP 403'), PlaybackFault.internal);
     expect(classifyPlaybackError('Not enough free device storage for playback'), PlaybackFault.internal);
     expect(classifyPlaybackError('unsupported decoder'), PlaybackFault.incompatible);
+    expect(classifyPlaybackError('TimeoutException: decoder initialization'), PlaybackFault.transient);
     expect(classifyPlaybackError('PlatformException(VideoError, MediaCodecVideoRenderer error)'), PlaybackFault.incompatible);
     expect(classifyPlaybackError('format_supported=NO_EXCEEDS_CAPABILITIES'), PlaybackFault.incompatible);
     expect(safePlaybackDetail('MediaCodecVideoRenderer error https://example.com/private'), 'mediacodecvideorenderer');

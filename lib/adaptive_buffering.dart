@@ -3,7 +3,9 @@ import 'dart:math' as math;
 /// Best-effort startup guard and runtime low-buffer hysteresis. Values are
 /// experimental tuning knobs, not a throughput guarantee.
 class AdaptiveBufferPolicy {
-  static const maxStartupHoldMs=8000;
+  // Media3 handles its own rebuffering. The optional extra guard must not
+  // turn a healthy decoder start into an eight-second artificial delay.
+  static const maxStartupHoldMs=2000;
   static const lowBufferMs=2500;
   static const recoveredBufferMs=6000;
 

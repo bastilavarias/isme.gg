@@ -1,7 +1,6 @@
 import 'playback_recovery.dart';
 import 'player_quality.dart';
 import 'source_health.dart';
-import 'decoder_policy.dart';
 
 /// Platform-neutral playback policy. The UI, renderer, native transport, and
 /// lifecycle remain adapters; both Windows and Android use this decision path.
@@ -9,7 +8,6 @@ class PlaybackCore {
   PlaybackCore({SourceHealth? health}):health=health??SourceHealth();
   final SourceHealth health;
   final recovery=RecoveryBudget();
-  final decoderPolicy=DecoderPolicy();
   final progress=PlaybackProgress();
   static const recoveryWindow=Duration(minutes:4);
   static const decoderOpenTimeout=Duration(seconds:45);

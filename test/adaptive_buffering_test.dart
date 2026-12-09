@@ -20,7 +20,8 @@ void main(){
       AdaptiveBufferPolicy.shouldHold(elapsedMs:elapsed,aheadMs:ahead,targetMs:6000,
         remainingMs:remaining,buffering:buffering);
     expect(hold(0,2000),isTrue);
-    expect(hold(8000,2000,buffering:true),isFalse);
+    expect(hold(1999,2000,buffering:true),isTrue);
+    expect(hold(2000,2000,buffering:true),isFalse);
     expect(hold(0,6000),isFalse);
     expect(hold(0,500,remaining:500),isFalse);
     expect(hold(0,0,remaining:0),isFalse);

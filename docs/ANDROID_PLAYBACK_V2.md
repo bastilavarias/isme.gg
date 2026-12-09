@@ -1,4 +1,6 @@
-# Native Cinema experimental Android playback
+# Android playback reliability — ExoPlayer
+
+Current preview: Android phone and TV use ExoPlayer (Media3) exclusively through Native Direct. Libmpv is retained on Windows only; Android no longer bundles its video libraries. Source recovery stays bounded; no second decoder is attempted. Fast startup and adaptive buffering are automatic, with the optional additional startup guard capped at two seconds. Embedded subtitles use the Media3 bridge; external/local captions use the existing overlay. Startup diagnostics distinguish provider/metadata/readiness, decoder init, resume seek, observed rendered buffer and progress. The observed frame counter is sampled and not an exact render timestamp. Older experimental settings remain absent. The history below describes the earlier dual-decoder preview.
 
 Branch: android/playback-v2, based on stable main. Existing app layout, DPAD, external subtitle service, history, next episode preparation, storage limits, screen guard and ExoPlayer compatibility behavior remain in place.
 

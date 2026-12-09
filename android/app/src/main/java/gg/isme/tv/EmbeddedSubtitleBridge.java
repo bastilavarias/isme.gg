@@ -61,6 +61,8 @@ final class EmbeddedSubtitleBridge {
     private static String id(int group,int track){return group+":"+track;}
     private static Map<String,Object> snapshot(ExoPlayer p){
         Map<String,Object> data=new HashMap<>();
+        DecoderCounters counters=p.getVideoDecoderCounters();
+        if(counters!=null){counters.ensureUpdated();data.put("renderedFrames",counters.renderedOutputBufferCount);}
         List<Map<String,Object>> tracks=new ArrayList<>();
         List<Tracks.Group> groups=p.getCurrentTracks().getGroups();
         String selected="no";

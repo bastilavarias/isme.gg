@@ -99,7 +99,7 @@ class NativeEngine {
   late final Uri origin;
   late final String token;
   bool tv = false;
-  bool emulator=false,preferCompatibilityForSession=false;
+  bool emulator=false;
   bool lowRam=false,memoryPressure=false;
   int ramMiB=0;
   String appVersion='';
