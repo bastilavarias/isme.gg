@@ -1,5 +1,6 @@
 """Validate the shared Android toolchain and detect tracked checkout mutations."""
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -76,12 +77,26 @@ def check_debug_apk(path):
         raise ValueError("Debug APK is missing native libraries:\n" + "\n".join(sorted(missing)))
 
 
+def check_apk_markers(path, markers):
+    missing = set(markers)
+    with ZipFile(path) as apk:
+        for name in apk.namelist():
+            if re.fullmatch(r"classes\d*\.dex", name):
+                dex = apk.read(name)
+                missing = {marker for marker in missing if marker.encode("ascii") not in dex}
+    if missing:
+        raise ValueError("APK is missing expected DEX strings: " + ", ".join(sorted(missing)))
+    with open(path, "rb") as stream:
+        print("Verified APK SHA256:", hashlib.file_digest(stream, "sha256").hexdigest())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--github-output", action="store_true")
     parser.add_argument("--check-flutter", action="store_true")
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--debug-apk", type=Path)
+    parser.add_argument("--dex-marker", action="append", default=[])
     args = parser.parse_args()
     pins = check_gradle()
     if args.check_flutter:
@@ -90,6 +105,10 @@ def main():
         check_clean()
     if args.debug_apk:
         check_debug_apk(args.debug_apk)
+        if args.dex_marker:
+            check_apk_markers(args.debug_apk, args.dex_marker)
+    elif args.dex_marker:
+        parser.error('--dex-marker requires --debug-apk')
     if args.github_output:
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as stream:
             for field, value in pins.items():

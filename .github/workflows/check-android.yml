@@ -55,6 +55,20 @@ jobs:
           & .\tools\setup-windows.ps1 -SkipPull -BuildOnly -JdkDir "$env:JAVA_HOME"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/check_toolchain.py --debug-apk build/app/outputs/flutter-apk/app-debug.apk
+      - name: Verify compiled preview diagnostics and identify APK
+        if: github.ref == 'refs/heads/android/playback-reliability'
+        shell: powershell
+        run: |
+          $apk = 'build/app/outputs/flutter-apk/app-debug.apk'
+          python tools/check_toolchain.py --debug-apk $apk --dex-marker startup-tail --dex-marker read-breakdown --dex-marker pieceWaitMs= --dex-marker diskIoMs=
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $preview = "build/verified-preview/isme-debug-$sha.apk"
+          New-Item -ItemType Directory -Force -Path 'build/verified-preview' | Out-Null
+          Copy-Item -LiteralPath $apk -Destination $preview
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $preview).Hash
+          Set-Content -LiteralPath 'build/verified-preview/SHA256.txt' -Value "$hash  isme-debug-$sha.apk" -Encoding ASCII
+          Write-Host "Commit $env:GITHUB_SHA APK SHA256 $hash"
       - name: Verify ExoPlayer-only Android package
         run: python -c "import zipfile; z=zipfile.ZipFile('build/app/outputs/flutter-apk/app-debug.apk'); assert not any(n.endswith('/libmpv.so') for n in z.namelist()), 'Retired libmpv decoder bundled in Android preview'"
       - name: Test native storage budget
@@ -108,7 +122,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ismegg-android-reliability-debug
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: build/verified-preview/
           if-no-files-found: error
           retention-days: 7
       - name: Preserve resolved dependency lockfile for review

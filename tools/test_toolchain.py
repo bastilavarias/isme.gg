@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from check_toolchain import ROOT, check_clean, check_flutter, check_gradle
+from zipfile import ZipFile
+from check_toolchain import ROOT, check_clean, check_flutter, check_gradle, check_apk_markers
 
 
 class ToolchainTests(unittest.TestCase):
@@ -58,6 +59,17 @@ class ToolchainTests(unittest.TestCase):
                 version_output.return_value = json.dumps({**versions, field: "0.0.0"})
                 with self.assertRaisesRegex(ValueError, rf"{label} .* required; found 0\.0\.0"):
                     check_flutter(pins)
+
+    def test_apk_markers_must_be_in_dex(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "test.apk"
+            with ZipFile(path, "w") as apk:
+                apk.writestr("classes.dex", b"startup-tail")
+                apk.writestr("classes2.dex", b"read-breakdown")
+                apk.writestr("assets/old.txt", b"missing-marker")
+            check_apk_markers(path, ["startup-tail", "read-breakdown"])
+            with self.assertRaisesRegex(ValueError, "missing-marker"):
+                check_apk_markers(path, ["startup-tail", "missing-marker"])
 
     def test_dirty_checkout_detected_and_preserved(self):
         with tempfile.TemporaryDirectory() as folder:
