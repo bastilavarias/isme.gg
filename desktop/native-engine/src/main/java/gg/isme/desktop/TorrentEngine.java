@@ -34,6 +34,7 @@ final class TorrentEngine {
     private final SourceLookup sourceLookup;
     private File activePath;
     private SessionManager session;
+    private PieceReadSignal pieceReadSignal;
     private TorrentHandle handle;
     private File movieFile;
     private FileStorage storage;
@@ -246,6 +247,7 @@ final class TorrentEngine {
                     }
                     session = new SessionManager(false);
                     if (sessionParams == null) session.start(); else session.start(sessionParams);
+                    pieceReadSignal = attachPieceNotifications(session);
                     session.download(chosen.magnet, activePath, new torrent_flags_t());
                     monitorStorage(token);
                 }
@@ -488,6 +490,26 @@ final class TorrentEngine {
         }
     }
 
+    private static PieceReadSignal attachPieceNotifications(SessionManager owner) {
+        final PieceReadSignal signal = new PieceReadSignal();
+        try {
+            owner.addListener(new org.libtorrent4j.AlertListener() {
+                @Override public int[] types() {
+                    return new int[] {org.libtorrent4j.alerts.AlertType.PIECE_FINISHED.swig()};
+                }
+                @Override public void alert(org.libtorrent4j.alerts.Alert<?> alert) {
+                    if (alert instanceof org.libtorrent4j.alerts.PieceFinishedAlert)
+                        signal.pieceFinished(((org.libtorrent4j.alerts.PieceFinishedAlert) alert).pieceIndex());
+                }
+            });
+            DesktopPlatform.Log.d("IsmeDirect", "piece-notifications-enabled");
+            return signal;
+        } catch (RuntimeException | LinkageError failure) {
+            DesktopPlatform.Log.w("IsmeDirect", "piece-notifications-fallback type=" + failure.getClass().getSimpleName());
+            return null;
+        }
+    }
+
     long generation() { synchronized (lock) { return sequence; } }
 
     /**
@@ -571,6 +593,7 @@ final class TorrentEngine {
                 clearPriorityWindowLocked();
                 directReadEpoch++;
                 cancelledDirectGeneration = expectedGeneration;
+                if (pieceReadSignal != null) pieceReadSignal.wakeAll();
             }
         }
     }
@@ -626,16 +649,21 @@ final class TorrentEngine {
                     int piece = Math.toIntExact(absolute / pieceSize);
                     int chunk = Math.min(count - received, pieceSize - (int)(absolute % pieceSize));
                     while (true) {
+                        final PieceReadSignal signal;
+                        final long observed;
                         synchronized (lock) {
                             if (token != sequence || epoch != directReadEpoch || torrent != handle || !torrent.isValid())
                                 throw new IOException("Playback changed");
                             scheduleReadLocked(this, position + received);
+                            signal = pieceReadSignal;
+                            observed = signal == null ? 0 : signal.snapshot(piece);
                             if (torrent.havePiece(piece)) break;
                             durablePieces.clear(piece);
                         }
-                        if (DesktopPlatform.elapsedRealtime() >= deadline)
+                        long remaining = deadline - DesktopPlatform.elapsedRealtime();
+                        if (remaining <= 0)
                             throw new IOException("Media data deadline exceeded");
-                        Thread.sleep(125);
+                        PieceReadSignal.await(signal, piece, observed, remaining);
                     }
                     ensureDiskVisible(torrent, piece, token, epoch, deadline);
                     synchronized (lock) {
@@ -701,6 +729,8 @@ final class TorrentEngine {
         playbackDemands.clear();
         startupWindow = null;
         durablePieces.clear();
+        if (pieceReadSignal != null) pieceReadSignal.wakeAll();
+        pieceReadSignal = null;
         SessionManager previous = session;
         File oldPath = activePath;
         activePath = null;

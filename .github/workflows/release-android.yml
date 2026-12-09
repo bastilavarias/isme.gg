@@ -78,6 +78,8 @@ jobs:
           java -cp "$RUNNER_TEMP" gg.isme.tv.StartupPieceWindowTest
           javac -d "$RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/PlaybackDemandScheduler.java tools/PlaybackDemandSchedulerTest.java
           java -cp "$RUNNER_TEMP" gg.isme.tv.PlaybackDemandSchedulerTest
+          javac -d "$RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/PieceReadSignal.java tools/PieceReadSignalTest.java
+          java -cp "$RUNNER_TEMP" gg.isme.tv.PieceReadSignalTest
           javac -d "$RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/MobileQualityPolicy.java android/app/src/main/java/gg/isme/tv/CodecRanking.java tools/MobileQualityPolicyTest.java tools/CodecRankingTest.java
           java -cp "$RUNNER_TEMP" gg.isme.tv.MobileQualityPolicyTest
           java -cp "$RUNNER_TEMP" gg.isme.tv.CodecRankingTest

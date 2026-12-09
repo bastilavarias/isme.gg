@@ -32,6 +32,7 @@ final class TorrentEngine {
     private final boolean playbackRanking;
     private File activePath;
     private SessionManager session;
+    private PieceReadSignal pieceReadSignal;
     // At most one retired native session owns cache files. The next start
     // waits outside the engine lock before checking free disk space.
     private FutureTask<Boolean> cleanup;
@@ -257,6 +258,7 @@ final class TorrentEngine {
                     }
                     session = new SessionManager(false);
                     session.start();
+                    pieceReadSignal = attachPieceNotifications(session);
                     session.download(chosen.magnet, activePath, new torrent_flags_t());
                     monitorStorage(token);
                 }
@@ -532,6 +534,26 @@ final class TorrentEngine {
         }
     }
 
+    private static PieceReadSignal attachPieceNotifications(SessionManager owner) {
+        final PieceReadSignal signal = new PieceReadSignal();
+        try {
+            owner.addListener(new org.libtorrent4j.AlertListener() {
+                @Override public int[] types() {
+                    return new int[] {org.libtorrent4j.alerts.AlertType.PIECE_FINISHED.swig()};
+                }
+                @Override public void alert(org.libtorrent4j.alerts.Alert<?> alert) {
+                    if (alert instanceof org.libtorrent4j.alerts.PieceFinishedAlert)
+                        signal.pieceFinished(((org.libtorrent4j.alerts.PieceFinishedAlert) alert).pieceIndex());
+                }
+            });
+            android.util.Log.d("IsmeDirect", "piece-notifications-enabled");
+            return signal;
+        } catch (RuntimeException | LinkageError failure) {
+            android.util.Log.w("IsmeDirect", "piece-notifications-fallback type=" + failure.getClass().getSimpleName());
+            return null;
+        }
+    }
+
     long generation() { synchronized (lock) { return sequence; } }
 
     /** A seekable, read-only view of one selected file in one generation.
@@ -555,6 +577,7 @@ final class TorrentEngine {
                 clearPriorityWindowLocked();
                 directReadEpoch++;
                 cancelledDirectGeneration = expectedGeneration;
+                if (pieceReadSignal != null) pieceReadSignal.wakeAll();
             }
         }
     }
@@ -618,14 +641,19 @@ final class TorrentEngine {
                     boolean wasMissing = false;
                     try {
                         while (true) {
+                            final PieceReadSignal signal;
+                            final long observed;
                             synchronized (lock) {
                                 if (token != sequence || epoch != directReadEpoch || torrent != handle || !torrent.isValid())
                                     throw new IOException("Playback changed");
                                 scheduleReadLocked(this, position + received);
+                                signal = pieceReadSignal;
+                                observed = signal == null ? 0 : signal.snapshot(piece);
                                 if (torrent.havePiece(piece)) break;
                                 wasMissing = true;
                             }
-                            if (android.os.SystemClock.elapsedRealtime() >= deadline) {
+                            long remaining = deadline - android.os.SystemClock.elapsedRealtime();
+                            if (remaining <= 0) {
                                 synchronized (lock) {
                                     if (token != sequence || epoch != directReadEpoch || torrent != handle)
                                         throw new IOException("Playback changed");
@@ -633,7 +661,7 @@ final class TorrentEngine {
                                 }
                                 throw new IOException("Media data deadline exceeded");
                             }
-                            Thread.sleep(125);
+                            PieceReadSignal.await(signal, piece, observed, remaining);
                         }
                     } finally {
                         pieceWaitMs += android.os.SystemClock.elapsedRealtime() - waitStart;
@@ -711,14 +739,19 @@ final class TorrentEngine {
     private void waitForPiece(TorrentHandle torrent, int piece, long generation) throws Exception {
         long deadline = android.os.SystemClock.elapsedRealtime() + 35000;
         while (true) {
+            final PieceReadSignal signal;
+            final long observed;
             synchronized (lock) {
                 if (generation != sequence || torrent != handle || !torrent.isValid())
                     throw new IOException("Playback stopped");
+                signal = pieceReadSignal;
+                observed = signal == null ? 0 : signal.snapshot(piece);
                 if (torrent.havePiece(piece)) return;
             }
-            if (android.os.SystemClock.elapsedRealtime() > deadline)
+            long remaining = deadline - android.os.SystemClock.elapsedRealtime();
+            if (remaining <= 0)
                 throw new IOException("Media data deadline exceeded");
-            Thread.sleep(125);
+            PieceReadSignal.await(signal, piece, observed, remaining);
         }
     }
 
@@ -760,6 +793,8 @@ final class TorrentEngine {
         startupWindow = null;
         startupTail = null;
         lastDirectTimeoutAt = -1;
+        if (pieceReadSignal != null) pieceReadSignal.wakeAll();
+        pieceReadSignal = null;
         SessionManager previous = session;
         File oldPath = activePath;
         activePath = null;
