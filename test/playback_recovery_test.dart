@@ -66,6 +66,14 @@ void main() {
     expect(safePlaybackDetail('unknown https://example.com/private?token=secret'),
       'Unrecognized error (details withheld)');
   });
+  test('only recent native timeout evidence clarifies unknown errors', () {
+    expect(classifyWithNativeTimeout('Source error', 500), PlaybackFault.transient);
+    expect(classifyWithNativeTimeout('Source error', -1), PlaybackFault.unknown);
+    expect(classifyWithNativeTimeout('Source error', null), PlaybackFault.unknown);
+    expect(classifyWithNativeTimeout('Source error', 10001), PlaybackFault.unknown);
+    expect(classifyWithNativeTimeout('HTTP 403', 500), PlaybackFault.internal);
+    expect(classifyWithNativeTimeout('unsupported decoder', 500), PlaybackFault.incompatible);
+  });
   test('classifies known errors without guessing unknown causes', () {
     expect(classifyPlaybackError('HTTP 403'), PlaybackFault.internal);
     expect(classifyPlaybackError('Not enough free device storage for playback'), PlaybackFault.internal);

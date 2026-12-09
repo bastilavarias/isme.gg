@@ -221,6 +221,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   }
   void _markSeek(Duration target,Duration duration){
     _nextGate.reset();_stopCountdown();
+    continuity.reset();lastAdvance=DateTime.now();
     if(duration>Duration.zero&&target.inMilliseconds/duration.inMilliseconds<.60){
       _nextDismissed=false;_cancelPreparation();
     }
@@ -272,6 +273,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   bool fastStartup=false, adaptiveBuffering=false, bufferUrgent=false;
   int startupBufferTargetMs=0,startupBufferHoldMs=0,rebufferCount=0;
   DateTime? rebufferSince;
+  final continuity=PlaybackContinuity();
+  bool sourceHealthRecorded=false;
   int? bufferAheadMs(VideoPlayerValue v)=>AdaptiveBufferPolicy.aheadMs(
     positionMs:v.position.inMilliseconds,
     ranges:v.buffered.map((r)=>(startMs:r.start.inMilliseconds,endMs:r.end.inMilliseconds)));
@@ -281,18 +284,18 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Future<void> sendBufferUrgency(CinemaDecoder c,bool urgent) async{
     try{await widget.engine.updateDirectBuffer(c.dataSource,urgent).timeout(const Duration(seconds:1));}catch(_){}
   }
-  void sampleAdaptiveBuffer(CinemaDecoder c){
+  void sampleAdaptiveBuffer(CinemaDecoder c,{required bool clockStalled}){
     if(!kDebugMode&&!adaptiveBuffering)return;
     final v=c.value,ahead=bufferAheadMs(c.value);
     if(adaptiveBuffering){
       final next=AdaptiveBufferPolicy.urgent(previous:bufferUrgent,
-        wantsPlayback:wantsPlayback&&(!widget.engine.tv||_foreground)&&!v.isCompleted,buffering:v.isBuffering,aheadMs:ahead);
+        wantsPlayback:wantsPlayback&&(!widget.engine.tv||_foreground)&&!v.isCompleted,buffering:v.isBuffering,aheadMs:ahead,clockStalled:clockStalled);
       if(next||bufferUrgent!=next)unawaited(sendBufferUrgency(c,next));
       if(kDebugMode&&next!=bufferUrgent)debugPrint('IsmePlayback: buffer-urgency=$next aheadMs=$ahead buffering=${v.isBuffering}');
       bufferUrgent=next;
     }
     if(!kDebugMode)return;
-    final stalled=firstAdvanceMs!=null&&wantsPlayback&&_foreground&&!v.isCompleted&&v.isBuffering;
+    final stalled=firstAdvanceMs!=null&&wantsPlayback&&(!widget.engine.tv||_foreground)&&!v.isCompleted&&(v.isBuffering||clockStalled);
     if(stalled&&rebufferSince==null){
       rebufferSince=DateTime.now();rebufferCount++;
       debugPrint('IsmePlayback: transport=$transport adaptiveBuffering=$adaptiveBuffering rebuffer-start count=$rebufferCount aheadMs=$ahead');
@@ -540,6 +543,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       fastStartup=DecoderPolicy.fastStartupFor(transport);
       adaptiveBuffering=DecoderPolicy.adaptiveBufferingFor(transport);
       bufferUrgent=false;rebufferSince=null;rebufferCount=0;startupBufferTargetMs=startupBufferHoldMs=0;
+      continuity.reset();sourceHealthRecorded=false;
       if(kDebugMode)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup adaptiveBuffering=$adaptiveBuffering stage=start attempt=${recovery.total} sourceIndex=$candidate');
       nativeReadyMs=probeMs=initializedMs=playRequestedMs=firstAdvanceMs=firstFrameMs=null;
       decoderMetrics={};lastMemorySample=null;
@@ -685,7 +689,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     final v=c.value;
     if(v.hasError){
       debugPrint('IsmePlayback: recovery trigger=player-error generation=$n');
-      recoverRuntime(v.errorDescription??'Playback error');return;
+      watchdog?.cancel();
+      unawaited(recoverPlayerError(c,n,v.errorDescription??'Playback error'));return;
     }
     if(firstFrameMs==null&&c.renderedFrameObserved){
       firstFrameMs=startupClock.elapsedMilliseconds;
@@ -693,28 +698,33 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       if(firstAdvanceMs!=null)startupClock.stop();
     }
     playbackCore.progress.observe(v.position,playing:wantsPlayback);
+    final stalledFor=playbackCore.progress.stalledFor();
+    final clockStalled=wantsPlayback&&(!widget.engine.tv||_foreground)&&!v.isCompleted&&stalledFor>=const Duration(seconds:4);
+    if(!sourceHealthRecorded&&continuity.observe(v.position-lastPosition,
+        playing:wantsPlayback&&v.isPlaying&&!v.isCompleted,buffering:v.isBuffering||clockStalled)){
+      sourceHealthRecorded=true;recordSourceHealth(true);
+      if(kDebugMode)debugPrint('IsmePlayback: source-health=stable sourceIndex=$source');
+    }
     if(v.position!=lastPosition){
       if(firstAdvanceMs==null&&wantsPlayback&&v.isPlaying&&v.position>lastPosition){
         firstAdvanceMs=startupClock.elapsedMilliseconds;
-        recordSourceHealth(true);
         if(firstFrameMs!=null)startupClock.stop();
         if(fastStartup&&adaptiveBuffering)unawaited(finishPriority(c));
         if(kDebugMode)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup adaptiveBuffering=$adaptiveBuffering result=playing attempt=${recovery.total} readyMs=$nativeReadyMs probeMs=$probeMs initializedMs=$initializedMs playMs=$playRequestedMs firstAdvanceMs=$firstAdvanceMs startupBufferTargetMs=$startupBufferTargetMs startupBufferHoldMs=$startupBufferHoldMs');
       }
       lastPosition=v.position;resume=v.position;lastAdvance=DateTime.now();
     }
-    sampleAdaptiveBuffer(c);
+    sampleAdaptiveBuffer(c,clockStalled:clockStalled);
     unawaited(_updateMediaSession(c));
     unawaited(checkEngineHealth(c,n));
     unawaited(sampleDeviceMemory(c,n));
     _sampleNext(c,n);
     if(v.isCompleted){wantsPlayback=false;syncPlaybackScreen(false);if(_mediaLease)unawaited(_mediaCall('abandonFocus'));lastAdvance=DateTime.now();return;}
     if(!wantsPlayback){lastAdvance=DateTime.now();return;}
-    final stalledFor=playbackCore.progress.stalledFor();
     final stalled=_foreground&&stalledFor>=const Duration(seconds:2);
     if(stalled!=playerClockStalled&&mounted)setState(()=>playerClockStalled=stalled);
-    if(stalledFor>PlaybackCore.stallTimeout){
-      debugPrint('IsmePlayback: recovery trigger=stall generation=$n');
+    if((!widget.engine.tv||_foreground)&&stalledFor>PlaybackCore.stallTimeout){
+      debugPrint('IsmePlayback: recovery trigger=stall generation=$n stalledMs=${stalledFor.inMilliseconds}');
       recoverRuntime(const PlaybackFailure(PlaybackFault.transient,'Playback stalled'));
     }
   }
@@ -739,6 +749,21 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       }
     }catch(_){/* Existing player watchdog handles transport errors. */}
     finally{checkingEngineHealth=false;}
+  }
+  Future<void> recoverPlayerError(CinemaDecoder c,int n,Object failure) async{
+    if(classifyPlaybackError(failure)==PlaybackFault.unknown){
+      try{
+        final state=await widget.engine.status().timeout(const Duration(milliseconds:600));
+        if(!active(n)||busy||!identical(player,c))return;
+        if(state['directUri']==c.dataSource&&
+            classifyWithNativeTimeout(failure,(state['lastDirectTimeoutAgeMs'] as num?)?.toInt())==PlaybackFault.transient){
+          nativeState=state;
+          failure=const PlaybackFailure(PlaybackFault.transient,'Media data deadline exceeded');
+          if(kDebugMode)debugPrint('IsmePlayback: recovery evidence=native-data-timeout');
+        }
+      }catch(_){/* No evidence: retain the original error classification. */}
+    }
+    if(active(n)&&!busy&&identical(player,c))recoverRuntime(failure);
   }
   void recoverRuntime(Object failure){
     if(closed||busy)return;

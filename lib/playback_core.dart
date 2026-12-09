@@ -28,6 +28,21 @@ class PlaybackCore {
       candidates:rank(rows,quality:quality,preserveQuality:preserveQuality));
 }
 
+/// Credit a source only after sustained forward playback. Pauses, buffering
+/// and seek-like jumps reset the sample. This does not alter recovery budgets.
+class PlaybackContinuity {
+  static const stableDuration=Duration(seconds:15);
+  Duration _advanced=Duration.zero;
+  void reset()=>_advanced=Duration.zero;
+  bool observe(Duration delta,{required bool playing,required bool buffering}){
+    if(!playing||buffering||delta<=Duration.zero||delta>const Duration(seconds:5)){
+      reset();return false;
+    }
+    _advanced+=delta;
+    return _advanced>=stableDuration;
+  }
+}
+
 /// Common progress clock. Explicit pause, seeking, startup and completion
 /// reset the watchdog without counting a stall.
 class PlaybackProgress {

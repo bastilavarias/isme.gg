@@ -17,6 +17,19 @@ void main(){
     clock.observe(const Duration(seconds:1),playing:false,now:start.add(const Duration(seconds:42)));
     expect(clock.stalledFor(now:start.add(const Duration(seconds:42))),Duration.zero);
   });
+  test('source health requires sustained progress and resets on buffering, pause and jumps',(){
+    final continuity=PlaybackContinuity();
+    bool sample(int seconds,{bool playing=true,bool buffering=false})=>
+      continuity.observe(Duration(seconds:seconds),playing:playing,buffering:buffering);
+    for(var i=0;i<7;i++){expect(sample(2),isFalse);}
+    expect(sample(2,buffering:true),isFalse);
+    expect(sample(30),isFalse);
+    expect(sample(2,playing:false),isFalse);
+    for(var i=0;i<7;i++){expect(sample(2),isFalse);}
+    expect(sample(2),isTrue);
+    continuity.reset();
+    expect(sample(2),isFalse);
+  });
   test('common recovery respects health, exact source and explicit resolution',(){
     final core=PlaybackCore();
     core.recovery.record(0);

@@ -45,6 +45,16 @@ PlaybackFault classifyPlaybackError(Object error) {
   return PlaybackFault.unknown;
 }
 
+/// A generic decoder error is not evidence of a data timeout by itself.
+/// Only recent, same-session native evidence can clarify an unknown fault.
+PlaybackFault classifyWithNativeTimeout(Object error, int? timeoutAgeMs){
+  final fault=classifyPlaybackError(error);
+  if(fault==PlaybackFault.unknown&&timeoutAgeMs!=null&&timeoutAgeMs>=0&&timeoutAgeMs<=10000){
+    return PlaybackFault.transient;
+  }
+  return fault;
+}
+
 /// Keep known diagnostic reasons, not arbitrary exception strings (which may
 /// include credentials, paths, media titles, hashes or provider endpoints).
 String safePlaybackDetail(Object error) {

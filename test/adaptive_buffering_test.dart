@@ -39,5 +39,7 @@ void main(){
     expect(urgent(false,null,buffering:true),isTrue);
     expect(urgent(true,0,playing:false,buffering:true),isFalse);
     expect(urgent(false,null),isFalse);
+    expect(AdaptiveBufferPolicy.urgent(previous:false,wantsPlayback:true,buffering:false,aheadMs:null,clockStalled:true),isTrue);
+    expect(AdaptiveBufferPolicy.urgent(previous:true,wantsPlayback:false,buffering:false,aheadMs:null,clockStalled:true),isFalse);
   });
 }

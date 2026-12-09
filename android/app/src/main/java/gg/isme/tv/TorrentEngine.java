@@ -65,6 +65,7 @@ final class TorrentEngine {
     private long directReadEpoch, cancelledDirectGeneration = -1;
     private boolean fastStartup, adaptiveBuffering;
     private long runtimeUrgentUntil, directReadMaxWaitMs;
+    private long lastDirectTimeoutAt = -1;
     private static final long BUFFER_URGENCY_LEASE_MS = 6500;
     private StartupPieceWindow startupWindow, startupTail;
     private long startedAt, resolvedAt = -1, metadataAt = -1, readyAt = -1;
@@ -188,6 +189,7 @@ final class TorrentEngine {
             fastStartup = fastStart;
             adaptiveBuffering = adaptive;
             directReadMaxWaitMs = 0;
+            lastDirectTimeoutAt = -1;
             startedAt = android.os.SystemClock.elapsedRealtime();
             resolvedAt = metadataAt = readyAt = -1;
             usableBytes = totalBytes = inspectedVideoBytes = -1;
@@ -301,6 +303,7 @@ final class TorrentEngine {
                 .put("selectedSource", selectedSource)
                 .put("qualityPolicy",activeQualityPolicy.name().toLowerCase(Locale.ROOT))
                 .put("directReadMaxWaitMs", directReadMaxWaitMs)
+                .put("lastDirectTimeoutAgeMs", lastDirectTimeoutAt < 0 ? -1 : android.os.SystemClock.elapsedRealtime() - lastDirectTimeoutAt)
                 .put("failureStage", failureStage).put("failureType", failureType)
                 .put("timing", new JSONObject().put("resolvedMs", resolvedAt)
                     .put("metadataMs", metadataAt).put("readyMs", readyAt))
@@ -585,8 +588,14 @@ final class TorrentEngine {
                                 wasMissing = true;
                                 if (fastStartup || runtimeUrgentUntil != 0) scheduleStartupLocked(position + received);
                             }
-                            if (android.os.SystemClock.elapsedRealtime() >= deadline)
+                            if (android.os.SystemClock.elapsedRealtime() >= deadline) {
+                                synchronized (lock) {
+                                    if (token != sequence || epoch != directReadEpoch || torrent != handle)
+                                        throw new IOException("Playback changed");
+                                    lastDirectTimeoutAt = android.os.SystemClock.elapsedRealtime();
+                                }
                                 throw new IOException("Media data deadline exceeded");
+                            }
                             Thread.sleep(125);
                         }
                     } finally {
@@ -711,6 +720,7 @@ final class TorrentEngine {
         runtimeUrgentUntil = 0;
         startupWindow = null;
         startupTail = null;
+        lastDirectTimeoutAt = -1;
         SessionManager previous = session;
         File oldPath = activePath;
         activePath = null;

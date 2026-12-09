@@ -60,7 +60,7 @@ jobs:
         shell: powershell
         run: |
           $apk = 'build/app/outputs/flutter-apk/app-debug.apk'
-          python tools/check_toolchain.py --debug-apk $apk --dex-marker startup-tail --dex-marker read-breakdown --dex-marker pieceWaitMs= --dex-marker diskIoMs=
+          python tools/check_toolchain.py --debug-apk $apk --dex-marker startup-tail --dex-marker read-breakdown --dex-marker pieceWaitMs= --dex-marker diskIoMs= --dex-marker lastDirectTimeoutAgeMs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $sha = $env:GITHUB_SHA.Substring(0, 7)
           $preview = "build/verified-preview/isme-debug-$sha.apk"

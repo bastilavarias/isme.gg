@@ -37,9 +37,9 @@ class AdaptiveBufferPolicy {
   }
 
   static bool urgent({required bool previous,required bool wantsPlayback,
-      required bool buffering,required int? aheadMs}){
+      required bool buffering,required int? aheadMs,bool clockStalled=false}){
     if(!wantsPlayback)return false;
-    if(buffering)return true;
+    if(buffering||clockStalled)return true;
     if(aheadMs==null)return false;
     return aheadMs<(previous?recoveredBufferMs:lowBufferMs);
   }
