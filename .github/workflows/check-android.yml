@@ -56,12 +56,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/check_toolchain.py --debug-apk build/app/outputs/flutter-apk/app-debug.apk
       - name: Verify compiled preview diagnostics and identify APK
-        if: github.ref == 'refs/heads/android/playback-reliability'
+        if: github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability'
         shell: powershell
         run: |
           $apk = 'build/app/outputs/flutter-apk/app-debug.apk'
           python tools/check_toolchain.py --debug-apk $apk --dex-marker startup-tail --dex-marker read-breakdown --dex-marker pieceWaitMs= --dex-marker diskIoMs= --dex-marker lastDirectTimeoutAgeMs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($env:GITHUB_REF -eq 'refs/heads/feature/playback-scheduler-v2') {
+            python tools/check_toolchain.py --debug-apk $apk --dex-marker runtime-demand-disabled
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
           $sha = $env:GITHUB_SHA.Substring(0, 7)
           $preview = "build/verified-preview/isme-debug-$sha.apk"
           New-Item -ItemType Directory -Force -Path 'build/verified-preview' | Out-Null
@@ -124,11 +128,11 @@ jobs:
       - name: Verify no tracked file was rewritten
         if: always()
         run: python tools/check_toolchain.py --clean
-      - name: Upload Android reliability debug APK
-        if: success() && github.ref == 'refs/heads/android/playback-reliability'
+      - name: Upload verified Android preview APK
+        if: success() && (github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability')
         uses: actions/upload-artifact@v4
         with:
-          name: ismegg-android-reliability-debug
+          name: ismegg-android-preview-debug
           path: build/verified-preview/
           if-no-files-found: error
           retention-days: 7
