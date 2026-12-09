@@ -16,6 +16,46 @@ final class PlaybackDemandScheduler {
     private final Map<Object, Integer> blocking = new LinkedHashMap<>();
     private final Map<Integer, Integer> applied = new LinkedHashMap<>();
     private int focused = -1;
+    private long aheadBytes = AHEAD_BYTES;
+    private int stepMs = STEP_MS;
+    private boolean profileChanged;
+
+    // Quantized tiers avoid reissuing deadlines with every speed sample.
+    // Slow large-piece swarms keep the urgent request ahead of speculation.
+    static long startupBytes(int pieceSize, int bytesPerSecond) {
+        if (pieceSize < 4L * 1024 * 1024) return 2L * 1024 * 1024;
+        return bytesPerSecond >= pieceSize / 4L
+            ? Math.min(32L * 1024 * 1024, 2L * pieceSize)
+            : 2L * 1024 * 1024;
+    }
+
+    static long runtimeBytes(int pieceSize, int bytesPerSecond, boolean urgent) {
+        if (bytesPerSecond <= 0) return AHEAD_BYTES;
+        if (pieceSize >= 4L * 1024 * 1024 && bytesPerSecond < pieceSize / 4L)
+            return AHEAD_BYTES;
+        long target = (long)bytesPerSecond * (urgent ? 2 : 4);
+        return target >= 32L * 1024 * 1024 ? 32L * 1024 * 1024
+            : target >= 16L * 1024 * 1024 ? 16L * 1024 * 1024
+            : target >= 8L * 1024 * 1024 ? 8L * 1024 * 1024 : AHEAD_BYTES;
+    }
+
+    static int deadlineStep(int pieceSize, int bytesPerSecond) {
+        if (pieceSize < 4L * 1024 * 1024) return STEP_MS;
+        if (bytesPerSecond <= 0 || bytesPerSecond < pieceSize / 4L) return 4000;
+        return bytesPerSecond < pieceSize ? 2000 : 500;
+    }
+
+    boolean configure(int pieceSize, int bytesPerSecond, boolean urgent) {
+        long nextAhead = runtimeBytes(pieceSize, bytesPerSecond, urgent);
+        int nextStep = deadlineStep(pieceSize, bytesPerSecond);
+        if (nextAhead != aheadBytes || nextStep != stepMs) {
+            aheadBytes = nextAhead;
+            stepMs = nextStep;
+            profileChanged = true;
+            return true;
+        }
+        return false;
+    }
 
     interface Target {
         boolean available(int piece);
@@ -32,10 +72,13 @@ final class PlaybackDemandScheduler {
         Integer previous = blocking.get(reader);
         // Keep the most recent distinct demand at the end of the map.
         // Repeated polls and small reads inside the same piece do no JNI work.
-        if (previous != null && previous == piece) return;
+        if (previous != null && previous == piece) {
+            if (profileChanged) reconcile(fileOffset, fileSize, pieceSize, target);
+            return;
+        }
         blocking.remove(reader);
         blocking.put(reader, piece);
-        if (previous == null && focused == piece) return;
+        if (previous == null && focused == piece && !profileChanged) return;
         focused = piece;
         reconcile(fileOffset, fileSize, pieceSize, target);
     }
@@ -51,15 +94,16 @@ final class PlaybackDemandScheduler {
     }
 
     private void reconcile(long fileOffset, long fileSize, int pieceSize, Target target) {
+        profileChanged = false;
         Map<Integer, Integer> desired = new LinkedHashMap<>();
         for (int piece : blocking.values()) desired.put(piece, 0);
         if (focused >= 0) {
             long lastFilePiece = Math.addExact(fileOffset, fileSize - 1) / pieceSize;
             long aheadPieces = Math.min(MAX_WINDOW_PIECES - 1,
-                (AHEAD_BYTES + pieceSize - 1L) / pieceSize);
+                (aheadBytes + pieceSize - 1L) / pieceSize);
             long last = Math.min(lastFilePiece, focused + aheadPieces);
             for (long piece = focused; piece <= last; piece++)
-                desired.putIfAbsent(Math.toIntExact(piece), (int)(piece - focused) * STEP_MS);
+                desired.putIfAbsent(Math.toIntExact(piece), (int)(piece - focused) * stepMs);
         }
         // Already verified data needs no deadline. Keep equal deadlines intact
         // so repeated reads don't postpone native time-critical requests.
@@ -81,5 +125,8 @@ final class PlaybackDemandScheduler {
         blocking.clear();
         applied.clear();
         focused = -1;
+        aheadBytes = AHEAD_BYTES;
+        stepMs = STEP_MS;
+        profileChanged = false;
     }
 }

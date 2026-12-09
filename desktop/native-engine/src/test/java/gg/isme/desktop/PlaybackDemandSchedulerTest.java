@@ -55,6 +55,33 @@ public final class PlaybackDemandSchedulerTest {
             scheduler.request(a, 0, 10, MIB, 10, target);
             throw new AssertionError("EOF accepted");
         } catch (IllegalArgumentException expected) { }
+        // Large pieces: never confuse decoder byte requests with hash units.
+        check(PlaybackDemandScheduler.startupBytes(16*MIB, MIB) == 2L*MIB, "slow large-piece startup stays narrow");
+        check(PlaybackDemandScheduler.startupBytes(16*MIB, 4*MIB) == 32L*MIB, "fast large-piece startup prepares second piece");
+        check(PlaybackDemandScheduler.startupBytes(64*MIB, 32*MIB) == 32L*MIB, "startup speculation capped");
+        check(PlaybackDemandScheduler.runtimeBytes(16*MIB, 0, true) == 4L*MIB, "unknown rate baseline");
+        check(PlaybackDemandScheduler.runtimeBytes(16*MIB, 16*MIB, false) == 32L*MIB, "fast runtime cap");
+        check(PlaybackDemandScheduler.runtimeBytes(4*MIB, 4*MIB, true) == 8L*MIB, "urgent narrows window");
+        check(PlaybackDemandScheduler.runtimeBytes(4*MIB, 4*MIB, false) == 16L*MIB, "healthy read-ahead");
+        scheduler.clear();
+        target.deadlines.clear();
+        scheduler.configure(16*MIB, MIB, true);
+        scheduler.request(a, 0, 256L*MIB, 16*MIB, 0, target);
+        check(target.deadlines.size() == 2 && target.deadlines.get(0) == 0 &&
+            target.deadlines.get(1) == 4000, "slow large-piece deadlines");
+        changes = target.changes;
+        scheduler.configure(16*MIB, MIB+1, true);
+        scheduler.request(a, 0, 256L*MIB, 16*MIB, 32, target);
+        check(target.changes == changes, "rate jitter in same tier does not churn");
+        scheduler.configure(16*MIB, 16*MIB, false);
+        scheduler.request(a, 0, 256L*MIB, 16*MIB, 64, target);
+        check(target.deadlines.size() == 3 && target.deadlines.get(0) == 0 &&
+            target.deadlines.get(2) == 1000, "profile expansion within same piece");
+        scheduler.configure(16*MIB, MIB, true);
+        scheduler.request(a, 0, 256L*MIB, 16*MIB, 128, target);
+        check(!target.deadlines.containsKey(2), "obsolete speculative deadline reset");
+        scheduler.request(b, 0, 256L*MIB, 16*MIB, 128L*MIB, target);
+        check(target.deadlines.get(0) == 0 && target.deadlines.get(8) == 0, "retain simultaneous blocking reads");
         System.out.println("PlaybackDemandSchedulerTest passed");
     }
 }

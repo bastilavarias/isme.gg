@@ -69,6 +69,10 @@ final class TorrentEngine {
     private static final long BUFFER_URGENCY_LEASE_MS = 6500;
     private StartupPieceWindow startupWindow;
     private final PlaybackDemandScheduler playbackDemands = new PlaybackDemandScheduler();
+    private final java.util.Map<Integer, Integer> startupDeadlines = new java.util.LinkedHashMap<>();
+    private long startupPosition, nextPieceSampleAt, nextPieceProgressAt;
+    private int startupStep, pieceRate;
+    private boolean pieceProgressUnavailable;
     private long startedAt, resolvedAt = -1, metadataAt = -1, readyAt = -1;
     private long usableBytes = -1, totalBytes = -1, inspectedVideoBytes = -1;
     private String failureStage = "", failureType = "";
@@ -97,6 +101,11 @@ final class TorrentEngine {
                         if (StorageBudget.shouldStop(usableBytes, totalBytes)) {
                             failStorageLocked();
                             return;
+                        }
+                        if (fastStartup && startupWindow != null && handle != null && handle.isValid()) {
+                            scheduleStartupLocked(startupPosition);
+                            if (startupWindow != null && !handle.havePiece(startupWindow.first))
+                                logPieceProgressLocked(startupWindow.first);
                         }
                     }
                     Thread.sleep(STORAGE_CHECK_MS);
@@ -381,6 +390,7 @@ final class TorrentEngine {
         pieceLength = files.pieceLength();
         fileOffset = files.fileOffset(picked);
         movieLength = files.fileSize(picked);
+        DesktopPlatform.Log.d("IsmeDirect", "piece-aware-config pieceBytes=" + pieceLength + " fileBytes=" + movieLength);
         handle.setSequentialRange(Math.toIntExact(fileOffset / pieceLength));
         if (fastStartup) scheduleStartupLocked(0);
         status = "buffering";
@@ -394,21 +404,37 @@ final class TorrentEngine {
         if (fastStartup && elapsed() >= 110000) finishStartupLocked();
         if (!fastStartup || handle == null || !handle.isValid()) return;
         try {
-            int piece = Math.toIntExact((fileOffset + position) / pieceLength);
-            if (startupWindow != null && startupWindow.covers(piece)) return;
-            StartupPieceWindow next = StartupPieceWindow.at(fileOffset, movieLength, pieceLength, position);
-            if (startupWindow != null) handle.clearPieceDeadlines();
+            startupPosition = position;
+            samplePieceProfileLocked();
+            long bytes = PlaybackDemandScheduler.startupBytes(pieceLength, pieceRate);
+            int step = PlaybackDemandScheduler.deadlineStep(pieceLength, pieceRate);
+            // Align the target to the first requested piece, not the tiny decoder
+            // read offset. This keeps the same plan for reads within a piece.
+            long absolute = Math.addExact(fileOffset, position);
+            long aligned = Math.max(0L, absolute - absolute % pieceLength - fileOffset);
+            StartupPieceWindow next = StartupPieceWindow.at(fileOffset, movieLength, pieceLength, aligned, bytes);
+            if (startupWindow != null && startupWindow.first == next.first &&
+                    startupWindow.last == next.last && startupStep == step) return;
             startupWindow = next;
-            int missing = 0;
+            startupStep = step;
+            java.util.Map<Integer, Integer> desired = new java.util.LinkedHashMap<>();
             for (long p = next.first; p <= next.last; p++) {
                 int index = (int)p;
-                if (!handle.havePiece(index)) {
-                    handle.setPieceDeadline(index, (index - next.first) * StartupPieceWindow.DEADLINE_STEP_MS);
-                    missing++;
-                }
+                if (!handle.havePiece(index)) desired.put(index, (index - next.first) * step);
             }
-            DesktopPlatform.Log.d("IsmeDirect", (fastStartup ? "startup-window" : "buffer-window") + " first=" + next.first +
-                " last=" + next.last + " missing=" + missing + " elapsedMs=" + elapsed());
+            // Keep unchanged deadlines and partial work; only remove obsolete hints.
+            for (int index : startupDeadlines.keySet())
+                if (!desired.containsKey(index)) handle.resetPieceDeadline(index);
+            for (java.util.Map.Entry<Integer, Integer> entry : desired.entrySet()) {
+                Integer previous = startupDeadlines.get(entry.getKey());
+                if (previous == null || !previous.equals(entry.getValue()))
+                    handle.setPieceDeadline(entry.getKey(), entry.getValue());
+            }
+            startupDeadlines.clear();
+            startupDeadlines.putAll(desired);
+            DesktopPlatform.Log.d("IsmeDirect", "startup-window first=" + next.first +
+                " last=" + next.last + " missing=" + desired.size() + " elapsedMs=" + elapsed() +
+                " pieceBytes=" + pieceLength + " payloadBps=" + pieceRate + " deadlineStepMs=" + step);
         } catch (RuntimeException | LinkageError failure) {
             finishStartupLocked();
             adaptiveBuffering = false;
@@ -431,10 +457,49 @@ final class TorrentEngine {
         public void resetDeadline(int piece) { handle.resetPieceDeadline(piece); }
     };
 
+    private void samplePieceProfileLocked() {
+        long now = DesktopPlatform.elapsedRealtime();
+        if (now < nextPieceSampleAt || handle == null) return;
+        nextPieceSampleAt = now + 2000;
+        try { pieceRate = Math.max(0, handle.status().downloadPayloadRate()); }
+        catch (RuntimeException | LinkageError ignored) { pieceRate = 0; }
+    }
+
+    // Native partial blocks are diagnostic only; they never authorize a read.
+    // Sample only a blocked piece and never more than once per five seconds.
+    private void logPieceProgressLocked(int piece) {
+        long now = DesktopPlatform.elapsedRealtime();
+        if (now < nextPieceProgressAt || pieceProgressUnavailable || handle == null) return;
+        nextPieceProgressAt = now + 5000;
+        try {
+            int finished = 0, blocks = -1, requested = 0;
+            for (org.libtorrent4j.PartialPieceInfo info : handle.getDownloadQueue()) {
+                if (info.pieceIndex() == piece) {
+                    finished = info.finished();
+                    blocks = info.blocksInPiece();
+                    requested = info.requested();
+                    break;
+                }
+            }
+            DesktopPlatform.Log.d("IsmeDirect", "piece-progress piece=" + piece + " pieceBytes=" + pieceLength +
+                " finishedBlocks=" + finished + " blocks=" + blocks + " requestedBlocks=" + requested +
+                " payloadBps=" + pieceRate + " elapsedMs=" + elapsed());
+        } catch (RuntimeException | LinkageError ignored) { pieceProgressUnavailable = true; }
+    }
+
     private void scheduleReadLocked(Object reader, long position) {
         if (fastStartup) scheduleStartupLocked(position);
         if (fastStartup || !adaptiveBuffering || handle == null || !handle.isValid()) return;
         try {
+            expireBufferUrgencyLocked();
+            samplePieceProfileLocked();
+            boolean urgent = runtimeUrgentUntil != 0;
+            if (playbackDemands.configure(pieceLength, pieceRate, urgent))
+                DesktopPlatform.Log.d("IsmeDirect", "piece-aware-runtime pieceBytes=" + pieceLength +
+                    " payloadBps=" + pieceRate + " aheadTargetBytes=" +
+                    PlaybackDemandScheduler.runtimeBytes(pieceLength, pieceRate, urgent) +
+                    " deadlineStepMs=" + PlaybackDemandScheduler.deadlineStep(pieceLength, pieceRate) +
+                    " urgent=" + urgent);
             playbackDemands.request(reader, fileOffset, movieLength, pieceLength, position, playbackTarget);
         } catch (RuntimeException | LinkageError failure) {
             disablePlaybackDemandsLocked(failure);
@@ -467,6 +532,7 @@ final class TorrentEngine {
             DesktopPlatform.Log.w("IsmeDirect", "priority-window-clear-failed");
         }
         startupWindow = null;
+        startupDeadlines.clear();
         playbackDemands.clear();
     }
 
@@ -664,6 +730,7 @@ final class TorrentEngine {
                             signal = pieceReadSignal;
                             observed = signal == null ? 0 : signal.snapshot(piece);
                             if (torrent.havePiece(piece)) break;
+                            logPieceProgressLocked(piece);
                             durablePieces.clear(piece);
                         }
                         long remaining = deadline - DesktopPlatform.elapsedRealtime();
@@ -734,6 +801,10 @@ final class TorrentEngine {
         runtimeUrgentUntil = 0;
         playbackDemands.clear();
         startupWindow = null;
+        startupDeadlines.clear();
+        startupPosition = nextPieceSampleAt = nextPieceProgressAt = 0;
+        startupStep = pieceRate = 0;
+        pieceProgressUnavailable = false;
         durablePieces.clear();
         if (pieceReadSignal != null) pieceReadSignal.wakeAll();
         pieceReadSignal = null;

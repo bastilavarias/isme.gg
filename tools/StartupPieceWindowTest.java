@@ -36,6 +36,12 @@ public final class StartupPieceWindowTest {
               !StartupPieceWindow.mayNeedTail("fixture.txt"), "container hints");
         try { StartupPieceWindow.tail(0, 0, mib); throw new AssertionError("empty tail accepted"); }
         catch (IllegalArgumentException expected) {}
+        StartupPieceWindow slow = StartupPieceWindow.at(0, 100L*mib, 16*mib, 0, 2L*mib);
+        StartupPieceWindow fast = StartupPieceWindow.at(0, 100L*mib, 16*mib, 0, 32L*mib);
+        check(slow.first == 0 && slow.last == 0, "slow large-piece startup");
+        check(fast.first == 0 && fast.last == 1, "two large pieces with sufficient throughput");
+        StartupPieceWindow adaptiveEnd = StartupPieceWindow.at(0, 20L*mib, 16*mib, 16L*mib, 32L*mib);
+        check(adaptiveEnd.first == 1 && adaptiveEnd.last == 1, "adaptive EOF clamp");
         System.out.println("StartupPieceWindowTest passed");
     }
 }
