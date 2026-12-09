@@ -32,6 +32,39 @@ public final class MainActivity extends FlutterActivity {
     private boolean tv;
     private boolean mediaLease,pipEnabled,mediaPlaying;
     private MethodChannel mediaChannel;
+    private static final int PICK_SUBTITLE=4217;
+    private MethodChannel.Result subtitlePickerResult;
+
+    private void pickSubtitle(MethodChannel.Result result) {
+        if(subtitlePickerResult!=null){result.error("BUSY","Subtitle picker already open",null);return;}
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        subtitlePickerResult=result;
+        try{startActivityForResult(intent,PICK_SUBTITLE);}
+        catch(RuntimeException e){subtitlePickerResult=null;result.error("PICKER","File picker unavailable",null);}
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode!=PICK_SUBTITLE||subtitlePickerResult==null)return;
+        MethodChannel.Result pending=subtitlePickerResult;
+        subtitlePickerResult=null;
+        if(resultCode!=RESULT_OK||data==null||data.getData()==null){pending.success(null);return;}
+        Uri uri=data.getData();
+        if(!"content".equals(uri.getScheme())){pending.error("FILE","Unsupported document URI",null);return;}
+        new Thread(()->{
+            try(java.io.InputStream in=getContentResolver().openInputStream(uri);
+                java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+                if(in==null)throw new java.io.IOException("Document unavailable");
+                byte[] chunk=new byte[4096];int count;
+                while((count=in.read(chunk))!=-1){
+                    if(out.size()+count>768*1024)throw new java.io.IOException("Subtitle too large");
+                    out.write(chunk,0,count);
+                }
+                String text=out.toString("UTF-8");
+                runOnUiThread(()->pending.success(text));
+            }catch(Exception e){runOnUiThread(()->pending.error("FILE","Could not read subtitle document",null));}
+        },"isme-subtitle-file").start();
+    }
     private void updatePip(){
         if(tv||!getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE))return;
         try{
@@ -209,6 +242,14 @@ public final class MainActivity extends FlutterActivity {
                             model.contains("sdk_gphone")||model.contains("sdk_google")||model.contains("sdk google")||
                             model.contains("google_sdk")||model.contains("android sdk built for")||
                             hardware.equals("goldfish")||hardware.equals("ranchu"));
+                        ActivityManager memoryManager = (ActivityManager)getSystemService(ACTIVITY_SERVICE);
+                        if(memoryManager != null) {
+                            ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+                            memoryManager.getMemoryInfo(memory);
+                            info.put("ramMiB", memory.totalMem / (1024L*1024L));
+                            info.put("lowRam", memoryManager.isLowRamDevice());
+                            info.put("memoryPressure", memory.lowMemory);
+                        }
                         info.put("versionName", BuildConfig.VERSION_NAME);
                         info.put("versionCode", BuildConfig.VERSION_CODE);
                         android.content.pm.PackageInfo installed = getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -235,6 +276,18 @@ public final class MainActivity extends FlutterActivity {
                     String uri = call.argument("uri");
                     if (uri != null) DirectMediaProvider.cancel(Uri.parse(uri));
                     result.success(null);
+                } else if ("pickSubtitle".equals(call.method)) {
+                    pickSubtitle(result);
+                } else if ("memoryDiagnostics".equals(call.method)) {
+                    ActivityManager manager = (ActivityManager)getSystemService(ACTIVITY_SERVICE);
+                    Map<String,Object> data = new HashMap<>();
+                    if(manager != null) {
+                        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+                        manager.getMemoryInfo(memory);
+                        data.put("availableMiB", memory.availMem / (1024L*1024L));
+                        data.put("lowMemory", memory.lowMemory);
+                    }
+                    result.success(data);
                 } else if ("audioDiagnostics".equals(call.method)) {
                     android.media.AudioManager audio = (android.media.AudioManager)getSystemService(AUDIO_SERVICE);
                     Map<String,Object> data = new HashMap<>();
@@ -281,6 +334,7 @@ public final class MainActivity extends FlutterActivity {
         if (hasFocus && foreground && screenLeaseUntil > SystemClock.elapsedRealtime()) applyPlaybackScreenFlag();
     }
     @Override protected void onDestroy() {
+        if(subtitlePickerResult!=null){subtitlePickerResult.success(null);subtitlePickerResult=null;}
         foreground = false;
         screenLeaseUntil = 0;
         applyPlaybackScreenFlag();

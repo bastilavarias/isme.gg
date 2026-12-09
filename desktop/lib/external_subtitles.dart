@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:http/http.dart' as http;
 import 'package:media_kit/media_kit.dart';
-import 'package:video_player/video_player.dart' show WebVTTCaptionFile;
+import 'package:ismegg/subtitle_text.dart';
 import 'automatic_subtitles.dart';
 
 class ExternalSubtitle {
@@ -65,17 +65,7 @@ class ExternalSubtitleService {
     }
     return result;
   }
-  static String parse(String raw){
-    var normalized=raw.replaceFirst('\uFEFF','').replaceAll('\r\n','\n').replaceAll('\r','\n').trim();
-    if(!normalized.startsWith('WEBVTT')){
-      normalized='WEBVTT\n\n'+normalized.replaceAllMapped(
-        RegExp(r'(\d{2}:\d{2}:\d{2}),(\d{3})'),(m)=>m[1]!+'.'+m[2]!);
-    }
-    normalized+='\n\n';
-    final file=WebVTTCaptionFile(normalized);
-    if(file.captions.isEmpty)throw const FormatException('No readable subtitle cues');
-    return normalized;
-  }
+  static String parse(String raw)=>normalizeSubtitleText(raw);
   Future<String> download(ExternalSubtitle track)async{
     if(!allowed(track.url))throw const FormatException('Subtitle URL rejected');
     return parse(await _get(track.url,768*1024));

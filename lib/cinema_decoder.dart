@@ -26,6 +26,7 @@ abstract class CinemaDecoder extends ValueNotifier<VideoPlayerValue>{
   void startSubtitles(String language) {}
   Future<void> selectSubtitle(String id) async {}
   Future<void> attachSubtitle(String text, String label, String language) async {}
+  Future<Map<String,dynamic>> diagnostics() async => {};
   Future<void>? get firstFrame=>null;
   Future<void> release();
 }
@@ -56,16 +57,21 @@ class CompatibilityDecoder extends CinemaDecoder{
 /// Experimental desktop-inspired decoder. Keep media_kit lazy so a device
 /// with an incompatible native library can still open the app via ExoPlayer.
 class NativeCinemaDecoder extends CinemaDecoder{
-  NativeCinemaDecoder(this.uri,this.headers,{required this.tv}){
+  NativeCinemaDecoder(this.uri,this.headers,{required this.tv,int? cacheMiB}){
     mk.MediaKit.ensureInitialized();
     _player=mk.Player(configuration:mk.PlayerConfiguration(
-      bufferSize:tv?16*1024*1024:32*1024*1024));
+      bufferSize:(cacheMiB??(tv?16:32))*1024*1024));
     try{
       _video=mv.VideoController(_player,configuration:const mv.VideoControllerConfiguration(
         enableHardwareAcceleration:true));
       _subtitles=AutomaticSubtitles.forPlayer(_player);
-      _errors=_player.stream.error.listen((_) {
-        if(!_released)value=value.copyWith(errorDescription:'Native Cinema decoder error');
+      _errors=_player.stream.error.listen((error) {
+        if(_released)return;
+        final message=error.toLowerCase();
+        // Subtitle loading is optional; it must never restart video.
+        if(message.contains('subtitle')||message.contains('sub-add'))return;
+        final network=RegExp(r'timeout|timed out|connection|network|socket|read error').hasMatch(message);
+        value=value.copyWith(errorDescription:network?'Native Cinema connection error':'Native Cinema decoder error');
       });
       // media_kit reports renderer initialization failures on its log stream.
       _videoLogs = _player.stream.log.listen((log) {
@@ -149,6 +155,15 @@ class NativeCinemaDecoder extends CinemaDecoder{
   @override Widget surface({double? subtitleFontSize})=>mv.Video(controller:_video,controls:mv.NoVideoControls,
     wakelock:false,fit:BoxFit.contain,subtitleViewConfiguration:mv.SubtitleViewConfiguration(
       style:TextStyle(fontSize:subtitleFontSize??17,height:1.25,color:Colors.white,backgroundColor:const Color(0xCC000000))));
+  @override Future<Map<String,dynamic>> diagnostics()async{
+    final native=_player.platform;
+    if(_released||native is! mk.NativePlayer)return {};
+    final result=<String,dynamic>{};
+    for(final entry in {'droppedFrames':'frame-drop-count','decoderDroppedFrames':'decoder-frame-drop-count'}.entries){
+      try{final value=int.tryParse(await native.getProperty(entry.value));if(value!=null&&value>=0)result[entry.key]=value;}catch(_){}
+    }
+    return result;
+  }
   @override Future<void> release()async{
     if(_released)return;
     _released=true;_sample?.cancel();

@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
 
-/** Fixed, client-side discovery priority. Never query a lower provider after success. */
+/** Fixed discovery priority. Playback may continue past weak results; offline discovery retains firstAvailable. */
 final class SourceProviders {
     enum Provider {
         TORRENTIO("https://torrentio.strem.fun"),
@@ -37,6 +37,33 @@ final class SourceProviders {
                 // prevent the next independent provider from being tried.
             }
         }
+        if (!responded) throw new IOException("Media source providers unavailable");
+        return Collections.emptyList();
+    }
+
+    /** Playback discovery may continue past a weak result. A missing seed
+     * count is not proof of failure; keep the first nonempty list as fallback.
+     * The caller bounds each request by the same deadline. */
+    static <T> List<T> firstViable(Lookup<T> lookup, java.util.function.Predicate<T> viable,
+                                    long deadline) throws Exception {
+        List<T> weak = Collections.emptyList();
+        boolean responded = false;
+        for (Provider provider : Provider.values()) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            if (System.nanoTime() >= deadline) break;
+            try {
+                List<T> rows = lookup.resolve(provider);
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                responded = true;
+                if (rows == null || rows.isEmpty()) continue;
+                if (rows.stream().anyMatch(viable)) return rows;
+                if (weak.isEmpty()) weak = rows;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw e;
+            } catch (Exception unavailable) { /* Try the next provider within budget. */ }
+        }
+        if (!weak.isEmpty()) return weak;
         if (!responded) throw new IOException("Media source providers unavailable");
         return Collections.emptyList();
     }

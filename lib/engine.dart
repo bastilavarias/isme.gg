@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'media_identity.dart';
+import 'source_health.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -92,12 +93,15 @@ class WatchProvider {
     movie:j['movie']==true,tv:j['tv']==true);
 }
 class NativeEngine {
+  final sourceHealth=SourceHealth();
   static const channel = MethodChannel('gg.isme/native');
   final http.Client _client = http.Client();
   late final Uri origin;
   late final String token;
   bool tv = false;
   bool emulator=false,preferCompatibilityForSession=false;
+  bool lowRam=false,memoryPressure=false;
+  int ramMiB=0;
   String appVersion='';
   int appVersionCode=0;
   bool isUpgrade=false;
@@ -163,6 +167,8 @@ class NativeEngine {
     if (origin.host != '127.0.0.1' || origin.scheme != 'http') throw StateError('Invalid local origin');
     token = result['token'] as String; tv = result['tv'] == true;
     emulator=result['emulator']==true;
+    lowRam=result['lowRam']==true;memoryPressure=result['memoryPressure']==true;
+    ramMiB=(result['ramMiB'] as num?)?.toInt()??0;
     appVersion=result['versionName']?.toString()??'';
     appVersionCode=(result['versionCode'] as num?)?.toInt()??0;
     isUpgrade=result['isUpgrade']==true;
@@ -303,6 +309,9 @@ class NativeEngine {
   Future<void> cancelDirectReads(String uri) async {
     await channel.invokeMethod<void>('cancelDirectReads',{'uri':uri});
   }
+  Future<String?> pickSubtitle() => channel.invokeMethod<String>('pickSubtitle');
+  Future<Map<String,dynamic>> memoryDiagnostics() async =>
+    await channel.invokeMapMethod<String,dynamic>('memoryDiagnostics') ?? {};
   Future<Map<String,dynamic>> audioDiagnostics() async =>
     await channel.invokeMapMethod<String,dynamic>('audioDiagnostics') ?? {};
   Future<void> stop() async { await json('/api/stop',body:{}); }

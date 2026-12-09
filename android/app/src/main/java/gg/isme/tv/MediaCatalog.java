@@ -207,10 +207,15 @@ final class MediaCatalog {
         boolean episodic=imdbId.matches("tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}");
         if (!episodic&&!imdbId.matches("tt[0-9]{7,10}")) throw new IOException("Invalid media ID");
         String path = "/stream/" + (episodic ? "series" : "movie") + "/" + imdbId + ".json";
-        return SourceProviders.firstAvailable(provider -> {
+        if (!playback) return SourceProviders.firstAvailable(provider -> {
             JSONObject result = getJson(provider.base + path, 2 * 1024 * 1024, 4000, 6000);
-            return parseSources(result,title,episodic,policy,playback?AndroidCodecCapabilities.get():null);
+            return parseSources(result,title,episodic,policy,null);
         });
+        final long deadline = SourceProviders.deadlineAfter(18000);
+        return SourceProviders.firstViable(provider -> {
+            JSONObject result = getJson(provider.base + path, 2 * 1024 * 1024, 3500, 4500, deadline);
+            return parseSources(result,title,episodic,policy,AndroidCodecCapabilities.get());
+        }, source -> source.seeders > 0 && source.support != CodecRanking.Support.LIMITED, deadline);
     }
 
     static List<Source> parseSources(JSONObject result, String title, boolean episodic) throws Exception {
@@ -274,9 +279,18 @@ final class MediaCatalog {
             found.add(new Source(shortName,magnet,hash,quality,seeders,bytes,0,fileIndex,codec,support));
         }
         found.sort((a,b)->{
-            if(capabilities!=null)
+            if(capabilities!=null) {
+                // Known incompatible hints remain a lower tier. On Wi-Fi and TV,
+                // reported peer availability outranks resolution preference.
+                int support = Integer.compare(CodecRanking.tier(a.support),CodecRanking.tier(b.support));
+                if(support!=0)return support;
+                if(policy!=MobileQualityPolicy.CELLULAR){
+                    int viability=Boolean.compare(b.seeders>0,a.seeders>0);
+                    if(viability!=0)return viability;
+                }
                 return CodecRanking.compare(policy,a.quality,a.bytes,score(a,true),a.support,
                     b.quality,b.bytes,score(b,true),b.support);
+            }
             return policy.compare(a.quality,a.bytes,score(a,false),b.quality,b.bytes,score(b,false));
         });
         return diverseSources(found);
