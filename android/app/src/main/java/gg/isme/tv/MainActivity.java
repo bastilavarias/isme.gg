@@ -141,10 +141,10 @@ public final class MainActivity extends FlutterActivity {
                 io.flutter.plugin.common.StandardMethodCodec.INSTANCE, messenger.makeBackgroundTaskQueue())
             .setMethodCallHandler((call, result) -> {
                 try (CatalogCache database = new CatalogCache(getApplicationContext())) {
-                    UserLibrary library = new UserLibrary(database);
+                    UserLibrary library = new UserLibrary(database, call.argument("profileId"));
                     switch (call.method) {
                         case "open":
-                            result.success(library.open(call.argument("bookmarks"), call.argument("history")));
+                            result.success(library.open());
                             break;
                         case "clearIdlePlaybackCache":
                             LocalCinemaServer playback = cinema;
@@ -157,7 +157,11 @@ public final class MainActivity extends FlutterActivity {
                             result.success(null);
                             break;
                         case "clearHistory":
-                            database.getWritableDatabase().delete("watch_history", null, null);
+                            library.clearHistory();
+                            result.success(null);
+                            break;
+                        case "clearProfile":
+                            library.clearProfile();
                             result.success(null);
                             break;
                         case "readBookmarks":
@@ -311,14 +315,9 @@ public final class MainActivity extends FlutterActivity {
                         result.success(null);
                     } catch (Exception e) { result.error("BROWSER", "No browser available", null); }
                 } else if ("clearLocalData".equals(call.method)) {
-                    // Use Android's own application-data reset, so open databases, native
-                    // workers and Flutter preference caches cannot race a partial deletion.
-                    // Android terminates this app; the user can reopen to a fresh Home.
-                    try {
-                        ActivityManager manager = (ActivityManager)getSystemService(ACTIVITY_SERVICE);
-                        boolean accepted = manager != null && manager.clearApplicationUserData();
-                        result.success(accepted);
-                    } catch (Exception e) { result.error("RESET", "Could not clear app data", null); }
+                    // An operating-system reset would destroy every local profile.
+                    // The Flutter profile session now owns scoped reset coordination.
+                    result.error("PROFILE_REQUIRED", "Select a profile before clearing local data", null);
                 } else if ("setPlaybackScreenOn".equals(call.method)) {
                     result.success(setPlaybackScreenOn(Boolean.TRUE.equals(call.argument("active"))));
                 } else if ("setPlaybackActive".equals(call.method)) {

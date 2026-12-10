@@ -36,11 +36,13 @@ class ProfileSetup extends StatefulWidget{
   final SharedPreferences prefs;
   final bool tv,editing,canCancel;
   final VoidCallback onSaved;
-  const ProfileSetup({super.key,required this.prefs,required this.tv,required this.onSaved,this.editing=false,this.canCancel=false});
+  final LocalProfile? initialProfile;
+  final Future<void> Function(String name,String avatar,String region)? saveProfile;
+  const ProfileSetup({super.key,required this.prefs,required this.tv,required this.onSaved,this.editing=false,this.canCancel=false,this.initialProfile,this.saveProfile});
   @override State<ProfileSetup> createState()=>_ProfileSetupState();
 }
 class _ProfileSetupState extends State<ProfileSetup>{
-  late final initial=LocalProfile.draft(widget.prefs);
+  late final initial=widget.initialProfile??LocalProfile.draft(widget.prefs);
   late final name=TextEditingController(text:initial.name=='Guest'?'':initial.name);
   late String avatar=initial.avatar;
   late String avatarGroup=LocalProfile.groupFor(avatar);
@@ -54,7 +56,9 @@ class _ProfileSetupState extends State<ProfileSetup>{
     if(saving)return;
     setState((){saving=true;error=null;});
     try{
-      await LocalProfile.save(widget.prefs,name:skip?initial.name:name.text,avatar:skip?initial.avatar:avatar,region:region);
+      final chosenName=skip?initial.name:name.text,chosenAvatar=skip?initial.avatar:avatar;
+      if(widget.saveProfile!=null){await widget.saveProfile!(chosenName,chosenAvatar,region);}
+      else{await LocalProfile.save(widget.prefs,name:chosenName,avatar:chosenAvatar,region:region);}
       if(mounted)widget.onSaved();
     }catch(_){
       if(mounted)setState(()=>error='Could not save your local profile. Please try again.');
@@ -84,19 +88,21 @@ class _ProfileSetupState extends State<ProfileSetup>{
     const SizedBox(height:8),
     Wrap(spacing:8,runSpacing:4,alignment:WrapAlignment.center,children:[
       for(final group in LocalProfile.avatarGroups.keys)
-        ChoiceChip(label:Text(group),selected:avatarGroup==group,
+        ChoiceChip(label:Text(group),selected:avatarGroup==group,selectedColor:Theme.of(context).colorScheme.primary.withValues(alpha:.25),
           onSelected:saving?null:(_)=>setState(()=>avatarGroup=group)),
     ]),
     const SizedBox(height:12),
     Wrap(alignment:WrapAlignment.center,spacing:8,runSpacing:8,children:[
       for(final item in LocalProfile.avatars.entries.where((item)=>LocalProfile.avatarGroups[avatarGroup]!.contains(item.key)))
-        OutlinedButton(key:ValueKey('avatar-${item.key}'),
-          style:OutlinedButton.styleFrom(padding:const EdgeInsets.all(10),
-            side:BorderSide(color:avatar==item.key?Theme.of(context).colorScheme.primary:Theme.of(context).dividerColor,width:avatar==item.key?2:1)),
+        TextButton(key:ValueKey('avatar-${item.key}'),
+          style:ButtonStyle(padding:const WidgetStatePropertyAll(EdgeInsets.all(8)),
+            shape:WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius:BorderRadius.circular(10))),
+            backgroundColor:WidgetStateProperty.resolveWith((states)=>states.contains(WidgetState.focused)?Theme.of(context).colorScheme.primary.withValues(alpha:.24):Colors.transparent)),
           onPressed:saving?null:()=>setState(()=>avatar=item.key),
           child:Column(mainAxisSize:MainAxisSize.min,children:[
-            ProfileAvatar(avatar:item.key,size:60),const SizedBox(height:6),Text(item.value),
-            Icon(avatar==item.key?Icons.check_circle:Icons.circle_outlined,size:16),
+            Stack(children:[ProfileAvatar(avatar:item.key,size:60),
+              if(avatar==item.key)Positioned(right:0,bottom:0,child:Icon(Icons.check_circle,color:Theme.of(context).colorScheme.primary,size:18))]),
+            const SizedBox(height:6),Text(item.value),
           ])),
     ]),
   ]);

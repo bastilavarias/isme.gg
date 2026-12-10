@@ -7,9 +7,12 @@ import 'package:ismegg/engine.dart';
 import 'package:ismegg/app_preferences.dart';
 import 'package:ismegg/catalog_region.dart';
 import 'package:ismegg/home_metadata_adapter.dart';
+import 'package:ismegg/catalog_skeleton.dart';
 import 'package:ismegg/metadata_home.dart';
 import 'package:ismegg/local_profile.dart';
 import 'package:ismegg/profile_setup.dart';
+import 'package:ismegg/profile_store.dart';
+import 'package:ismegg/profile_selector.dart';
 import 'package:ismegg/profile_avatar.dart';
 import 'package:ismegg/presence.dart';
 import 'package:ismegg/system_notice.dart';
@@ -61,14 +64,19 @@ Future<void> main()async{
   MediaKit.ensureInitialized();
   final prefs=await SharedPreferences.getInstance();
   try{
-    final legacy=LocalProfile.hasLegacyPrefs(prefs);
-    final library=await DesktopLibrary.open(prefs);
-    final existing=!LocalProfile.pending(prefs)&&(legacy||library.existedBeforeOpen);
-    if(!existing&&LocalProfile.read(prefs)==null)await LocalProfile.markPending(prefs);
-    if(existing&&LocalProfile.read(prefs)==null){
-      try{await LocalProfile.save(prefs,name:'Guest',avatar:'isme',region:CatalogRegion.current(prefs));}catch(_){/* Preserve upgrade access. */}
-    }
-    runApp(PresenceScope(desktop:true,child:DesktopApp(prefs:prefs,catalog:CinemetaDesktopCatalog(library:library),library:library,existingInstall:existing,enableProfileSetup:true)));
+    final store=ProfileStore(prefs);
+    await store.initialize();
+    runApp(PresenceScope(desktop:true,child:MaterialApp(title:'isme.gg Desktop',debugShowCheckedModeBanner:false,
+      theme:DesktopStyle.theme(),home:ProfileSelector(prefs:prefs,tv:false,
+        deleteData:(id)async{
+          final library=await DesktopLibrary.open(prefs,profileId:id);
+          try{await library.clearProfile();}finally{await library.close();}
+        },open:(profile)async{
+          final library=await DesktopLibrary.open(profile,profileId:profile.profileId);
+          return ProfileSession(reset:library.clearProfile,close:library.close,
+            child:PerformanceRecoveryGate(profile:profile,clear:profile.clearTemporary,
+              child:DesktopHome(prefs:profile,catalog:CinemetaDesktopCatalog(library:library),library:library)));
+        }))));
   }catch(_){
     runApp(MaterialApp(theme:DesktopStyle.theme(),home:const Scaffold(body:Center(
       child:Padding(padding:EdgeInsets.all(32),child:Text(
@@ -142,16 +150,22 @@ class _DesktopHomeState extends State<DesktopHome>{
   late DesktopMetadata metadata=DesktopMetadata(widget.prefs,store:library,searchOnly:true);
   late final homeMetadata=HomeMetadataAdapter(widget.prefs);
   MetadataHome? serverHome;
+  bool regionLoading=false;
   int regionGeneration=0;
   Future<void> refreshHomeMetadata()async{
     final run=++regionGeneration,region=CatalogRegion.current(widget.prefs);
+    if(!homeMetadata.configured)return;
+    bool current()=>mounted&&run==regionGeneration;
     void apply(MetadataHome? data){
-      if(!mounted||run!=regionGeneration||data==null||data.region!=region)return;
+      if(!current()||data==null||data.region!=region||HomeMetadataAdapter.snapshots(data).isEmpty)return;
       setState(()=>serverHome=data);
     }
-    if(serverHome?.region!=region)setState(()=>serverHome=null);
-    apply(homeMetadata.cached(region));
-    apply(await homeMetadata.refresh(region));
+    final cached=homeMetadata.cached(region);
+    if(cached!=null){apply(cached);setState(()=>regionLoading=false);}
+    else{setState(()=>regionLoading=serverHome?.region!=region);}
+    final live=await homeMetadata.refresh(region);
+    if(!current())return;
+    apply(live);setState(()=>regionLoading=false);
   }
   Map<String,CatalogSnapshot> get serverShelves=>serverHome==null?{}:HomeMetadataAdapter.snapshots(serverHome!);
   List<Movie> serverRow(String key,List<Movie> fallback)=>serverShelves[key]?.movies??fallback;
@@ -403,9 +417,12 @@ class _DesktopHomeState extends State<DesktopHome>{
       try{final m=Movie.fromJson(jsonDecode(row) as Map<String,dynamic>);
         if(m.id.isNotEmpty&&m.title.isNotEmpty)saved[m.id]=m;}catch(_){}
     }
-    readWatched();unawaited(loadRegional());unawaited(loadHome());unawaited(refreshHomeMetadata());
-    unawaited(loadAnimeFallback());
-    if(metadata.configured)unawaited(refreshMetadata());
+    readWatched();
+    unawaited(refreshHomeMetadata().whenComplete((){
+      if(!mounted)return;
+      unawaited(loadRegional());unawaited(loadHome());unawaited(loadAnimeFallback());
+      if(metadata.configured)unawaited(refreshMetadata());
+    }));
     if(DesktopUpdates.publicBuild){
       WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(updateOnStartup());});
       updateTimer=Timer.periodic(const Duration(seconds:15),(_){
@@ -621,7 +638,9 @@ class _DesktopHomeState extends State<DesktopHome>{
   Widget cinematicHome(){
     final movies=serverRow('weekly_movies',weeklyMovies),series=serverRow('weekly_tv',weeklySeries),
       released=serverRow('recent_home',recent);
-    final all=unique([...homeMovies,...homeSeries]);
+    final cold=regionLoading&&serverHome==null;
+    final displayedRegion=serverHome?.region??CatalogRegion.current(widget.prefs);
+    final all=cold?<Movie>[]:unique([...movies,...series,...homeMovies,...homeSeries]);
     final candidates=all.where((m)=>m.backdrop.isNotEmpty).take(8).toList();
     final features=candidates.isEmpty?all.take(8).toList():candidates;
     final featured=features.isEmpty?null:features[featuredIndex%features.length];
@@ -666,20 +685,20 @@ class _DesktopHomeState extends State<DesktopHome>{
           SliverToBoxAdapter(child:CinemaShelf(title:'${activePlatform.name} movies',movies:platformMovies,poster:poster,onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Movies')))),
           SliverToBoxAdapter(child:CinemaShelf(title:'${activePlatform.name} series',movies:platformSeries,poster:poster,onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Series')))),
         ]else...[
-        SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.symmetric(horizontal:28),child:HomeRegionSelector(prefs:widget.prefs,onChanged:()=>unawaited(refreshHomeMetadata())))),
-        SliverToBoxAdapter(child:homeMovies.isEmpty&&movies.isEmpty&&moviesLoading?shelfSkeleton('Discover movies'):
+        SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.symmetric(horizontal:28),child:HomeRegionSelector(prefs:widget.prefs,onChanged:()=>unawaited(refreshHomeMetadata()),loading:regionLoading))),
+        SliverToBoxAdapter(child:cold?const CatalogShelfSkeleton(title:'Top 10 Movies This Week',ranked:true,tv:true,posterWidth:DesktopStyle.posterWidth,posterHeight:DesktopStyle.posterHeight):homeMovies.isEmpty&&movies.isEmpty&&moviesLoading?shelfSkeleton('Discover movies'):
           moviesError!=null&&homeMovies.isEmpty&&movies.isEmpty?shelfError(moviesError!):CinemaShelf(title:movies.length==10?'Top 10 movies this week · TMDB':movies.isNotEmpty?'Weekly trending movies':'Discover movies',
             movies:movies.isNotEmpty?movies:homeMovies,poster:(m)=>poster(m,rank:movies.length==10?movies.indexOf(m)+1:null),onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Movies')))),
-        SliverToBoxAdapter(child:homeSeries.isEmpty&&series.isEmpty&&seriesLoading?shelfSkeleton('Series to explore'):
+        SliverToBoxAdapter(child:cold?const CatalogShelfSkeleton(title:'Top 10 TV Shows This Week',ranked:true,tv:true,posterWidth:DesktopStyle.posterWidth,posterHeight:DesktopStyle.posterHeight):homeSeries.isEmpty&&series.isEmpty&&seriesLoading?shelfSkeleton('Series to explore'):
           seriesError!=null&&homeSeries.isEmpty&&series.isEmpty?shelfError(seriesError!):CinemaShelf(title:series.length==10?'Top 10 TV shows this week · TMDB':series.isNotEmpty?'Weekly trending series':'Series to explore',
             movies:series.isNotEmpty?series:homeSeries,poster:(m)=>poster(m,rank:series.length==10?series.indexOf(m)+1:null),onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Series')))),
-        if(released.isNotEmpty)SliverToBoxAdapter(child:CinemaShelf(title:'Recently released',movies:released,poster:poster)),
+        if(!cold&&released.isNotEmpty)SliverToBoxAdapter(child:CinemaShelf(title:'Recently released',movies:released,poster:poster)),
         if(editorialLoading&&released.isEmpty)SliverToBoxAdapter(child:shelfSkeleton('Recently released')),
-        SliverToBoxAdapter(child:CinemaShelf(title:'Tatak Pinoy',movies:pinoy,poster:poster,
+        if(displayedRegion=='PH')SliverToBoxAdapter(child:CinemaShelf(title:'Tatak Pinoy',movies:pinoy,poster:poster,
           onMore:()=>navigate(DesktopPage.pinoy))),
-        SliverToBoxAdapter(child:CinemaShelf(title:'K-Drama Fever',movies:korean,poster:poster,
+        if(displayedRegion=='KR')SliverToBoxAdapter(child:CinemaShelf(title:'K-Drama Fever',movies:korean,poster:poster,
           onMore:()=>navigate(DesktopPage.korean))),
-        SliverToBoxAdapter(child:CinemaShelf(title:weeklyAnime.length==10?'Top 10 Anime This Week':weeklyAnime.isNotEmpty?'Weekly trending anime':'Anime Spotlight',
+        if(displayedRegion=='JP')SliverToBoxAdapter(child:CinemaShelf(title:weeklyAnime.length==10?'Top 10 Anime This Week':weeklyAnime.isNotEmpty?'Weekly trending anime':'Anime Spotlight',
           movies:weeklyAnime.isNotEmpty?weeklyAnime:anime,poster:(m)=>poster(m,rank:weeklyAnime.length==10?weeklyAnime.indexOf(m)+1:null),
           onMore:()=>navigate(DesktopPage.anime))),
         if(serverHome!=null&&serverHome!.region!='GLOBAL')for(final entry in const {'region_movies':'Movies','region_tv':'TV'}.entries)
@@ -825,7 +844,9 @@ class _DesktopHomeState extends State<DesktopHome>{
             await editLocalProfile(context,widget.prefs,tv:false);
             if(mounted)setState((){});
           }),
-        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Run setup again'),
+        if(widget.prefs is ProfilePreferences)ListTile(contentPadding:EdgeInsets.zero,title:const Text('Switch profile'),
+          trailing:const Icon(Icons.switch_account_outlined),onTap:()=> (widget.prefs as ProfilePreferences).onSwitch?.call())
+        else ListTile(contentPadding:EdgeInsets.zero,title:const Text('Run setup again'),
           subtitle:const Text('Change your local profile without resetting your library'),
           trailing:const Icon(Icons.restart_alt),onTap:()async{
             await editLocalProfile(context,widget.prefs,tv:false,setupAgain:true);
@@ -915,7 +936,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Performance recovery'),
           subtitle:const Text('Clear temporary data while keeping your library and preferences.'),
           trailing:const Icon(Icons.speed),onTap:()=>showPerformanceRecovery(context,
-            clear:()=>clearPerformanceCaches(metadata.clearCache))),
+            clear:widget.prefs is ProfilePreferences?(widget.prefs as ProfilePreferences).clearTemporary:()=>clearPerformanceCaches(metadata.clearCache))),
         const Divider(),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Clear catalog cache'),
           subtitle:const Text('Keeps watch history, preferences and My List.'),
@@ -926,6 +947,14 @@ class _DesktopHomeState extends State<DesktopHome>{
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Clear watch history'),
           subtitle:const Text('Remove Continue Watching and saved playback positions.'),
           trailing:const Icon(Icons.history),onTap:()=>unawaited(clearHistory())),
+        if(widget.prefs is ProfilePreferences)ListTile(contentPadding:EdgeInsets.zero,title:const Text('Clear local data'),
+          subtitle:const Text('Clear this profile’s history, list and preferences; keep its identity and shared downloads.'),
+          trailing:const Icon(Icons.delete_outline),onTap:()async{
+            final approved=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Clear local data?'),
+              content:const Text('This permanently removes the selected profile’s viewing data. Other profiles and shared downloads are kept.'),
+              actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Clear data'))]));
+            if(approved==true&&mounted){try{await (widget.prefs as ProfilePreferences).onReset?.call();}catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not clear profile data.')));}}
+          }),
         const Divider(),
         const ListTile(contentPadding:EdgeInsets.zero,title:Text('Torrent session storage'),
           subtitle:Text('Disposable playback cache, with the existing 7 GiB file limit and free-space guard.')),
@@ -936,6 +965,9 @@ class _DesktopHomeState extends State<DesktopHome>{
         const Divider(),
         const ListTile(contentPadding:EdgeInsets.zero,title:Text('Data credits'),
           subtitle:Text('The Movie Database (TMDB) API, not endorsed or certified by TMDB. Streaming availability: JustWatch via TMDB. Additional metadata: Cinemeta.')),
+        SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Show anti-resale notice'),value:SystemNotice.visible(widget.prefs),
+          onChanged:(value)async{await SystemNotice.setVisible(widget.prefs,value);if(mounted)setState((){});}),
+        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Report seller'),onTap:()=>launchUrl(Uri.parse('https://github.com/bastilavarias/isme.gg/issues/new'),mode:LaunchMode.externalApplication)),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Report a problem'),
           subtitle:const Text('Open GitHub in your browser. No logs are submitted automatically.'),
           trailing:const Icon(Icons.open_in_new),onTap:()async{
@@ -1002,7 +1034,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         rail(compact,narrow),
         Expanded(child:Column(children:[
           if(compact)const Align(alignment:Alignment.centerLeft,child:Padding(padding:EdgeInsets.all(6),child:VersionPill(version:DesktopUpdates.version))),
-          SystemNotice(onReport:()=>launchUrl(Uri.parse('https://github.com/bastilavarias/isme.gg/issues/new'),mode:LaunchMode.externalApplication)),
+          SystemNotice(prefs:widget.prefs,onReport:()=>launchUrl(Uri.parse('https://github.com/bastilavarias/isme.gg/issues/new'),mode:LaunchMode.externalApplication)),
           Expanded(child:NotificationListener<ScrollNotification>(
             onNotification:(notification){if(notification is ScrollStartNotification)DesktopPoster.dismissPreview();return false;},
             child:content())),

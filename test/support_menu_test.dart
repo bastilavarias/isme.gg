@@ -14,15 +14,16 @@ class SupportTestEngine extends NativeEngine {
 }
 
 void main(){
-  test('menu contains three actions with a divider before updates',(){
+  test('menu retains seller reporting and a divider before updates',(){
     final e=SupportTestEngine()..appVersion='1.2.3';
     addTearDown(e.dispose);
     final items=supportMenuItems(e);
-    expect(items.length,4);
+    expect(items.length,5);
     expect((items[0] as PopupMenuItem<SupportAction>).value,SupportAction.report);
-    expect((items[1] as PopupMenuItem<SupportAction>).value,SupportAction.clear);
-    expect(items[2],isA<PopupMenuDivider>());
-    expect((items[3] as PopupMenuItem<SupportAction>).value,SupportAction.update);
+    expect((items[1] as PopupMenuItem<SupportAction>).value,SupportAction.seller);
+    expect((items[2] as PopupMenuItem<SupportAction>).value,SupportAction.clear);
+    expect(items[3],isA<PopupMenuDivider>());
+    expect((items[4] as PopupMenuItem<SupportAction>).value,SupportAction.update);
     expect(installedVersion(e),'v1.2.3');
     expect(issueQrModules.length,41);
     expect(issueQrModules.every((row)=>row.length==41),isTrue);

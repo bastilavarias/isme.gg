@@ -394,21 +394,25 @@ abstract class LibraryPersistence {
 }
 class SqliteLibraryPersistence implements LibraryPersistence {
   static const channel=MethodChannel('gg.isme/library');
+  final String? profileId;
+  SqliteLibraryPersistence({this.profileId});
+  Map<String,Object?> get scope=>{if(profileId!=null)'profileId':profileId};
+  Future<void> clearProfile()=>channel.invokeMethod<void>('clearProfile',scope);
   @override Future<Map<String,dynamic>> open(String bookmarks,String history) async {
-    final raw=await channel.invokeMethod<String>('open',{'bookmarks':bookmarks,'history':history});
+    final raw=await channel.invokeMethod<String>('open',{'bookmarks':bookmarks,'history':history,...scope});
     if(raw==null)throw StateError('Local library unavailable');
     return Map<String,dynamic>.from(jsonDecode(raw) as Map);
   }
   @override Future<List<Map<String,dynamic>>> readBookmarks() async{
-    final raw=await channel.invokeMethod<String>('readBookmarks');
+    final raw=await channel.invokeMethod<String>('readBookmarks',profileId==null?null:scope);
     if(raw==null)throw StateError('Local bookmarks unavailable');
     return (jsonDecode(raw) as List).map((r)=>Map<String,dynamic>.from(r as Map)).toList();
   }
   @override Future<void> writeBookmark(String id,Map<String,dynamic>? row)=>channel.invokeMethod<void>(
-    'bookmark',{'id':id,'payload':row==null?null:jsonEncode(row)});
-  @override Future<void> clearHistory()=>channel.invokeMethod<void>('clearHistory');
+    'bookmark',{'id':id,'payload':row==null?null:jsonEncode(row),...scope});
+  @override Future<void> clearHistory()=>channel.invokeMethod<void>('clearHistory',profileId==null?null:scope);
   @override Future<void> writeHistory(String id,Map<String,dynamic>? row)=>channel.invokeMethod<void>(
-    'history',{'id':id,'payload':row==null?null:jsonEncode(row)});
+    'history',{'id':id,'payload':row==null?null:jsonEncode(row),...scope});
 }
 
 /// Test-only persistence, injectable without Android plugins.
@@ -448,6 +452,8 @@ class History {
   final Map<String,Map<String,dynamic>> _data;
   final BookmarkStore bookmarks;
   Future<void> _queue=Future.value();
+  bool _retired=false;
+  Future<void> retire()async{_retired=true;await _queue;await bookmarks.retire();}
 
   History._(this.prefs,this._storage,this._data,this.bookmarks);
   /// Existing widget tests can use an explicitly in-memory library.
@@ -506,13 +512,14 @@ class History {
     return time is num&&duration is num&&duration>0?(time/duration).clamp(0.0,1.0).toDouble():null;
   }
   Future<void> clear() {
+    if(_retired)return Future.value();
     final job=_queue.then((_)async{await _storage.clearHistory();_data.clear();await prefs.remove('watch-v1');});
     _queue=job.then<void>((_){},onError:(Object _,StackTrace __){});
     return job;
   }
   Future<void> save(Movie m, Duration position, Duration duration) {
     final seconds=position.inSeconds;
-    if(seconds<12 || m.id.isEmpty || duration.isNegative)return Future.value();
+    if(_retired||seconds<12 || m.id.isEmpty || duration.isNegative)return Future.value();
     final job=_queue.then((_)async{
       final completed=duration.inSeconds>0&&seconds/duration.inSeconds>0.97;
       final row=completed?null:<String,dynamic>{...m.toJson(),'time':seconds,'duration':duration.inSeconds,'updated':DateTime.now().millisecondsSinceEpoch};
@@ -532,6 +539,8 @@ class BookmarkStore extends ChangeNotifier {
   final List<Movie> _items=[];
   int _lastAddedAt=0;
   Future<void> _queue=Future.value();
+  bool _retired=false;
+  Future<void> retire()async{_retired=true;await _queue;}
   BookmarkStore(this._storage,List<Map<String,dynamic>> rows){_replace(rows);}
   void _replace(List<Map<String,dynamic>> rows){
     _items.clear();
@@ -563,6 +572,7 @@ class BookmarkStore extends ChangeNotifier {
   List<Movie> get movies=>List.unmodifiable(_items);
   bool contains(Movie movie)=>_items.any((m)=>same(m,movie));
   Future<void> refresh(){
+    if(_retired)return Future.value();
     final job=_queue.then((_)async{
       _replace(await _storage.readBookmarks());
       notifyListeners();
@@ -573,6 +583,7 @@ class BookmarkStore extends ChangeNotifier {
   Future<void> toggle(Movie movie)=>_change(movie,null);
   Future<void> remove(Movie movie)=>_change(movie,false);
   Future<void> _change(Movie movie,bool? save){
+    if(_retired)return Future.value();
     final item=parent(movie);
     final job=_queue.then((_) async{
       if(!valid(item)||item.title.isEmpty)throw ArgumentError('Invalid saved title');

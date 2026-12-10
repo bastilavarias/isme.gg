@@ -4,7 +4,7 @@ import 'home_sections.dart';
 /// The same catalog specification drives both device shells.
 const categoryNames=['Home','Movies','TV Series','Anime','Pinoy'];
 String categoryName(String value)=>value=='Series'?'TV Series':value;
-Map<String,String> categorySections(String value,Set<String> weekly){
+Map<String,String> categorySections(String value,Set<String> weekly,{String? region}){
   String title(String key,String ranked,String fallback)=>weekly.contains(key)?ranked:fallback;
   return switch(categoryName(value)){
     'Movies'=>{
@@ -51,7 +51,7 @@ Map<String,String> categorySections(String value,Set<String> weekly){
       'page_pinoy_indie':'Independent Cinema',
       'page_pinoy_classics':'Pinoy Classics',
     },
-    _=>homeSections(weekly),
+    _=>homeSections(weekly,region:region),
   };
 }
 String categoryFeature(String value)=>switch(categoryName(value)){

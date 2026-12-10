@@ -6,13 +6,13 @@ import 'engine.dart';
 /// on actual weekly metadata, never on the ordinary popular catalog.
 const homeSectionKeys=['weekly_movies','weekly_tv','recent_home','pinoy_home','korean_home','anime'];
 const weeklySectionKeys={'weekly_movies','weekly_tv','weekly_series','weekly_anime'};
-Map<String,String> homeSections(Set<String> verifiedWeekly)=> {
+Map<String,String> homeSections(Set<String> verifiedWeekly,{String? region})=> {
   'weekly_movies':verifiedWeekly.contains('weekly_movies')?'Top 10 Movies This Week':'Trending movies',
   'weekly_tv':verifiedWeekly.contains('weekly_tv')?'Top 10 TV Shows This Week':'Popular series',
   'recent_home':'Recently Released',
-  'pinoy_home':'Tatak Pinoy',
-  'korean_home':'K-Drama Fever',
-  'anime':'Anime Spotlight',
+  if(region==null||region=='PH')'pinoy_home':'Tatak Pinoy',
+  if(region==null||region=='KR')'korean_home':'K-Drama Fever',
+  if(region==null||region=='JP')'anime':'Anime Spotlight',
 };
 bool isRankedSection(String title)=>const {'Top 10 Movies This Week','Top 10 TV Shows This Week','Top 10 Anime This Week'}.contains(title);
 List<Movie> sectionMovies(String key,CatalogSnapshot snapshot){

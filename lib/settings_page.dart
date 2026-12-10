@@ -5,6 +5,8 @@ import 'app_preferences.dart';
 import 'local_profile.dart';
 import 'profile_setup.dart';
 import 'profile_avatar.dart';
+import 'profile_store.dart';
+import 'system_notice.dart';
 import 'catalog_region.dart';
 import 'presence.dart';
 import 'performance_recovery.dart';
@@ -116,7 +118,8 @@ class _SettingsPageState extends State<SettingsPage>{
           row(Icons.person_outline,'Local profile',()=>profile(),
             subtitle:'${LocalProfile.draft(p).name} · ${CatalogRegion.labels[CatalogRegion.current(p)]}',
             trailing:ProfileAvatar(avatar:LocalProfile.draft(p).avatar,size:40)),
-          row(Icons.restart_alt,'Run setup again',()=>profile(setupAgain:true),subtitle:'Change your profile or catalog region without resetting your library'),
+          if(p is ProfilePreferences)row(Icons.switch_account_outlined,'Switch profile',(){Navigator.of(context).popUntil((route)=>route.isFirst);p.onSwitch?.call();})
+          else row(Icons.restart_alt,'Run setup again',()=>profile(setupAgain:true),subtitle:'Change your profile or catalog region without resetting your library'),
           section('General'),
           row(Icons.language,'Content region',()async{
             final value=await choose('Content region',CatalogRegion.labels,CatalogRegion.current(p));
@@ -127,7 +130,7 @@ class _SettingsPageState extends State<SettingsPage>{
           const PresencePreference(),
           section('Performance'),
           row(Icons.speed,'Clear temporary data',()=>showPerformanceRecovery(context,
-            clear:()=>clearPerformanceCaches(engine.clearPerformanceCache)),
+            clear:p is ProfilePreferences?p.clearTemporary:()=>clearPerformanceCaches(engine.clearPerformanceCache)),
             subtitle:'Recover performance without resetting your library or preferences'),
           section('Storage & data'),
           row(Icons.cleaning_services_outlined,'Clear catalog cache',()=>run(()async{
@@ -136,7 +139,7 @@ class _SettingsPageState extends State<SettingsPage>{
             PaintingBinding.instance.imageCache.clearLiveImages();
           },success:'Catalog cache cleared'),subtitle:'Keep My List, watch progress and preferences'),
           row(Icons.history,'Clear watch history',clearHistory,subtitle:'Remove Continue Watching and resume progress'),
-          row(Icons.delete_outline,'Reset app data',()=>confirmClearLocalData(context,engine),danger:true,subtitle:'Remove all local data, including My List'),
+          row(Icons.delete_outline,'Clear local data',()=>confirmClearLocalData(context,engine,profile:p is ProfilePreferences?p:null),danger:true,subtitle:'Remove viewing data for this profile only'),
           section('Support & about'),
           if(kDebugMode&&WhatsNewController.builder(engine.appVersion,engine.appVersionCode)!=null)
             row(Icons.new_releases_outlined,"Preview What's New",()async{
@@ -144,6 +147,8 @@ class _SettingsPageState extends State<SettingsPage>{
               if(mounted)setState((){});
             },subtitle:'Development only; previews without marking the release seen'),
           row(Icons.refresh,'Check for updates',(){appBackGate.block();Navigator.of(context).pop(true);},trailing:Text(installedVersion(engine))),
+          toggle(Icons.campaign_outlined,'Show anti-resale notice','Show the free-app warning above the catalog',SystemNotice.visible(p),(v)=>run(()=>SystemNotice.setVisible(p,v))),
+          row(Icons.flag_outlined,'Report seller',()=>showReportProblem(context,engine,seller:true)),
           row(Icons.report_problem_outlined,'Report a problem',()=>showReportProblem(context,engine)),
           row(Icons.info_outline,'About isme.gg',()=>showAboutDialog(context:context,applicationName:'isme.gg',applicationVersion:installedVersion(engine))),
           row(Icons.description_outlined,'Data credits',()=>showDataCredits(context)),

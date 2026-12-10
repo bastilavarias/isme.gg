@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'source_availability.dart';
+import 'profile_store.dart';
 
 /// Only disposable caches belong here. Never call the full application reset.
 Future<void> clearPerformanceCaches(Future<void> Function() clearPlatformCaches) async {
@@ -74,7 +75,8 @@ class _PerformanceRecoveryDialogState extends State<PerformanceRecoveryDialog>{
 class PerformanceRecoveryGate extends StatefulWidget {
   final Widget child;
   final Future<void> Function() clear;
-  const PerformanceRecoveryGate({super.key,required this.child,required this.clear});
+  final ProfilePreferences? profile;
+  const PerformanceRecoveryGate({super.key,required this.child,required this.clear,this.profile});
   @override State<PerformanceRecoveryGate> createState()=>_PerformanceRecoveryGateState();
 }
 class _PerformanceRecoveryGateState extends State<PerformanceRecoveryGate>{
@@ -82,6 +84,13 @@ class _PerformanceRecoveryGateState extends State<PerformanceRecoveryGate>{
   @override void initState(){
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_)async{
+      if(!mounted)return;
+      final profile=widget.profile;
+      if(profile!=null){
+        final now=DateTime.now();
+        if(!profile.recoveryDue(now)){if(mounted)setState(()=>ready=true);return;}
+        try{await profile.markRecovery(now);}catch(_){if(mounted)setState(()=>ready=true);return;}
+      }
       if(!mounted)return;
       await showPerformanceRecovery(context,clear:widget.clear);
       if(mounted)setState(()=>ready=true);

@@ -17,14 +17,15 @@ import 'mobile/mobile_home.dart';
 import 'support_menu.dart';
 import 'system_notice.dart';
 import 'home_sections.dart';
+import 'catalog_skeleton.dart';
 import 'category_catalog.dart';
 import 'back_navigation.dart';
 import 'next_episode.dart';
 import 'bookmark_button.dart';
 import 'my_list.dart';
 import 'app_preferences.dart';
-import 'local_profile.dart';
-import 'profile_setup.dart';
+import 'profile_store.dart';
+import 'profile_selector.dart';
 import 'catalog_region.dart';
 import 'home_metadata_adapter.dart';
 import 'metadata_home.dart';
@@ -40,8 +41,7 @@ class IsmeApp extends StatefulWidget {
   @override State<IsmeApp> createState()=>_IsmeAppState();
 }
 class _IsmeAppState extends State<IsmeApp> {
-  NativeEngine? engine; History? history; String? error;
-  bool existingInstall=false;
+  NativeEngine? engine; History? history; SharedPreferences? prefs; String? error;
   @override void initState(){super.initState();HardwareKeyboard.instance.addHandler(_navigationSound);boot();}
   bool _navigationSound(KeyEvent event){
     final h=history;
@@ -57,17 +57,12 @@ class _IsmeAppState extends State<IsmeApp> {
     await e.setSupportUiActive(true);
     try {
       await e.connect(); await e.restoreMetadataCredential();
-      final prefs=await SharedPreferences.getInstance();
-      final previous=!LocalProfile.pending(prefs)&&(e.isUpgrade||LocalProfile.hasLegacyPrefs(prefs));
-      if(!previous&&LocalProfile.read(prefs)==null)await LocalProfile.markPending(prefs);
-      final h=await History.open(prefs);
-      if(previous&&LocalProfile.read(prefs)==null){
-        try{await LocalProfile.save(prefs,name:'Guest',avatar:'isme',region:CatalogRegion.current(prefs));}catch(_){/* Never force an upgrade through setup. */}
-      }
-      final country=AppPreferences.region(h.prefs);
+      final local=await SharedPreferences.getInstance();
+      await ProfileStore(local).initialize();
+      final country=AppPreferences.region(local);
       if(RegExp(r'^[A-Z]{2}$').hasMatch(country))e.providerCountry=country;
       if(!mounted){await e.setSupportUiActive(false);e.dispose();return;}
-      setState((){engine=e;history=h;existingInstall=previous;error=null;});
+      setState((){engine=e;prefs=local;error=null;});
     }
     catch(err){await e.setSupportUiActive(false);e.dispose();if(mounted)setState(()=>error=err.toString());}
   }
@@ -76,9 +71,18 @@ class _IsmeAppState extends State<IsmeApp> {
     home:engine==null?Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
       const Wordmark(size:48),const SizedBox(height:24),
       if(error==null)const CircularProgressIndicator() else ...[Text(error!),TextButton(onPressed:(){setState(()=>error=null);boot();},child:const Text('Retry'))]
-    ]))):ProfileGate(prefs:history!.prefs,tv:engine!.tv,existingInstall:existingInstall,
-      child:PerformanceRecoveryGate(clear:()=>clearPerformanceCaches(engine!.clearPerformanceCache),
-        child:WhatsNewGate(engine:engine!,prefs:history!.prefs,child:deviceHome(engine!,history!)))));
+    ]))):ProfileSelector(prefs:prefs!,tv:engine!.tv,
+      deleteData:(id)=>SqliteLibraryPersistence(profileId:id).clearProfile(),
+      open:(profile)async{
+        final storage=SqliteLibraryPersistence(profileId:profile.profileId);
+        final h=await History.open(profile,persistence:storage);
+        history=h;
+        return ProfileSession(
+          reset:()async{await h.retire();await storage.clearProfile();},
+          close:h.retire,
+          child:PerformanceRecoveryGate(profile:profile,clear:profile.clearTemporary,
+            child:WhatsNewGate(engine:engine!,prefs:profile,child:deviceHome(engine!,h))));
+      }));
 }
 /// Device classification comes from Android's UI mode, not screen orientation.
 Widget deviceHome(NativeEngine engine,History history)=>engine.tv?CinemaHome(engine:engine,history:history):MobileHome(engine:engine,history:history);
@@ -97,16 +101,9 @@ class _CinemaHomeState extends State<CinemaHome> {
   final verifiedWeekly=<String>{};
   late final homeMetadata=HomeMetadataAdapter(widget.history.prefs);
   String? appliedRegion;
+  bool regionLoading=false;
   final serverKeys=<String>{};
-  void changeRegion(){
-    if(!mounted)return;
-    setState((){
-      for(final key in serverKeys){shelves.remove(key);verifiedWeekly.remove(key);}
-      serverKeys.clear();appliedRegion=null;rowKeys.clear();featuredId=null;
-    });
-    selected.value=null;
-    load();
-  }
+  void changeRegion(){if(mounted)unawaited(load());}
   String? featuredId;
   bool get mainHome=>section=='Home'&&!filtered;
   PlatformBrand platform=PlatformBrand.all;
@@ -132,9 +129,9 @@ class _CinemaHomeState extends State<CinemaHome> {
         if(tv)'${prefix}tv:rated':'Top rated series',
       };
     }
-    final region=CatalogRegion.current(widget.history.prefs);
+    final region=appliedRegion??CatalogRegion.current(widget.history.prefs);
     return {
-      ...categorySections(section,verifiedWeekly),
+      ...categorySections(section,verifiedWeekly,region:region),
       if(mainHome&&region!='GLOBAL')'region_movies':'Movies from ${CatalogRegion.labels[region]}',
       if(mainHome&&region!='GLOBAL')'region_tv':'TV from ${CatalogRegion.labels[region]}',
     };
@@ -208,7 +205,7 @@ class _CinemaHomeState extends State<CinemaHome> {
   final search=TextEditingController();
   final homeScroll=ScrollController(keepScrollOffset:false);
   final homeNav=FocusNode(debugLabel:'Home'), searchNav=FocusNode(debugLabel:'Search'),
-    menuNav=FocusNode(debugLabel:'Menu'), heroFocus=FocusNode(debugLabel:'Hero watch'), reportFocus=FocusNode(debugLabel:'Report seller');
+    menuNav=FocusNode(debugLabel:'Menu'), heroFocus=FocusNode(debugLabel:'Hero watch'), reportFocus=FocusNode(debugLabel:'Report seller'), hideNoticeFocus=FocusNode(debugLabel:'Hide notice');
   final movieNav=FocusNode(debugLabel:'Movies'),seriesNav=FocusNode(debugLabel:'TV Series'),animeNav=FocusNode(debugLabel:'Anime'),pinoyNav=FocusNode(debugLabel:'Pinoy');
   final myListNav=FocusNode(debugLabel:'My List');
   final contentRegionFocus=FocusNode(debugLabel:'Content region');
@@ -264,7 +261,7 @@ class _CinemaHomeState extends State<CinemaHome> {
       if(menuNav.hasFocus){openNavMenu();return KeyEventResult.handled;}
     }
     if(key==LogicalKeyboardKey.arrowDown){
-      if(menuNav.hasFocus){reportFocus.requestFocus();return KeyEventResult.handled;}
+      if(menuNav.hasFocus&&SystemNotice.visible(widget.history.prefs)&&reportFocus.context!=null){reportFocus.requestFocus();return KeyEventResult.handled;}
       if(searching){searchPageKey.currentState?.focusKeyboard();}
       else{focusHero();}
       return KeyEventResult.handled;
@@ -292,15 +289,14 @@ class _CinemaHomeState extends State<CinemaHome> {
   @override void initState(){super.initState();load();loadPlatforms();}
   Future<void> load({bool force=false}) async {
     final run=++catalogGeneration;
-    final requested=Map<String,String>.of(collections);
     final region=CatalogRegion.current(widget.history.prefs),useHome=mainHome;
-    if(!useHome||appliedRegion!=region){
+    if(!useHome){
       for(final key in serverKeys){shelves.remove(key);verifiedWeekly.remove(key);}
-      serverKeys.clear();appliedRegion=useHome?region:null;
+      serverKeys.clear();appliedRegion=null;regionLoading=false;
     }
     bool current()=>mounted&&run==catalogGeneration;
-    void apply(String key,CatalogSnapshot snapshot,{bool server=false}){
-      if(!current()||(!server&&useHome&&serverKeys.contains(key)))return;
+    void apply(String key,CatalogSnapshot snapshot){
+      if(!current()||(useHome&&serverKeys.contains(key)))return;
       final items=filtered?snapshot.movies:sectionMovies(key,snapshot);
       final row=rowKeys[collections[key]]?.currentState;
       // Keep the focused rail stable while an API refresh finishes.
@@ -312,22 +308,48 @@ class _CinemaHomeState extends State<CinemaHome> {
       }
       if(selected.value==null&&items.isNotEmpty)selected.value=items.first;
     }
-    setState((){loading=true;failures.clear();shelves.removeWhere((key,_)=>!requested.containsKey(key));});
+    setState((){loading=true;failures.clear();});
     void applyServer(MetadataHome? data){
       if(!current()||!useHome||data==null||data.region!=region)return;
-      for(final entry in HomeMetadataAdapter.snapshots(data).entries){
-        if(!requested.containsKey(entry.key))continue;
-        final row=rowKeys[collections[entry.key]]?.currentState;
-        if(row?.hasActiveFocus==true&&shelves[entry.key]?.isNotEmpty==true)continue;
-        serverKeys.add(entry.key);
-        apply(entry.key,entry.value,server:true);
+      final snapshots=HomeMetadataAdapter.snapshots(data);
+      if(snapshots.isEmpty)return;
+      final focused=collections.keys.where((key)=>rowKeys[collections[key]]?.currentState?.hasActiveFocus==true).firstOrNull;
+      setState((){
+        if(appliedRegion!=region){for(final key in ['region_movies','region_tv']){serverKeys.remove(key);shelves.remove(key);}}
+        appliedRegion=region;
+        final allowed=collections;
+        shelves.removeWhere((key,_)=>!allowed.containsKey(key));
+        serverKeys.removeWhere((key)=>!allowed.containsKey(key));
+        for(final entry in snapshots.entries){
+          if(!allowed.containsKey(entry.key))continue;
+          serverKeys.add(entry.key);rememberWeekly(verifiedWeekly,entry.key,entry.value);
+          shelves[entry.key]=sectionMovies(entry.key,entry.value);failures.remove(entry.key);
+        }
+      });
+      final picks=collections.keys.expand((key)=>shelves[key]??<Movie>[]).toList();
+      if(selected.value==null||!picks.any((m)=>m.id==selected.value!.id)){
+        selected.value=featuredToday(picks).firstOrNull??picks.firstOrNull;featuredId=selected.value?.id;
+      }
+      if(focused!=null)WidgetsBinding.instance.addPostFrameCallback((_){
+        if(!current()||searching)return;
+        final row=rowKeys[collections[focused]]?.currentState;
+        if(row!=null)row.focusRemembered();else if(contentRegionFocus.context!=null)contentRegionFocus.requestFocus();else focusHero();
+      });
+    }
+    if(useHome&&homeMetadata.configured){
+      final cached=homeMetadata.cached(region);
+      if(cached!=null){applyServer(cached);setState(()=>regionLoading=false);unawaited(homeMetadata.refresh(region).then(applyServer));}
+      else{
+        setState(()=>regionLoading=appliedRegion!=region||serverKeys.isEmpty);
+        final live=await homeMetadata.refresh(region);
+        if(!current())return;
+        applyServer(live);setState(()=>regionLoading=false);
       }
     }
-    if(useHome){
-      applyServer(homeMetadata.cached(region));
-      unawaited(homeMetadata.refresh(region).then(applyServer));
-    }
-    final keys=requested.keys.where((key)=>!key.startsWith('region_')).toList();
+    if(!current())return;
+    final requested=Map<String,String>.of(collections);
+    setState(()=>shelves.removeWhere((key,_)=>!requested.containsKey(key)));
+    final keys=requested.keys.where((key)=>!key.startsWith('region_')&&(!useHome||!serverKeys.contains(key))).toList();
     // Paint all available cached shelves before waiting on network requests.
     final saved=<String,CatalogSnapshot>{};
     for(var i=0;i<keys.length;i+=4){
@@ -358,7 +380,7 @@ class _CinemaHomeState extends State<CinemaHome> {
       setState(()=>loading=false);
       if(!filtered&&!heroFocus.hasFocus&&!rowKeys.values.any((k)=>k.currentState?.hasActiveFocus==true)){
         final picks=featuredToday(collections.keys.expand((key)=>shelves[key]??<Movie>[]));
-        if(picks.isNotEmpty){featuredId=picks.first.id;selected.value=picks.first;}
+        if(picks.isNotEmpty&&(featuredId==null||selected.value==null||!collections.keys.any((key)=>shelves[key]?.any((m)=>m.id==selected.value!.id)==true))){featuredId=picks.first.id;selected.value=picks.first;}
       }
     }
   }
@@ -475,7 +497,7 @@ class _CinemaHomeState extends State<CinemaHome> {
     await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>CinemaPlayer(movie:const Movie(id:'manual',title:'Media source'),engine:engine,history:widget.history,magnet:value)));
     if(mounted)setState((){});
   }
-  @override void dispose(){debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();pinoyNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();reportFocus.dispose();platformStatusFocus.dispose();contentRegionFocus.dispose();homeMetadata.close();super.dispose();}
+  @override void dispose(){debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();pinoyNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();reportFocus.dispose();hideNoticeFocus.dispose();platformStatusFocus.dispose();contentRegionFocus.dispose();homeMetadata.close();super.dispose();}
   @override Widget build(BuildContext context){
     final tv=engine.tv;
     final nav=Focus(canRequestFocus:false,onKeyEvent:navKeys,child:Container(
@@ -509,9 +531,13 @@ class _CinemaHomeState extends State<CinemaHome> {
         Focus(canRequestFocus:false,onKeyEvent:(node,event){
           if(!tv||event is! KeyDownEvent&&event is! KeyRepeatEvent)return KeyEventResult.ignored;
           if(event.logicalKey==LogicalKeyboardKey.arrowUp){menuNav.requestFocus();return KeyEventResult.handled;}
+          if(event.logicalKey==LogicalKeyboardKey.arrowLeft){reportFocus.requestFocus();return KeyEventResult.handled;}
+          if(event.logicalKey==LogicalKeyboardKey.arrowRight){hideNoticeFocus.requestFocus();return KeyEventResult.handled;}
           if(event.logicalKey==LogicalKeyboardKey.arrowDown){if(searching){searchPageKey.currentState?.focusKeyboard();}else{focusHero();}return KeyEventResult.handled;}
           return KeyEventResult.ignored;
-        },child:SystemNotice(tv:tv,reportFocus:reportFocus,onReport:()=>showReportProblem(context,engine,seller:true))),
+        },child:SystemNotice(tv:tv,prefs:widget.history.prefs,reportFocus:reportFocus,hideFocus:hideNoticeFocus,
+          onHidden:(){if(searching){searchPageKey.currentState?.focusKeyboard();}else{focusHero();}},
+          onReport:()=>showReportProblem(context,engine,seller:true))),
         Expanded(child:searching?buildSearch(tv):KeyedSubtree(key:ValueKey('catalog:$section:${platform.key}'),child:buildHome(tv)))
       ]))
     ])))));
@@ -581,11 +607,11 @@ class _CinemaHomeState extends State<CinemaHome> {
     else if(heroFocus.context!=null){focusHero();}else{sectionNav.requestFocus();}
   },onDown:(){if(filtered)focusFirstShelf();});
   Widget buildHome(bool tv)=>SingleChildScrollView(key:const ValueKey('tv-home-scroll'),controller:homeScroll,child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      ValueListenableBuilder<Movie?>(valueListenable:selected,builder:(_,m,__)=>m==null?ConstrainedBox(constraints:BoxConstraints(minHeight:tv?270:200),child:Padding(padding:EdgeInsets.fromLTRB(tv?40:16,28,16,16),child:Align(alignment:Alignment.bottomLeft,child:Text(filtered?platform.name:categoryName(section),key:const ValueKey('tv-catalog-heading'),style:const TextStyle(fontSize:32,fontWeight:FontWeight.w800))))):hero(m,tv)),
-      if(loading)const LinearProgressIndicator(minHeight:2),
+      ValueListenableBuilder<Movie?>(valueListenable:selected,builder:(_,m,__)=>m==null&&loading&&mainHome?CatalogHeroSkeleton(height:tv?246:176,gutter:tv?40:16):m==null?ConstrainedBox(constraints:BoxConstraints(minHeight:tv?270:200),child:Padding(padding:EdgeInsets.fromLTRB(tv?40:16,28,16,16),child:Align(alignment:Alignment.bottomLeft,child:Text(filtered?platform.name:categoryName(section),key:const ValueKey('tv-catalog-heading'),style:const TextStyle(fontSize:32,fontWeight:FontWeight.w800))))):hero(m,tv)),
+      if(loading&&!mainHome)const LinearProgressIndicator(minHeight:2),
       if(filtered)platformRow(tv),
       if(continued.isNotEmpty)shelf('Continue watching',continued,tv),
-      if(mainHome)Padding(padding:EdgeInsets.symmetric(horizontal:tv?40:16),child:HomeRegionSelector(prefs:widget.history.prefs,onChanged:changeRegion,focusNode:contentRegionFocus)),
+      if(mainHome)Padding(padding:EdgeInsets.symmetric(horizontal:tv?40:16),child:HomeRegionSelector(prefs:widget.history.prefs,onChanged:changeRegion,focusNode:contentRegionFocus,loading:regionLoading)),
       if(filtered&&!loading&&(collections.isEmpty||!collections.keys.any((k)=>shelves[k]?.isNotEmpty==true)))Padding(
         padding:EdgeInsets.symmetric(horizontal:tv?40:16,vertical:16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(platformBusy?'Loading platforms…':'No catalog available for ${platform.name} right now.',style:const TextStyle(color:CinemaColors.muted)),
@@ -596,6 +622,7 @@ class _CinemaHomeState extends State<CinemaHome> {
         ])),
       for(final entry in collections.entries)
         if(shelves[entry.key]?.isNotEmpty==true)shelf(entry.value,shelves[entry.key]!,tv)
+        else if(loading&&(!entry.key.startsWith('region_')||regionLoading))CatalogShelfSkeleton(title:loadingShelfTitle(entry.key,entry.value),ranked:weeklySectionKeys.contains(entry.key),tv:tv)
         else if((mainHome||filtered)&&failures.containsKey(entry.key))Padding(padding:const EdgeInsets.all(16),child:TextButton(onPressed:()=>load(force:true),child:Text('Retry ${entry.value}'))),
       if(mainHome)platformRow(tv),
       if(!filtered&&!mainHome&&!loading&&(failures.isNotEmpty||!collections.keys.any((k)=>shelves[k]?.isNotEmpty==true)))

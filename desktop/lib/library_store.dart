@@ -7,8 +7,12 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// SQLite is the production library authority. Legacy preferences are retained
 /// as a migration backup and used only by injected test/legacy adapters.
 class DesktopLibrary {
-  DesktopLibrary.legacy(this._prefs):_db=null,_values={},existedBeforeOpen=false;
-  DesktopLibrary._(this._prefs,this._db,this._values,this.existedBeforeOpen);
+  DesktopLibrary.legacy(this._prefs):_db=null,_values={},existedBeforeOpen=false,_profileId=null;
+  DesktopLibrary._(this._prefs,this._db,this._values,this.existedBeforeOpen,this._profileId);
+  final String? _profileId;
+  bool _retired=false;
+  static bool shared(String key)=>key.startsWith('desktop.metadata.v1.');
+  String _storedKey(String key)=>_profileId==null||shared(key)?key:'profile:$_profileId:$key';
   final bool existedBeforeOpen;
   final SharedPreferences _prefs;
   final Database? _db;
@@ -19,7 +23,8 @@ class DesktopLibrary {
     key.startsWith('desktop.resume.')||key.startsWith('desktop.duration.')||
     key.startsWith('desktop.lastEpisode.')||key.startsWith('desktop.metadata.v1.');
 
-  static Future<DesktopLibrary> open(SharedPreferences prefs,{DatabaseFactory? factory,String? path})async{
+  static Future<DesktopLibrary> open(SharedPreferences prefs,{DatabaseFactory? factory,String? path,String? profileId})async{
+    if(profileId!=null&&!RegExp(r'^local-[a-f0-9]{32}$').hasMatch(profileId))throw ArgumentError('Invalid profile ID');
     sqfliteFfiInit();
     if(path==null){
       final support=await getApplicationSupportDirectory();
@@ -29,11 +34,13 @@ class DesktopLibrary {
     }
     final existed=await File(path).exists();
     final db=await (factory??databaseFactoryFfi).openDatabase(path,
-      options:OpenDatabaseOptions(version:1,onCreate:(db,_)async{
+      options:OpenDatabaseOptions(version:profileId==null?1:2,singleInstance:profileId==null,onCreate:(db,_)async{
         await db.execute('CREATE TABLE library (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)');
+      },onUpgrade:(db,oldVersion,newVersion)async{
+        if(oldVersion<2&&newVersion>=2)await db.delete('library');
       }));
     try{
-      await db.transaction((txn)async{
+      if(profileId==null)await db.transaction((txn)async{
         final migrated=await txn.query('library',where:'key = ?',whereArgs:[_marker],limit:1);
         if(migrated.isNotEmpty)return;
         // Insert only missing keys, so recovery cannot overwrite existing rows.
@@ -46,10 +53,12 @@ class DesktopLibrary {
       });
       final values=<String,Object?>{};
       for(final row in await db.query('library')){
-        final key=row['key'] as String;
+        final stored=row['key'] as String;
+        final prefix='profile:$profileId:';
+        final key=profileId==null||shared(stored)?stored:stored.startsWith(prefix)?stored.substring(prefix.length):'';
         if(owns(key))values[key]=jsonDecode(row['value'] as String);
       }
-      return DesktopLibrary._(prefs,db,values,existed);
+      return DesktopLibrary._(prefs,db,values,existed,profileId);
     }catch(_){await db.close();rethrow;}
   }
   Object? get(String key)=>_db==null?_prefs.get(key):_values[key];
@@ -60,6 +69,7 @@ class DesktopLibrary {
   }
   Set<String> getKeys()=>_db==null?_prefs.getKeys().where(owns).toSet():_values.keys.toSet();
   Future<void> apply(Map<String,Object?> changes){
+    if(_retired)return Future.value();
     final updates=Map<String,Object?>.of(changes);
     if(updates.keys.any((k)=>!owns(k)))return Future.error(ArgumentError('Invalid library key'));
     final task=_tail.then((_)async{
@@ -67,8 +77,8 @@ class DesktopLibrary {
       if(db!=null){
         await db.transaction((txn)async{
           for(final entry in updates.entries){
-            if(entry.value==null){await txn.delete('library',where:'key = ?',whereArgs:[entry.key]);}
-            else{await txn.insert('library',{'key':entry.key,'value':jsonEncode(entry.value)},
+            if(entry.value==null){await txn.delete('library',where:'key = ?',whereArgs:[_storedKey(entry.key)]);}
+            else{await txn.insert('library',{'key':_storedKey(entry.key),'value':jsonEncode(entry.value)},
               conflictAlgorithm:ConflictAlgorithm.replace);}
           }
         });
@@ -93,5 +103,14 @@ class DesktopLibrary {
     return task;
   }
   Future<void> flush()async{await _tail;}
-  Future<void> close()async{await _tail;await _db?.close();}
+  Future<void> clearProfile()async{
+    final id=_profileId;
+    if(id==null)throw StateError('Profile required');
+    _retired=true;
+    await _tail;
+    final db=_db!;
+    await db.transaction((txn)=>txn.delete('library',where:'key LIKE ?',whereArgs:['profile:$id:%']));
+    _values.removeWhere((key,_)=>!shared(key));
+  }
+  Future<void> close()async{_retired=true;await _tail;await _db?.close();}
 }

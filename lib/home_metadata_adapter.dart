@@ -11,6 +11,7 @@ import 'media_identity.dart';
 class HomeMetadataAdapter {
   final MetadataCatalogClient client;
   HomeMetadataAdapter(SharedPreferences prefs,{MetadataCatalogClient? client}):client=client??MetadataCatalogClient(prefs);
+  bool get configured=>client.configured;
   MetadataHome? cached(String region)=>client.cached(region);
   Future<MetadataHome?> refresh(String region)async{
     if(!client.configured)return null;
@@ -63,11 +64,13 @@ class HomeRegionSelector extends StatelessWidget{
   final SharedPreferences prefs;
   final VoidCallback onChanged;
   final FocusNode? focusNode;
-  const HomeRegionSelector({super.key,required this.prefs,required this.onChanged,this.focusNode});
+  final bool loading;
+  const HomeRegionSelector({super.key,required this.prefs,required this.onChanged,this.focusNode,this.loading=false});
   @override Widget build(BuildContext context)=>Align(alignment:Alignment.centerRight,
     child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:360),child:Row(children:[
       const Expanded(flex:2,child:Text('Content region')),
       const SizedBox(width:8),
+      if(loading)Padding(padding:const EdgeInsets.only(right:8),child:SizedBox.square(dimension:14,child:CircularProgressIndicator(strokeWidth:2,color:Theme.of(context).colorScheme.primary))),
       Expanded(flex:3,child:DropdownButton<String>(
         isExpanded:true,focusNode:focusNode,value:CatalogRegion.current(prefs),
         items:[for(final e in CatalogRegion.labels.entries)DropdownMenuItem(

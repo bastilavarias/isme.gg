@@ -12,7 +12,7 @@ class ProfileAvatar extends StatelessWidget {
     final key=diceBearAvatarPng.containsKey(avatar)?avatar:'isme';
     return _images.putIfAbsent(key,()=>MemoryImage(base64Decode(diceBearAvatarPng[key]!)));
   }
-  @override Widget build(BuildContext context)=>ClipOval(child:Image(
+  @override Widget build(BuildContext context)=>ClipRRect(borderRadius:BorderRadius.circular(size*.12),child:Image(
     image:imageFor(avatar),width:size,height:size,fit:BoxFit.cover,
     excludeFromSemantics:true,filterQuality:FilterQuality.medium));
 }

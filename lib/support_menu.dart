@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'design.dart';
 import 'engine.dart';
 import 'settings_page.dart';
+import 'profile_store.dart';
 
 const reportIssueUrl='https://github.com/bastilavarias/isme.gg/issues/new';
-enum SupportAction { settings, report, clear, update }
+enum SupportAction { settings, report, seller, clear, update }
 
 String installedVersion(NativeEngine engine)=>engine.appVersion.isEmpty?'—':'v${engine.appVersion}';
 
@@ -18,6 +19,7 @@ Widget _menuLabel(String label,IconData icon,{String? trailing})=>Row(children:[
 List<PopupMenuEntry<SupportAction>> supportMenuItems(NativeEngine engine,{bool includeSettings=false})=>[
   if(includeSettings)PopupMenuItem(value:SupportAction.settings,child:_menuLabel('Settings',Icons.settings_outlined)),
   PopupMenuItem(value:SupportAction.report,child:_menuLabel('Report a problem',Icons.report_problem_outlined)),
+  PopupMenuItem(value:SupportAction.seller,child:_menuLabel('Report seller',Icons.flag_outlined)),
   PopupMenuItem(value:SupportAction.clear,child:_menuLabel('Clear local data',Icons.delete_outline)),
   const PopupMenuDivider(),
   PopupMenuItem(value:SupportAction.update,child:_menuLabel('Check updates',Icons.refresh,trailing:installedVersion(engine))),
@@ -28,6 +30,8 @@ Future<SupportAction?> showSupportSheet(BuildContext context,NativeEngine engine
     child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
       ListTile(leading:const Icon(Icons.report_problem_outlined),title:const Text('Report a problem'),
         onTap:()=>Navigator.pop(ctx,SupportAction.report)),
+      ListTile(leading:const Icon(Icons.flag_outlined),title:const Text('Report seller'),
+        onTap:()=>Navigator.pop(ctx,SupportAction.seller)),
       ListTile(leading:const Icon(Icons.delete_outline),title:const Text('Clear local data'),
         onTap:()=>Navigator.pop(ctx,SupportAction.clear)),
       const Divider(height:1,indent:16,endIndent:16),
@@ -49,8 +53,10 @@ Future<void> openSupportMenu(BuildContext context,NativeEngine engine,Future<Sup
       if(update==true)action=SupportAction.update;
     }else if(action==SupportAction.report){
       await showReportProblem(context,engine);
+    }else if(action==SupportAction.seller){
+      await showReportProblem(context,engine,seller:true);
     }else if(action==SupportAction.clear){
-      await confirmClearLocalData(context,engine);
+      await confirmClearLocalData(context,engine,profile:history?.prefs is ProfilePreferences?history!.prefs as ProfilePreferences:null);
     }
   }finally{
     await engine.setSupportUiActive(false);
@@ -115,15 +121,14 @@ Future<void> showDataCredits(BuildContext context)=>showDialog<void>(
     actions:[FilledButton(autofocus:true,onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))],
   ));
 
-Future<void> confirmClearLocalData(BuildContext context,NativeEngine engine) async {
+Future<void> confirmClearLocalData(BuildContext context,NativeEngine engine,{ProfilePreferences? profile}) async {
   final confirmed=await showDialog<bool>(
     context:context,barrierDismissible:false,
     builder:(ctx)=>AlertDialog(
       title:const Text('Clear local data?'),
       scrollable:true,
-      content:const SizedBox(width:340,child:Text(
-        'Permanently remove My List, watch history, playback progress, cached files, saved credentials and preferences on this device. '
-        'The app will close and you can reopen it with default settings. This cannot be undone.')),
+      content:SizedBox(width:340,child:Text(profile==null?'Permanently remove local viewing data. This cannot be undone.':
+        'Remove this profile’s My List, watch history, playback progress, search history and personal preferences. Your profile, selected region, other profiles and shared downloads will be kept. This cannot be undone.')),
       actions:[
         TextButton(autofocus:true,onPressed:()=>Navigator.pop(ctx,false),child:const Text('Cancel')),
         FilledButton(style:FilledButton.styleFrom(backgroundColor:const Color(0xFFB91C1C),foregroundColor:Colors.white),
@@ -132,7 +137,10 @@ Future<void> confirmClearLocalData(BuildContext context,NativeEngine engine) asy
     ));
   if(confirmed!=true||!context.mounted)return;
   try{
-    if(!await engine.clearLocalData())throw StateError('Reset not accepted');
+    if(profile!=null){
+      Navigator.of(context).popUntil((route)=>route.isFirst);
+      await profile.onReset!();
+    }else if(!await engine.clearLocalData())throw StateError('Reset not accepted');
   }catch(_){
     if(context.mounted)ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       const SnackBar(content:Text('Could not clear local data. Please try again.')));

@@ -61,7 +61,7 @@ void main(){
       final history=History.inMemory(await SharedPreferences.getInstance());
       await tester.pumpWidget(MaterialApp(theme:cinemaTheme(),home:deviceHome(engine,history)));
       await tester.pumpAndSettle();
-      final labels=homeSections(weeklySectionKeys).values.toList();
+      final labels=homeSections(weeklySectionKeys,region:'GLOBAL').values.toList();
       expect(find.text(labels.first),findsOneWidget);
       final scroll=find.descendant(of:tv?find.byKey(const ValueKey('tv-home-scroll')):
         find.byKey(const PageStorageKey('mobile-home')),matching:find.byType(Scrollable)).first;

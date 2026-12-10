@@ -14,7 +14,7 @@ final class CatalogCache extends SQLiteOpenHelper {
     private static final int MAX_CATALOG_BYTES = 256 * 1024;
     private static final int MAX_PROVIDER_BYTES = 4096;
 
-    CatalogCache(Context context) { super(context, "isme-metadata-v1.db", null, 2); }
+    CatalogCache(Context context) { super(context, "isme-metadata-v1.db", null, 3); }
 
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE entries (kind TEXT NOT NULL, cache_key TEXT NOT NULL, payload TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(kind,cache_key))");
@@ -23,7 +23,14 @@ final class CatalogCache extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion < 2) UserLibrary.createTables(db);
+        if (oldVersion < 3) {
+            // Owner-approved one-time clean start for the new local profile schema.
+            db.execSQL("DROP TABLE IF EXISTS bookmarks");
+            db.execSQL("DROP TABLE IF EXISTS watch_history");
+            db.execSQL("DROP TABLE IF EXISTS library_migrations");
+            db.delete("entries", null, null);
+            UserLibrary.createTables(db);
+        }
     }
 
     static final class Entry {
