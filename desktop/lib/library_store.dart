@@ -7,8 +7,9 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 /// SQLite is the production library authority. Legacy preferences are retained
 /// as a migration backup and used only by injected test/legacy adapters.
 class DesktopLibrary {
-  DesktopLibrary.legacy(this._prefs):_db=null,_values={};
-  DesktopLibrary._(this._prefs,this._db,this._values);
+  DesktopLibrary.legacy(this._prefs):_db=null,_values={},existedBeforeOpen=false;
+  DesktopLibrary._(this._prefs,this._db,this._values,this.existedBeforeOpen);
+  final bool existedBeforeOpen;
   final SharedPreferences _prefs;
   final Database? _db;
   final Map<String,Object?> _values;
@@ -26,6 +27,7 @@ class DesktopLibrary {
       await dir.create(recursive:true);
       path='${dir.path}${Platform.pathSeparator}ismegg.sqlite3';
     }
+    final existed=await File(path).exists();
     final db=await (factory??databaseFactoryFfi).openDatabase(path,
       options:OpenDatabaseOptions(version:1,onCreate:(db,_)async{
         await db.execute('CREATE TABLE library (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)');
@@ -47,7 +49,7 @@ class DesktopLibrary {
         final key=row['key'] as String;
         if(owns(key))values[key]=jsonDecode(row['value'] as String);
       }
-      return DesktopLibrary._(prefs,db,values);
+      return DesktopLibrary._(prefs,db,values,existed);
     }catch(_){await db.close();rethrow;}
   }
   Object? get(String key)=>_db==null?_prefs.get(key):_values[key];

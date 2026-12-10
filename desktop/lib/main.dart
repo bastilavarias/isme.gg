@@ -5,6 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/app_preferences.dart';
+import 'package:ismegg/catalog_region.dart';
+import 'package:ismegg/local_profile.dart';
+import 'package:ismegg/profile_setup.dart';
+import 'package:ismegg/profile_avatar.dart';
 import 'package:ismegg/presence.dart';
 import 'package:ismegg/system_notice.dart';
 import 'package:ismegg/performance_recovery.dart';
@@ -55,8 +59,14 @@ Future<void> main()async{
   MediaKit.ensureInitialized();
   final prefs=await SharedPreferences.getInstance();
   try{
+    final legacy=LocalProfile.hasLegacyPrefs(prefs);
     final library=await DesktopLibrary.open(prefs);
-    runApp(PresenceScope(desktop:true,child:DesktopApp(prefs:prefs,catalog:CinemetaDesktopCatalog(library:library),library:library)));
+    final existing=!LocalProfile.pending(prefs)&&(legacy||library.existedBeforeOpen);
+    if(!existing&&LocalProfile.read(prefs)==null)await LocalProfile.markPending(prefs);
+    if(existing&&LocalProfile.read(prefs)==null){
+      try{await LocalProfile.save(prefs,name:'Guest',avatar:'isme',region:CatalogRegion.current(prefs));}catch(_){/* Preserve upgrade access. */}
+    }
+    runApp(PresenceScope(desktop:true,child:DesktopApp(prefs:prefs,catalog:CinemetaDesktopCatalog(library:library),library:library,existingInstall:existing,enableProfileSetup:true)));
   }catch(_){
     runApp(MaterialApp(theme:DesktopStyle.theme(),home:const Scaffold(body:Center(
       child:Padding(padding:EdgeInsets.all(32),child:Text(
@@ -68,14 +78,17 @@ class DesktopApp extends StatelessWidget{
   final SharedPreferences prefs;
   final DesktopCatalog catalog;
   final DesktopLibrary? library;
-  const DesktopApp({super.key,required this.prefs,required this.catalog,this.library});
-  @override Widget build(BuildContext context)=>MaterialApp(
-    title:'isme.gg Desktop',debugShowCheckedModeBanner:false,
-    theme:DesktopStyle.theme(),home:PerformanceRecoveryGate(
+  final bool existingInstall,enableProfileSetup;
+  const DesktopApp({super.key,required this.prefs,required this.catalog,this.library,this.existingInstall=false,this.enableProfileSetup=false});
+  Widget home()=>PerformanceRecoveryGate(
       clear:()=>clearPerformanceCaches(()async{
         final service=DesktopMetadata(prefs,store:library);
         try{await service.clearCache();}finally{service.close();}
-      }),child:DesktopHome(prefs:prefs,catalog:catalog,library:library)));
+      }),child:DesktopHome(prefs:prefs,catalog:catalog,library:library));
+  @override Widget build(BuildContext context)=>MaterialApp(
+    title:'isme.gg Desktop',debugShowCheckedModeBanner:false,
+    theme:DesktopStyle.theme(),home:enableProfileSetup?ProfileGate(prefs:prefs,tv:false,
+      existingInstall:existingInstall,child:home()):home());
 }
 
 class DesktopHome extends StatefulWidget{
@@ -756,6 +769,21 @@ class _DesktopHomeState extends State<DesktopHome>{
       Text(settingsSection,style:const TextStyle(fontSize:19,fontWeight:FontWeight.w700)),
       const SizedBox(height:16),
       if(settingsSection=='Interface')...[
+        ListTile(contentPadding:EdgeInsets.zero,
+          leading:ProfileAvatar(avatar:LocalProfile.draft(widget.prefs).avatar,size:44),
+          title:const Text('Local profile'),
+          subtitle:Text('${LocalProfile.draft(widget.prefs).name} · ${CatalogRegion.labels[CatalogRegion.current(widget.prefs)]}'),
+          trailing:const Icon(Icons.edit_outlined),onTap:()async{
+            await editLocalProfile(context,widget.prefs,tv:false);
+            if(mounted)setState((){});
+          }),
+        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Run setup again'),
+          subtitle:const Text('Change your local profile without resetting your library'),
+          trailing:const Icon(Icons.restart_alt),onTap:()async{
+            await editLocalProfile(context,widget.prefs,tv:false,setupAgain:true);
+            if(mounted)setState((){});
+          }),
+        const Divider(),
         SwitchListTile(contentPadding:EdgeInsets.zero,value:reduceMotion,onChanged:motion,title:const Text('Reduce motion'),
           subtitle:const Text('Disable decorative transitions and automatic hover previews.')),
         SwitchListTile(contentPadding:EdgeInsets.zero,value:!sidebarCollapsed,onChanged:(_)=>toggleSidebar(),

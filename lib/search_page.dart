@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'design.dart';
 import 'engine.dart';
 import 'platform_pill.dart';
+import 'tv_keyboard.dart';
 
 /// The built-in TV keyboard is independent of Android's input method.
 class CinemaSearchPage extends StatefulWidget {
@@ -21,8 +22,8 @@ class CinemaSearchPage extends StatefulWidget {
 }
 
 class CinemaSearchPageState extends State<CinemaSearchPage> {
-  static const letters='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  static const columns=6, keyCount=40;
+  static const letters=TvKeyboardGrid.letters;
+  static const columns=TvKeyboardGrid.columns, keyCount=TvKeyboardGrid.keyCount;
   final keys=List.generate(keyCount,(i)=>FocusNode(debugLabel:'Search key $i'));
   final nativeKey=FocusNode(debugLabel:'TV keyboard');
   final resultNodes=<String,FocusNode>{};
@@ -120,20 +121,11 @@ class CinemaSearchPageState extends State<CinemaSearchPage> {
       else return KeyEventResult.ignored;
       return KeyEventResult.handled;
     }
-    final row=i~/columns,col=i%columns;
-    if(k==LogicalKeyboardKey.arrowUp){
-      if(row==0)nativeKey.requestFocus();
-      else if(i>=36)keys[30+((i-36)*6~/4)].requestFocus();
-      else keys[i-columns].requestFocus();
-    }else if(k==LogicalKeyboardKey.arrowDown){
-      if(i<30)keys[i+columns].requestFocus();
-      else if(i<36)keys[36+(col*4~/6)].requestFocus();
-    }else if(k==LogicalKeyboardKey.arrowRight){
-      if((i<36&&col==5)||i==39)focusResult(lastResult);
-      else keys[i+1].requestFocus();
-    }else if(k==LogicalKeyboardKey.arrowLeft){
-      if((i<36&&col>0)||i>36)keys[i-1].requestFocus();
-    }else return KeyEventResult.ignored;
+    final next=TvKeyboardGrid.neighbor(i,k);
+    if(next==null)return KeyEventResult.ignored;
+    if(next==-1)nativeKey.requestFocus();
+    else if(next==-2)focusResult(lastResult);
+    else if(next!=i)keys[next].requestFocus();
     return KeyEventResult.handled;
   }
   KeyEventResult resultEvent(FocusNode _,KeyEvent e){
@@ -180,37 +172,9 @@ class CinemaSearchPageState extends State<CinemaSearchPage> {
     for(final n in resultNodes.values)n.dispose();
     nativeKey.dispose();scroll.dispose();super.dispose();
   }
-  Widget keyTile(int i,String label,{IconData? icon})=>RemoteTile(
-    key:ValueKey('search-key-$i'),label:label,focusNode:keys[i],
-    revealOnFocus:false,onFocused:()=>lastKey=i,onPressed:()=>_activateKey(i),
-    child:ColoredBox(color:CinemaColors.panel,child:Center(child:icon==null
-      ?Text(label,style:TextStyle(fontSize:i<36?19:12,fontWeight:FontWeight.w600))
-      :Icon(icon,size:20))));
-  Widget keyboard()=>Focus(canRequestFocus:false,onKeyEvent:keyboardEvent,
-    child:LayoutBuilder(builder:(context,box){
-      final keyHeight=((box.maxHeight-112)/7).clamp(30.0,52.0).toDouble();
-      return SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        ValueListenableBuilder<TextEditingValue>(valueListenable:widget.controller,builder:(_,value,__)=>Container(
-          height:52,padding:const EdgeInsets.symmetric(horizontal:12),
-          decoration:BoxDecoration(color:CinemaColors.panel,borderRadius:BorderRadius.circular(8)),
-          child:Row(children:[const Icon(Icons.search,size:20),const SizedBox(width:8),
-            Expanded(child:Text(value.text.isEmpty?'Find a movie...':value.text,maxLines:1,overflow:TextOverflow.ellipsis,
-              style:TextStyle(fontSize:18,color:value.text.isEmpty?CinemaColors.muted:CinemaColors.ink)))]))),
-        const SizedBox(height:6),
-        SizedBox(height:40,child:RemoteTile(focusNode:nativeKey,label:'Use TV keyboard',revealOnFocus:false,
-          onPressed:openNative,child:const Center(child:Row(mainAxisSize:MainAxisSize.min,children:[
-            Icon(Icons.keyboard_outlined,size:19),SizedBox(width:7),Text('Use TV keyboard',style:TextStyle(fontSize:12))])))),
-        for(int row=0;row<6;row++)Row(children:[
-          for(int col=0;col<6;col++)Expanded(child:SizedBox(height:keyHeight,child:keyTile(row*6+col,letters[row*6+col]))),
-        ]),
-        Row(children:[
-          Expanded(child:SizedBox(height:keyHeight,child:keyTile(36,'Space'))),
-          Expanded(child:SizedBox(height:keyHeight,child:keyTile(37,'Backspace',icon:Icons.backspace_outlined))),
-          Expanded(child:SizedBox(height:keyHeight,child:keyTile(38,'Clear'))),
-          Expanded(child:SizedBox(height:keyHeight,child:keyTile(39,'Results',icon:Icons.arrow_forward))),
-        ]),
-      ]));
-    }));
+  Widget keyboard()=>TvKeyboardGrid(controller:widget.controller,keys:keys,
+    onFocused:(i)=>lastKey=i,onPressed:_activateKey,onKeyEvent:keyboardEvent,
+    nativeKey:nativeKey,onNative:openNative);
   Widget resultCard(Movie movie,bool tv)=>_SearchPoster(
     key:ValueKey(movie.id),movie:movie,engine:widget.engine,tv:tv,
     focusNode:tv?resultNode(movie):null,onFocused:()=>_resultFocused(movie),

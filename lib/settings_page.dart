@@ -2,6 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_preferences.dart';
+import 'local_profile.dart';
+import 'profile_setup.dart';
+import 'profile_avatar.dart';
+import 'catalog_region.dart';
 import 'presence.dart';
 import 'performance_recovery.dart';
 import 'back_navigation.dart';
@@ -68,6 +72,10 @@ class _SettingsPageState extends State<SettingsPage>{
       await engine.configureMetadata(value,null);
     });
   }
+  Future<void> profile({bool setupAgain=false})async{
+    await editLocalProfile(context,history.prefs,tv:tv,setupAgain:setupAgain);
+    if(mounted)setState((){});
+  }
   Future<void> clearHistory() async{
     final yes=await showDialog<bool>(context:context,builder:(ctx)=>Shortcuts(shortcuts:const {
       SingleActivator(LogicalKeyboardKey.select,includeRepeats:false):ActivateIntent(),
@@ -104,6 +112,11 @@ class _SettingsPageState extends State<SettingsPage>{
           row(Icons.audiotrack,'Preferred audio language',audioLanguage,subtitle:'Uses embedded audio when available',trailing:Text(AppPreferences.audioLanguages[AppPreferences.audio(p)]!)),
           row(Icons.translate,'Preferred subtitle language',language,subtitle:'English or Filipino; availability varies',trailing:Text(AppPreferences.languages[AppPreferences.subtitles(p)]!)),
           row(Icons.format_size,'Subtitle size',size,trailing:Text(AppPreferences.sizes[AppPreferences.size(p)])),
+          section('Profile'),
+          row(Icons.person_outline,'Local profile',()=>profile(),
+            subtitle:'${LocalProfile.draft(p).name} · ${CatalogRegion.labels[CatalogRegion.current(p)]}',
+            trailing:ProfileAvatar(avatar:LocalProfile.draft(p).avatar,size:40)),
+          row(Icons.restart_alt,'Run setup again',()=>profile(setupAgain:true),subtitle:'Change your profile or catalog region without resetting your library'),
           section('General'),
           row(Icons.public,'Availability region',region,subtitle:'Subscription availability and platform listings',trailing:Text(AppPreferences.regions[engine.providerCountry]??engine.providerCountry)),
           if(tv)toggle(Icons.volume_up_outlined,'Navigation sounds','Play a system click when navigating with the remote',AppPreferences.sounds(p),(v)=>saveBool(AppPreferences.soundKey,v)),

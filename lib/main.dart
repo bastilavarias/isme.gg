@@ -23,6 +23,9 @@ import 'next_episode.dart';
 import 'bookmark_button.dart';
 import 'my_list.dart';
 import 'app_preferences.dart';
+import 'local_profile.dart';
+import 'profile_setup.dart';
+import 'catalog_region.dart';
 import 'whats_new/whats_new_controller.dart';
 import 'offline_transport.dart';
 
@@ -36,6 +39,7 @@ class IsmeApp extends StatefulWidget {
 }
 class _IsmeAppState extends State<IsmeApp> {
   NativeEngine? engine; History? history; String? error;
+  bool existingInstall=false;
   @override void initState(){super.initState();HardwareKeyboard.instance.addHandler(_navigationSound);boot();}
   bool _navigationSound(KeyEvent event){
     final h=history;
@@ -49,7 +53,20 @@ class _IsmeAppState extends State<IsmeApp> {
     final e=NativeEngine();
     // Hold automatic update prompts throughout boot and the release modal.
     await e.setSupportUiActive(true);
-    try {await e.connect(); await e.restoreMetadataCredential(); final h=await History.open(await SharedPreferences.getInstance());final country=AppPreferences.region(h.prefs);if(RegExp(r'^[A-Z]{2}$').hasMatch(country))e.providerCountry=country;if(!mounted){await e.setSupportUiActive(false);e.dispose();return;}setState((){engine=e;history=h;error=null;});}
+    try {
+      await e.connect(); await e.restoreMetadataCredential();
+      final prefs=await SharedPreferences.getInstance();
+      final previous=!LocalProfile.pending(prefs)&&(e.isUpgrade||LocalProfile.hasLegacyPrefs(prefs));
+      if(!previous&&LocalProfile.read(prefs)==null)await LocalProfile.markPending(prefs);
+      final h=await History.open(prefs);
+      if(previous&&LocalProfile.read(prefs)==null){
+        try{await LocalProfile.save(prefs,name:'Guest',avatar:'isme',region:CatalogRegion.current(prefs));}catch(_){/* Never force an upgrade through setup. */}
+      }
+      final country=AppPreferences.region(h.prefs);
+      if(RegExp(r'^[A-Z]{2}$').hasMatch(country))e.providerCountry=country;
+      if(!mounted){await e.setSupportUiActive(false);e.dispose();return;}
+      setState((){engine=e;history=h;existingInstall=previous;error=null;});
+    }
     catch(err){await e.setSupportUiActive(false);e.dispose();if(mounted)setState(()=>error=err.toString());}
   }
   @override void dispose(){HardwareKeyboard.instance.removeHandler(_navigationSound);engine?.dispose();super.dispose();}
@@ -57,8 +74,9 @@ class _IsmeAppState extends State<IsmeApp> {
     home:engine==null?Scaffold(body:Center(child:Column(mainAxisSize:MainAxisSize.min,children:[
       const Wordmark(size:48),const SizedBox(height:24),
       if(error==null)const CircularProgressIndicator() else ...[Text(error!),TextButton(onPressed:(){setState(()=>error=null);boot();},child:const Text('Retry'))]
-    ]))):PerformanceRecoveryGate(clear:()=>clearPerformanceCaches(engine!.clearPerformanceCache),
-      child:WhatsNewGate(engine:engine!,prefs:history!.prefs,child:deviceHome(engine!,history!))));
+    ]))):ProfileGate(prefs:history!.prefs,tv:engine!.tv,existingInstall:existingInstall,
+      child:PerformanceRecoveryGate(clear:()=>clearPerformanceCaches(engine!.clearPerformanceCache),
+        child:WhatsNewGate(engine:engine!,prefs:history!.prefs,child:deviceHome(engine!,history!)))));
 }
 /// Device classification comes from Android's UI mode, not screen orientation.
 Widget deviceHome(NativeEngine engine,History history)=>engine.tv?CinemaHome(engine:engine,history:history):MobileHome(engine:engine,history:history);
