@@ -8,9 +8,12 @@ import 'library_store.dart';
 
 /// Metadata only. Does not resolve media streams or participate in playback.
 class DesktopMetadata {
-  DesktopMetadata(this.prefs,{http.Client? client,String? credential,DesktopLibrary? store}):
+  DesktopMetadata(this.prefs,{http.Client? client,String? credential,DesktopLibrary? store,this.searchOnly=false}):
     _store=store??DesktopLibrary.legacy(prefs),_client=client??http.Client(),_credential=(credential??const String.fromEnvironment('ISME_TMDB_CLIENT_CREDENTIAL')).trim();
   final SharedPreferences prefs;
+  // Production Home uses only cached legacy metadata. Explicit Search is the
+  // sole catalog operation allowed to use a direct client credential.
+  final bool searchOnly;
   final DesktopLibrary _store;
   final http.Client _client;
   final String _credential;
@@ -31,7 +34,7 @@ class DesktopMetadata {
     return RegExp(r'^/[A-Za-z0-9_.-]+$').hasMatch(p)?'https://image.tmdb.org/t/p/$size$p':'';
   }
 
-  Future<Map<String,dynamic>> get(String path,Map<String,String> query,{Duration ttl=const Duration(hours:12)}) {
+  Future<Map<String,dynamic>> get(String path,Map<String,String> query,{Duration ttl=const Duration(hours:12),bool searchRequest=false}) {
     if(_closed||!configured)return Future.error(StateError('Regional metadata unavailable'));
     final sorted=query.keys.toList()..sort();
     final cacheKey=prefix+Uri(path:path,queryParameters:{for(final k in sorted)k:query[k]!}).toString();
@@ -47,6 +50,10 @@ class DesktopMetadata {
         if(age<ttl&&cached!=null)return Future.value(cached);
       }
     }catch(_){}
+    final permittedSearch=searchRequest&&(
+      (path=='search/multi'&&(query['query']??'').trim().isNotEmpty)||
+      RegExp(r'^(movie|tv)/[1-9][0-9]*/external_ids$').hasMatch(path));
+    if(searchOnly&&!permittedSearch)return Future.value(cached??<String,dynamic>{});
     final lane=_lane++%_lanes.length,epoch=_cacheEpoch;
     final request=_lanes[lane].then((_)async{
       if(_closed)throw StateError('Metadata closed');
@@ -65,7 +72,7 @@ class DesktopMetadata {
           throw StateError('Metadata unavailable (HTTP ${response.statusCode})');
         final value=jsonDecode(utf8.decode(response.bodyBytes));
         if(value is! Map<String,dynamic>)throw StateError('Invalid metadata response');
-        if(!_closed&&epoch==_cacheEpoch){
+        if(!_closed&&epoch==_cacheEpoch&&path!='search/multi'){
           // Bound the persisted response cache; never persist credentials.
           final keys=_store.getKeys().where((k)=>k.startsWith(prefix)).toList();
           await _store.apply({
@@ -127,12 +134,12 @@ class DesktopMetadata {
   }
   /// Resolve metadata to canonical IMDb identities. Unknown matches are omitted
   /// rather than inventing an identity or changing existing library keys.
-  Future<List<Movie>> titles(String kind,List<Map<String,dynamic>> input)async{
+  Future<List<Movie>> titles(String kind,List<Map<String,dynamic>> input,{bool searchRequest=false})async{
     final result=await Future.wait(input.take(24).map((row)async{
       final id=row['id'];
       if(id is! int||id<=0||row['adult']==true)return null;
       try{
-        final external=await get('$kind/$id/external_ids',{},ttl:const Duration(days:7));
+        final external=await get('$kind/$id/external_ids',{},ttl:const Duration(days:7),searchRequest:searchRequest);
         if(external.containsKey('id')&&external['id']!=id)return null;
         final imdb=external['imdb_id']?.toString()??'';
         if(!RegExp(r'^tt[0-9]{7,10}$').hasMatch(imdb))return null;
@@ -155,6 +162,17 @@ class DesktopMetadata {
     10402:'Music',9648:'Mystery',10749:'Romance',878:'Science Fiction',53:'Thriller',
     10752:'War',37:'Western',10759:'Action & Adventure',10762:'Kids',10763:'News',
     10764:'Reality',10765:'Sci-Fi & Fantasy',10766:'Soap',10767:'Talk',10768:'War & Politics'};
+  Future<List<Movie>> searchTitles(String query)async{
+    final term=query.trim();
+    if(!configured||term.isEmpty||term.length>120)return [];
+    final data=await get('search/multi',{'query':term,'include_adult':'false','language':'en-US'},searchRequest:true);
+    final candidates=rows(data['results']).where((row)=>row['adult']!=true&&
+      const ['movie','tv'].contains(row['media_type'])).take(10).toList();
+    final result=await Future.wait([
+      for(final kind in ['movie','tv'])titles(kind,candidates.where((row)=>row['media_type']==kind).toList(),searchRequest:true),
+    ]);
+    return result.expand((batch)=>batch).toList();
+  }
   Future<List<Movie>> discover(String kind,Map<String,String> query)async{
     final data=await get('discover/$kind',{'sort_by':'popularity.desc','include_adult':'false',...query});
     return titles(kind,rows(data['results']).toList());

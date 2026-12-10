@@ -138,7 +138,7 @@ class _DesktopHomeState extends State<DesktopHome>{
   bool saving=false,settings=false;
   String settingsSection='Interface';
   late final DesktopLibrary library=widget.library??DesktopLibrary.legacy(widget.prefs);
-  late DesktopMetadata metadata=DesktopMetadata(widget.prefs,store:library);
+  late DesktopMetadata metadata=DesktopMetadata(widget.prefs,store:library,searchOnly:true);
   PlatformBrand activePlatform=PlatformBrand.all;
   List<WatchProvider> platforms=[];
   List<Movie> platformMovies=[],platformSeries=[],weeklyMovies=[],weeklySeries=[],weeklyAnime=[],recent=[],anime=[];
@@ -466,7 +466,12 @@ class _DesktopHomeState extends State<DesktopHome>{
     try{
       final genre=pageGenre;
       final selectedGenre=DesktopMetadata.genreNames.entries.where((entry)=>entry.value==genre).firstOrNull;
-      final result=current!=DesktopPage.search&&genre!='All'&&metadata.configured&&selectedGenre!=null
+      final result=current==DesktopPage.search&&q.isNotEmpty&&metadata.configured
+        ?unique((await Future.wait([
+          widget.catalog.browse(current,query:q).catchError((Object _)=><Movie>[]),
+          metadata.searchTitles(q).catchError((Object _)=><Movie>[]),
+        ])).expand((batch)=>batch))
+        :current!=DesktopPage.search&&genre!='All'&&metadata.configured&&selectedGenre!=null
         ?await metadata.discover(current==DesktopPage.series?'tv':'movie',{'with_genres':selectedGenre.key.toString()})
         :await widget.catalog.browse(current,query:q);
       if(mounted&&request==generation&&page==current)setState((){items=result;loading=false;});

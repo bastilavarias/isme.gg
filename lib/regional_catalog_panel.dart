@@ -22,7 +22,7 @@ class _RegionalCatalogPanelState extends State<RegionalCatalogPanel>{
   late String region=CatalogRegion.current(widget.prefs);
   MetadataHome? home;
   int revision=0;
-  bool busy=false,failed=false,saving=false;
+  bool saving=false;
   @override void initState(){super.initState();load();}
   @override void didUpdateWidget(covariant RegionalCatalogPanel old){
     super.didUpdateWidget(old);
@@ -31,8 +31,6 @@ class _RegionalCatalogPanelState extends State<RegionalCatalogPanel>{
       revision++;
       region=saved;
       home=null;
-      busy=false;
-      failed=false;
       // Build already scheduled by parent; avoid setState during its build.
       WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)load();});
     }
@@ -40,15 +38,12 @@ class _RegionalCatalogPanelState extends State<RegionalCatalogPanel>{
   Future<void> load()async{
     final run=++revision,requested=region;
     if(!service.configured)return;
-    setState((){home=service.cached(requested);busy=true;failed=false;});
+    final cached=service.cached(requested);
+    if(cached!=null&&mounted)setState(()=>home=cached);
     try{
       final data=await service.refresh(requested);
       if(mounted&&run==revision&&requested==region)setState(()=>home=data);
-    }catch(_){
-      if(mounted&&run==revision)setState(()=>failed=true);
-    }finally{
-      if(mounted&&run==revision)setState(()=>busy=false);
-    }
+    }catch(_){/* Silent optional service: retain current valid snapshot, or omit shelves. */}
   }
   Future<void> choose(String? value)async{
     if(value==null||value==region||saving)return;
@@ -57,7 +52,7 @@ class _RegionalCatalogPanelState extends State<RegionalCatalogPanel>{
       await CatalogRegion.choose(widget.prefs,value);
       if(!mounted)return;
       revision++;
-      setState((){region=value;home=null;busy=false;failed=false;});
+      setState((){region=value;home=null;});
       unawaited(load());
     }catch(_){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save catalog region.')));
@@ -99,15 +94,7 @@ class _RegionalCatalogPanelState extends State<RegionalCatalogPanel>{
           items:[for(final entry in CatalogRegion.labels.entries)DropdownMenuItem(value:entry.key,child:Text(entry.value))],
           onChanged:saving?null:choose),
       ]),
-      if(!service.configured)const Text('Regional catalog is not connected yet. Existing catalog remains available.',style:TextStyle(fontSize:12,color:CinemaColors.muted))
-      else ...[
-        if(busy)const LinearProgressIndicator(minHeight:2),
-        if(failed)Row(children:[
-          Expanded(child:Text(home==null?'Regional catalog unavailable. Existing catalog remains available.':'Showing saved catalog; refresh unavailable.',style:const TextStyle(fontSize:12,color:CinemaColors.muted))),
-          TextButton(onPressed:busy?null:load,child:const Text('Retry')),
-        ]),
-        for(final row in home?.shelves??const <MetadataShelf>[])if(row.items.isNotEmpty)shelf(row),
-        if(home!=null)const Padding(padding:EdgeInsets.only(top:8),child:Text('Metadata from TMDB · not a viewing-availability ranking',style:TextStyle(fontSize:12,color:CinemaColors.muted))),
-      ],
+      for(final row in home?.shelves??const <MetadataShelf>[])if(row.items.isNotEmpty)shelf(row),
+      if(home!=null)const Padding(padding:EdgeInsets.only(top:8),child:Text('Metadata from TMDB · not a viewing-availability ranking',style:TextStyle(fontSize:12,color:CinemaColors.muted))),
     ]));
 }

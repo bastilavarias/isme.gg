@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'media_identity.dart';
+import 'tmdb_movie_search.dart';
 import 'source_health.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
@@ -111,7 +112,7 @@ class NativeEngine {
   final _providerMemo=<String,({Future<String?> value,DateTime until})>{};
   final _providerLanes=<Future<void>>[Future.value(),Future.value()];
   int _providerLane=0;
-  bool _disposed=false, _providerBlocked=false;
+  bool _disposed=false;
   bool get providersConfigured=>_providerToken.isNotEmpty;
   Future<void> restoreMetadataCredential() async {
     try{_providerToken=(await channel.invokeMethod<String>('readMetadataCredential')??'').trim();}catch(_){}
@@ -127,7 +128,6 @@ class NativeEngine {
   void configureProviders(String country,String token){
     providerCountry=country.toUpperCase();
     _providerToken=token.trim();
-    _providerBlocked=false;
     _providerMemo.clear();
     providerRevision.value++;
   }
@@ -135,24 +135,19 @@ class NativeEngine {
     if(_disposed||!(RegExp(r'^imdb:tt[0-9]{7,10}$').hasMatch(movie.id)||(movie.tmdbId>0&&(movie.id.startsWith('tmdb:tv:')||movie.id.startsWith('tmdb:movie:')))))return Future.value(null);
     final old=_providerMemo[movie.id];
     if(old!=null&&DateTime.now().isBefore(old.until))return old.value;
-    final revision=providerRevision.value, country=providerCountry, token=_providerToken;
+    final revision=providerRevision.value, country=providerCountry;
     final lane=_providerLane++%_providerLanes.length;
     final result=_providerLanes[lane].then<String?>((_)async{
       if(_disposed||revision!=providerRevision.value)return null;
       try{
         final data=await json('/api/providers',body:{
           'imdb':movie.id.startsWith('imdb:')?movie.id.substring(5):'','tmdbId':movie.tmdbId,'country':country,'tv':movie.episodic,
-          'token':_providerBlocked?'':token,
+          'token':'', // Home badges are cache-only; no direct TMDB browse fallback.
         });
         if(_disposed||revision!=providerRevision.value)return null;
         final name=data['provider']?.toString().trim()??'';
         return name.isEmpty?null:name;
-      }catch(e){
-        if(!_disposed&&revision==providerRevision.value){
-          if(RegExp(r'HTTP (401|403|429)').hasMatch(e.toString()))_providerBlocked=true;
-        }
-        return null;
-      }
+      }catch(_){return null;}
     });
     _providerLanes[lane]=result.then<void>((_){});
     _providerMemo[movie.id]=(value:result,until:DateTime.now().add(const Duration(minutes:15)));
@@ -187,7 +182,7 @@ class NativeEngine {
     if(editorialCollection(collection)){
       if(providersConfigured){
         try{
-          final data=CatalogSnapshot.fromJson(await json('/api/home/catalog',body:{'collection':collection,'mode':mode,'token':_providerToken}));
+          final data=CatalogSnapshot.fromJson(await json('/api/home/catalog',body:{'collection':collection,'mode':'cached','token':_providerToken}));
           if(data.movies.isNotEmpty)return data;
         }catch(_){
           if(mode!='cached'&&collection.startsWith('page_')&&(editorialFallback[collection]??'').isEmpty)rethrow;
@@ -203,7 +198,7 @@ class NativeEngine {
     final CatalogSnapshot data;
     if(collection.startsWith('series')||collection.startsWith('anime')){
       data=CatalogSnapshot.fromJson(await json('/api/tv/catalog',body:{
-        'collection':collection,'query':query,'mode':mode,'token':_providerToken}));
+        'collection':collection,'query':query,'mode':mode,'token':query.trim().isEmpty?'':_providerToken}));
     }else{
       data=CatalogSnapshot.fromJson(await json('/api/catalog',query:{'collection':collection,'query':query,'mode':mode}));
     }
@@ -214,7 +209,7 @@ class NativeEngine {
     return data;
   }
   Future<List<WatchProvider>> watchPlatforms({String mode='normal',bool artworkOnly=false}) async {
-    final data=await json('/api/platforms',body:{'country':artworkOnly?'GLOBAL':providerCountry,'token':_providerToken,'mode':mode});
+    final data=await json('/api/platforms',body:{'country':artworkOnly?'GLOBAL':providerCountry,'token':'','mode':'cached'});
     return (data['providers'] as List? ?? []).whereType<Map<String,dynamic>>().map(WatchProvider.fromJson)
       .where((p)=>p.id>0&&p.name.isNotEmpty).toList();
   }
@@ -222,7 +217,7 @@ class NativeEngine {
     if(ids.isEmpty)return const CatalogSnapshot([],cacheHit:false,stale:false);
     final sorted=ids.toSet().toList()..sort();
     return CatalogSnapshot.fromJson(await json('/api/platform/catalog',body:{
-      'country':providerCountry,'token':_providerToken,'ids':sorted.join('|'),'kind':kind,'row':row,'mode':mode}));
+      'country':providerCountry,'token':'','ids':sorted.join('|'),'kind':kind,'row':row,'mode':'cached'}));
   }
   Future<Movie> identifyMovie(Movie movie) async {
     if(movie.episodic||!movie.id.startsWith('tmdb:movie:'))return movie;
@@ -272,8 +267,19 @@ class NativeEngine {
       .where((e)=>e.number>=0&&seen.add(e.number)).toList();
     result.sort((a,b)=>a.number.compareTo(b.number));return result;
   }
-  Future<List<Movie>> catalog(String collection, {String query = ''}) async =>
-    (await catalogSnapshot(collection,query:query)).movies;
+  Future<List<Movie>> catalog(String collection, {String query = ''}) async {
+    if(collection!='trending'||query.trim().isEmpty||!providersConfigured){
+      return (await catalogSnapshot(collection,query:query)).movies;
+    }
+    // Only the explicitly typed movie-search operation adds direct TMDB
+    // metadata. Existing identity checks remain mandatory at title open.
+    final batches=await Future.wait([
+      catalogSnapshot(collection,query:query).then((snapshot)=>snapshot.movies).catchError((Object _)=><Movie>[]),
+      directTmdbMovieSearch(_client,_providerToken,query).then((rows)=>rows.map(Movie.fromJson).toList()).catchError((Object _)=><Movie>[]),
+    ]);
+    final seen=<String>{},tmdb=<int>{};
+    return batches.expand((batch)=>batch).where((m)=>seen.add(m.id)&&(m.tmdbId<=0||tmdb.add(m.tmdbId))).toList();
+  }
   Map<String,dynamic> offlineRequest(Movie movie){
     if(movie.comingSoonAt(DateTime.now()))throw StateError('Media has not been released');
     return {'id':movie.id,'title':movie.title,'year':movie.year,'releaseDate':movie.releaseDate,'sourceIndex':0,
