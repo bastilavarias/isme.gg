@@ -229,8 +229,33 @@ class NativeEngine {
     if(!MediaIdentity.valid(movie.id,episodic:false,tmdbId:movie.tmdbId))throw StateError('Conflicting movie identity');
     final data=await json('/api/platform/movie-id',body:{'tmdbId':MediaIdentity.tmdb(movie.id),'token':_providerToken});
     final imdb=data['imdb']?.toString()??'';
-    if(!RegExp(r'^tt[0-9]{7,10}$').hasMatch(imdb))throw StateError('Movie identity unavailable');
-    return Movie.fromJson({...movie.toJson(),'id':'imdb:$imdb'});
+    if(!RegExp(r'^tt[0-9]{7,10}$').hasMatch(imdb)||data['tmdbId']!=MediaIdentity.tmdb(movie.id))throw StateError('Movie identity unavailable');
+    final date=data['releaseDate']?.toString()??'';
+    if(!MediaIdentity.compatibleYears(movie.year,date))throw StateError('Movie metadata identity mismatch');
+    final runtime=data['runtime']?.toString()??'';
+    return Movie.fromJson({...movie.toJson(),'id':'imdb:$imdb',
+      if(MediaIdentity.catalogRuntime(runtime)!=null)'runtime':'$runtime min',
+      if(date.isNotEmpty)'releaseDate':date});
+  }
+
+  /// Only look up runtime when the catalog did not provide it.
+  Future<Duration?> movieRuntime(Movie movie) async {
+    if(movie.episodic)return null;
+    final known=MediaIdentity.catalogRuntime(movie.runtime);
+    if(known!=null)return known;
+    final imdb=MediaIdentity.imdb(movie.id);
+    if(imdb==null)return null;
+    Map<String,dynamic> data;
+    try{
+      data=await json('/api/movie-runtime',body:{'imdb':imdb}).timeout(const Duration(seconds:6));
+    }catch(error){
+      if(error.toString().contains('Movie metadata identity mismatch'))rethrow;
+      return null; // Existing ID/title/year/file checks remain mandatory.
+    }
+    if(data['imdb']!=imdb||!MediaIdentity.compatibleYears(movie.year,data['year']?.toString()??'')){
+      throw const FormatException('Movie metadata identity mismatch');
+    }
+    return MediaIdentity.catalogRuntime(data['runtime']?.toString()??'');
   }
   Future<List<Season>> seasons(Movie show) async {
     final data=await json('/api/tv/seasons',body:{'id':show.id,'token':_providerToken});

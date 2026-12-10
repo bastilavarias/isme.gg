@@ -208,7 +208,20 @@ final class LocalCinemaServer {
             }
             if(path.equals("/api/platform/movie-id")&&method.equals("POST")){
                 JSONObject body=new JSONObject(new String(data,StandardCharsets.UTF_8));
-                sendJson(out,200,new JSONObject().put("imdb",platforms.movieImdb(body.optInt("tmdbId",0),body.optString("token",""))));return;
+                sendJson(out,200,platforms.movieIdentity(body.optInt("tmdbId",0),body.optString("token","")));return;
+            }
+            if(path.equals("/api/movie-runtime")&&method.equals("POST")){
+                JSONObject body=new JSONObject(new String(data,StandardCharsets.UTF_8));
+                String imdb=body.optString("imdb","");
+                if(!imdb.matches("tt[0-9]{7,10}")){
+                    sendJson(out,422,new JSONObject().put("error","Invalid movie ID"));return;
+                }
+                String key="movie-runtime-v1:"+imdb;
+                CatalogCache.Entry saved=metadata.read("external_ids",key);
+                boolean hit=saved!=null&&saved.fresh(7*CatalogCache.DAY)&&imdb.equals(saved.data.optString("imdb"));
+                JSONObject result=hit?saved.data:MediaCatalog.movieRuntime(imdb);
+                if(!hit&&!result.optString("runtime").isEmpty())metadata.write("external_ids",key,result);
+                sendJson(out,200,result);return;
             }
             if (path.equals("/api/availability") && method.equals("POST")) {
                 handedOff.set(true);

@@ -99,6 +99,24 @@ final class PlatformCatalog {
         }
         return items;
     }
+    // Use the same canonical TMDB ID for mapping and runtime, in one request.
+    JSONObject movieIdentity(int tmdb,String token)throws Exception{
+        if(tmdb<=0)throw new IllegalArgumentException("Invalid movie ID");
+        String key="movie-detail-v2:"+tmdb;
+        CatalogCache.Entry saved=cache.read("external_ids",key);
+        if(saved!=null&&saved.fresh(7*CatalogCache.DAY)&&saved.data.optInt("tmdbId")==tmdb
+                &&saved.data.optString("imdb").matches("tt[0-9]{7,10}"))return saved.data;
+        JSONObject data=WatchProviders.get("/movie/"+tmdb,token);
+        if(data.optInt("id",0)!=tmdb)throw new IOException("Movie metadata identity mismatch");
+        String imdb=data.optString("imdb_id","");
+        if(!imdb.matches("tt[0-9]{7,10}"))throw new IOException("No IMDb mapping for this movie");
+        JSONObject result=new JSONObject().put("tmdbId",tmdb).put("imdb",imdb)
+            .put("runtime",data.optInt("runtime",0)).put("releaseDate",data.optString("release_date",""));
+        cache.write("external_ids",key,result);
+        cache.write("external_ids","movie:"+tmdb,new JSONObject().put("imdb",imdb));
+        return result;
+    }
+
     String movieImdb(int tmdb,String token)throws Exception{
         return movieImdb(tmdb, token, 0);
     }

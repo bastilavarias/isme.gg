@@ -503,6 +503,14 @@ class _DesktopHomeState extends State<DesktopHome>{
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Prepare the native desktop engine to watch online.')));return;
     }
     final catalog=widget.catalog;
+    if(!movie.episodic&&catalog is CinemetaDesktopCatalog){
+      try{movie=await catalog.withMovieRuntime(movie);}
+      on FormatException{
+        if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Movie metadata identity mismatch.')));
+        return;
+      }catch(_){/* Existing title/year/file guards still apply when runtime metadata is unavailable. */}
+    }
+    if(!mounted)return;
     await Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>
       DesktopStreamPlayer(movie:movie,prefs:widget.prefs,library:library,episode:episode,
         loadEpisodes:movie.episodic&&catalog is CinemetaDesktopCatalog?()=>catalog.episodes(movie):null)));

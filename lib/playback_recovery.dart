@@ -22,7 +22,8 @@ PlaybackFault classifyPlaybackError(Object error) {
       text.contains('playback session mismatch') || text.contains('playback candidate identity mismatch') ||
       text.contains('playback source selection unavailable') || text.contains('media has not been released') ||
       text.contains('movie release year mismatch') || text.contains('movie identity unverified') ||
-      text.contains('movie file identity unverified') ||
+      text.contains('movie file identity unverified') || text.contains('movie metadata identity mismatch') ||
+      text.contains('movie runtime mismatch') || text.contains('video duration unavailable') ||
       text.contains('media range response invalid') || text.contains('media range response too long') ||
       text.contains('native direct unavailable') || text.contains('cleartext') ||
       text.contains('permission denied') || text.contains('unsafe torrent') ||
@@ -47,6 +48,13 @@ PlaybackFault classifyPlaybackError(Object error) {
   }
   // "Source error" alone does not identify the root cause.
   return PlaybackFault.unknown;
+}
+
+String? runtimeFailureMessage(Object error) {
+  final text=error.toString().toLowerCase();
+  if(text.contains('movie runtime mismatch'))return 'This video does not match the expected movie duration. Choose another source.';
+  if(text.contains('video duration unavailable'))return 'Unable to verify the video duration. Choose another source.';
+  return null;
 }
 
 /// A generic decoder error is not evidence of a data timeout by itself.
@@ -79,7 +87,7 @@ String safePlaybackDetail(Object error) {
     'torrent data is missing on disk', 'invalid media endpoint',
     'invalid playback origin', 'playback identity mismatch', 'playback session mismatch',
     'playback candidate identity mismatch', 'playback source selection unavailable',
-    'media has not been released', 'media range response invalid',
+    'media has not been released', 'movie runtime mismatch', 'video duration unavailable', 'movie metadata identity mismatch', 'media range response invalid',
     'media range response truncated', 'media range response too long',
     'playback stalled', 'permission denied', 'cleartext',
     'no_exceeds_capabilities', 'mediacodecvideorenderer',

@@ -320,6 +320,28 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
             .timeout(PlaybackCore.decoderOpenTimeout);
           if(!mounted||gen!=generation)return;
           decoderOpenMs=decoderClock.elapsedMilliseconds;
+          if(!widget.movie.episodic){
+            final expected=MediaIdentity.catalogRuntime(widget.movie.runtime);
+            var actual=player.state.duration;
+            // Some demuxers publish duration just after open. Wait only when
+            // expected duration exists and the decoder has not reported one.
+            if(expected!=null&&actual<=Duration.zero){
+              // Bound the entire wait and cancel its subscription on exit.
+              final duration=Completer<Duration>();
+              final subscription=player.stream.duration.listen((d){
+                if(d>Duration.zero&&!duration.isCompleted)duration.complete(d);
+              });
+              try{
+                actual=player.state.duration;
+                if(actual<=Duration.zero)actual=await duration.future.timeout(const Duration(seconds:3));
+              }catch(_){actual=player.state.duration;}
+              finally{await subscription.cancel();}
+              if(!mounted||gen!=generation)return;
+            }
+            final rejection=MediaIdentity.runtimeRejection(expected,actual);
+            debugPrint('IsmePlayback: runtime-check expectedMs=${expected?.inMilliseconds??-1} actualMs=${actual.inMilliseconds} result=${rejection??(expected==null?'unverified':'match')}');
+            if(rejection!=null)throw PlaybackFailure(PlaybackFault.internal,rejection);
+          }
           audio.start(AppPreferences.audio(widget.prefs));
           final language=DesktopPlaybackPreferences.language(widget.prefs);
           subtitles.start(language:language);
@@ -344,7 +366,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       }
     }catch(error){
       if(mounted&&gen==generation)await fail(gen,
-        'Could not start playback. Check the native engine or try another source.',
+        runtimeFailureMessage(error)??'Could not start playback. Check the native engine or try another source.',
         cause:engine?.connected==true?error:null);
     }finally{
       if(mounted&&gen==generation)setState(()=>opening=false);

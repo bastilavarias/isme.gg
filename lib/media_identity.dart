@@ -34,6 +34,31 @@ class MediaIdentity {
     return left == null || right == null || left == right;
   }
 
+  /// Accept only explicit duration formats used by catalog adapters.
+  static Duration? catalogRuntime(String raw) {
+    final value=raw.trim().toLowerCase();
+    final minutes=RegExp(r'^(\d{1,4})(?:\s*(?:m|min|mins|minute|minutes))?$').firstMatch(value);
+    final hours=RegExp(r'^(\d{1,2})\s*(?:h|hr|hrs|hour|hours)(?:\s*(\d{1,2})\s*(?:m|min|mins|minute|minutes))?$').firstMatch(value);
+    final remainder=int.tryParse(hours?[2]??'0')??0;
+    if(remainder>=60)return null;
+    final total=minutes!=null?int.parse(minutes[1]!):hours!=null
+        ?int.parse(hours[1]!)*60+remainder:0;
+    return total>0&&total<=1440?Duration(minutes:total):null;
+  }
+
+  /// Runtime is corroborating evidence, not proof of identity.
+  /// Allow alternate cuts within the larger of 15 minutes or 20 percent.
+  static String? runtimeRejection(Duration? expected,Duration actual) {
+    if(expected==null)return null;
+    if(actual<=Duration.zero)return 'Video duration unavailable';
+    final tolerance=(expected.inMilliseconds*.2).round();
+    const floor=15*60*1000;
+    if((actual.inMilliseconds-expected.inMilliseconds).abs()>(tolerance>floor?tolerance:floor)){
+      return 'Movie runtime mismatch';
+    }
+    return null;
+  }
+
   /// Match the generation returned by the start request before consuming
   /// any status fields, including errors and candidate lists.
   static bool sessionFor(Map<String, dynamic> state, String expectedId, int generation) =>

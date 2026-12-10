@@ -64,6 +64,16 @@ final class MediaCatalog {
         } finally { connection.disconnect(); }
     }
 
+    static JSONObject movieRuntime(String imdb) throws Exception {
+        if(!imdb.matches("tt[0-9]{7,10}"))throw new IOException("Invalid movie ID");
+        JSONObject meta=getJson(CINEMETA+"/meta/movie/"+imdb+".json",1024*1024,
+            2500,3000,SourceProviders.deadlineAfter(5000)).optJSONObject("meta");
+        if(meta==null||!imdb.equals(meta.optString("id"))||!"movie".equals(meta.optString("type")))
+            throw new IOException("Movie metadata identity mismatch");
+        return new JSONObject().put("imdb",imdb).put("runtime",meta.optString("runtime",""))
+            .put("year",meta.optString("releaseInfo",meta.optString("year","")));
+    }
+
     static JSONObject catalog(Context app, String collection, String query) throws Exception {
         String url;
         if (query != null && !query.trim().isEmpty()) {

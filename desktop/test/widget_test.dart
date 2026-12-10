@@ -21,12 +21,13 @@ class FakeCatalog implements DesktopCatalog{
 void main(){
   test('catalog validates identity, type, title, and secure artwork',(){
     final items=CinemetaDesktopCatalog.parseMetas([
-      {'id':'tt1234567','type':'movie','name':'Example','poster':'http://example.org/image'},
+      {'id':'tt1234567','type':'movie','name':'Example','poster':'http://example.org/image','runtime':'180 min'},
       {'id':'invalid','type':'movie','name':'Invalid'},
       {'id':'tt1234568','type':'series','name':'Series'},
     ],'movie');
     expect(items.single.id,'imdb:tt1234567');
     expect(items.single.poster,isEmpty);
+    expect(items.single.runtime,'180 min');
   });
   test('wordmarks and poster variants use real catalog fields',(){
     expect(CinemetaDesktopCatalog.logoFromMeta({'id':'tt1375666','logo':'https://images.metahub.space/logo/medium/tt1375666/img'}),

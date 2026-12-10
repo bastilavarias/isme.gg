@@ -157,7 +157,7 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
         'id':'imdb:$id','title':title,'type':type=='series'?'Series':'Movie',
         'poster':desktopPosterUrl(image(row['poster'])),'backdrop':image(row['background']),
         'description':field(row['description']),'year':field(row['releaseInfo']??row['year']),
-        'releaseDate':field(row['released']),
+        'releaseDate':field(row['released']),'runtime':field(row['runtime']),
         'genre':(row['genres']??row['genre']) is List
           ?((row['genres']??row['genre']) as List).map(field).where((g)=>g.isNotEmpty).join(', ')
           :field(row['genres']??row['genre']),'rating':field(row['imdbRating']),
@@ -166,6 +166,29 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
     }
     return movies;
   }
+  final _movieRuntimes=<String,String>{};
+  Future<Movie> withMovieRuntime(Movie movie)async{
+    if(movie.episodic||MediaIdentity.catalogRuntime(movie.runtime)!=null)return movie;
+    final imdb=MediaIdentity.imdb(movie.id);
+    if(imdb==null)return movie;
+    final key='${movie.id}:${movie.year}';
+    final cached=_movieRuntimes[key];
+    if(cached!=null)return Movie.fromJson({...movie.toJson(),'runtime':cached});
+    final response=await _client.get(Uri.https(host,'/meta/movie/$imdb.json')).timeout(const Duration(seconds:5));
+    if(response.statusCode!=200||response.bodyBytes.length>1024*1024)return movie;
+    final data=jsonDecode(response.body);
+    final meta=data is Map?data['meta']:null;
+    if(meta is! Map||meta['id']!=imdb||meta['type']!='movie'||
+        !MediaIdentity.compatibleYears(movie.year,(meta['releaseInfo']??meta['year']??'').toString())){
+      throw const FormatException('Movie metadata identity mismatch');
+    }
+    final runtime=meta['runtime']?.toString()??'';
+    if(MediaIdentity.catalogRuntime(runtime)==null)return movie;
+    if(_movieRuntimes.length>=150)_movieRuntimes.remove(_movieRuntimes.keys.first);
+    _movieRuntimes[key]=runtime;
+    return Movie.fromJson({...movie.toJson(),'runtime':runtime});
+  }
+
   Future<List<DesktopEpisode>> episodes(Movie movie)async{
     if(!RegExp(r'^imdb:tt[0-9]{7,10}$').hasMatch(movie.id))return [];
     final id=movie.id.substring(5);

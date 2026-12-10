@@ -1,8 +1,31 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/media_identity.dart';
+import 'package:ismegg/playback_recovery.dart';
 
 void main() {
+  test('runtime parser accepts catalog formats without guessing',(){
+    for(final value in ['180','180 min','3h','3 hr','3 hours']){
+      expect(MediaIdentity.catalogRuntime(value),const Duration(minutes:180));
+    }
+    expect(MediaIdentity.catalogRuntime('2h 45m'),const Duration(minutes:165));
+    for(final value in ['','0','unknown','2026','1080p','60-180 min','-1','2h 60m']){
+      expect(MediaIdentity.catalogRuntime(value),isNull);
+    }
+  });
+  test('runtime guard rejects a one-hour remake before playback',(){
+    const expected=Duration(hours:3);
+    expect(MediaIdentity.runtimeRejection(expected,const Duration(hours:1)),'Movie runtime mismatch');
+    expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:165)),isNull);
+    expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:216)),isNull);
+    expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:217)),'Movie runtime mismatch');
+    expect(MediaIdentity.runtimeRejection(expected,Duration.zero),'Video duration unavailable');
+    expect(MediaIdentity.runtimeRejection(null,const Duration(hours:1)),isNull);
+    expect(classifyPlaybackError('Movie runtime mismatch'),PlaybackFault.internal);
+    expect(runtimeFailureMessage('Movie runtime mismatch'),isNotNull);
+    expect(MediaIdentity.runtimeRejection(const Duration(minutes:60),const Duration(minutes:74)),isNull);
+    expect(MediaIdentity.runtimeRejection(const Duration(minutes:60),const Duration(minutes:76)),'Movie runtime mismatch');
+  });
   test('rejects contradictory TMDB identity and preserves media kind', () {
     expect(MediaIdentity.valid('tmdb:movie:42', episodic: false, tmdbId: 42), isTrue);
     expect(MediaIdentity.valid('tmdb:movie:42', episodic: false, tmdbId: 43), isFalse);

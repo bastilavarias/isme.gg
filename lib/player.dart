@@ -119,6 +119,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     else showControls();
   }
   late Movie _movie;
+  String? _runtimeLookupId;
+  Duration? _expectedMovieRuntime;
   final _nextGate=NextEpisodeGate();
   final _watchClock=Stopwatch()..start();
   final _nextFocus=FocusNode(debugLabel:'Play next episode'),_creditsFocus=FocusNode(debugLabel:'Watch credits');
@@ -570,7 +572,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           if(active(n)){
             syncPlaybackScreen(false);
             if(_mediaLease){unawaited(_mediaCall('abandonFocus'));unawaited(_updateMediaSession());}
-            setState((){error=storageFailureMessage(e)??'Unable to play this media after ${recovery.total} attempt(s). Retry or choose another source.';busy=false;phase='Stopped';});
+            setState((){error=storageFailureMessage(e)??runtimeFailureMessage(e)??'Unable to play this media after ${recovery.total} attempt(s). Retry or choose another source.';busy=false;phase='Stopped';});
           }
           return;
         }
@@ -581,8 +583,14 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     }
   }
   Future<void> attempt(int n,int index,Completer<void> cancel,DateTime overall) async {
-    final deadline=DateTime.now().add(const Duration(seconds:65));
     if(!active(n))return;
+    if(widget.magnet.isEmpty&&!_movie.episodic&&_runtimeLookupId!=_movie.id){
+      final expected=await cancellable(widget.engine.movieRuntime(_movie),cancel);
+      if(!active(n))return;
+      _expectedMovieRuntime=expected;
+      _runtimeLookupId=_movie.id;
+    }
+    final deadline=DateTime.now().add(const Duration(seconds:65));
     final key=widget.magnet.isEmpty?sourceKey(sources,index):null;
     if(widget.magnet.isEmpty&&(sources.isNotEmpty||index!=0)&&key==null){
       throw const PlaybackFailure(PlaybackFault.internal,'Playback source selection unavailable');
@@ -639,6 +647,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           await cancellable(c.initialize().timeout(PlaybackCore.decoderOpenTimeout),cancel);
           if(!active(n))return;
           initializedMs=startupClock.elapsedMilliseconds;
+          if(widget.magnet.isEmpty&&!_movie.episodic){
+            final rejection=MediaIdentity.runtimeRejection(_expectedMovieRuntime,c.value.duration);
+            if(kDebugMode)debugPrint('IsmePlayback: runtime-check expectedMs=${_expectedMovieRuntime?.inMilliseconds??-1} actualMs=${c.value.duration.inMilliseconds} result=${rejection??(_expectedMovieRuntime==null?'unverified':'match')}');
+            if(rejection!=null)throw PlaybackFailure(PlaybackFault.internal,rejection);
+          }
           // Unsupported optional controls must not make an otherwise
           // playable source fail when the Media3 decoder is adopted.
           if(playbackRate!=1){
