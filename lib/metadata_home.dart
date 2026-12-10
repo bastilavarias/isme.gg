@@ -27,7 +27,7 @@ class MetadataHome {
     final shelves=<MetadataShelf>[];
     final rows=data['rows'] as List;
     if(rows.length>12)throw const FormatException('Too many shelves');
-    const allowed={'trending','popular_movies','popular_tv','regional_movies','regional_tv','new_releases'};
+    const allowed={'trending','popular_movies','popular_tv','regional_movies','regional_tv','new_releases','weekly_movies','weekly_tv'};
     for(final row in rows){
       if(row is! Map<String,dynamic>)throw const FormatException('Invalid metadata shelf');
       final key=row['key'],label=row['label'],items=row['items'];
@@ -49,10 +49,20 @@ class MetadataHome {
         final label=(kind=='movie'?item['title']:item['name'])??(kind=='movie'?item['original_title']:item['original_name']);
         if(label is! String||label.trim().isEmpty||label.length>500)continue;
         if(identities.add('$kind:$id')){
-          titles.add(MetadataTitle(kind as String,id,label));
+          String text(Object? value,int max)=>value is String?String.fromCharCodes(value.runes.take(max)):'';
+          String image(Object? value)=>value is String&&RegExp(r'^/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$').hasMatch(value)
+            ?'https://image.tmdb.org/t/p/w342$value':'';
+          titles.add(MetadataTitle(kind as String,id,label,
+            poster:image(item['poster_path']),overview:text(item['overview'],2000),
+            date:text(item[kind=='movie'?'release_date':'first_air_date'],10)));
         }
       }
-      shelves.add(MetadataShelf(key,label,List.unmodifiable(titles)));
+      // Never present an incomplete list as a Top 10 or a local viewing ranking.
+      final safeLabel=key=='weekly_movies'?(titles.length==10?'Top 10 movies this week · TMDB':'Weekly trending movies · TMDB'):
+        key=='weekly_tv'?(titles.length==10?'Top 10 TV shows this week · TMDB':'Weekly trending TV · TMDB'):
+        key=='regional_movies'?'Movies from ${CatalogRegion.labels[expectedRegion]}':
+        key=='regional_tv'?'TV from ${CatalogRegion.labels[expectedRegion]}':label;
+      shelves.add(MetadataShelf(key,safeLabel,List.unmodifiable(titles)));
     }
     return MetadataHome._(expectedRegion,List.unmodifiable(shelves));
   }
@@ -65,5 +75,6 @@ class MetadataShelf {
 class MetadataTitle {
   final String kind,title;
   final int id;
-  const MetadataTitle(this.kind,this.id,this.title);
+  final String poster,overview,date;
+  const MetadataTitle(this.kind,this.id,this.title,{this.poster='',this.overview='',this.date=''});
 }

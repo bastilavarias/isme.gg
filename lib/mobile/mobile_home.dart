@@ -9,6 +9,7 @@ import '../player.dart';
 import '../support_menu.dart';
 import '../system_notice.dart';
 import '../home_sections.dart';
+import '../regional_catalog_panel.dart';
 import '../category_catalog.dart';
 import '../back_navigation.dart';
 import '../next_episode.dart';
@@ -305,6 +306,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
       if(busy)const SliverToBoxAdapter(child:LinearProgressIndicator(minHeight:2)),
       if(filtered)SliverToBoxAdapter(child:platforms()),
       if(continued.isNotEmpty)SliverToBoxAdapter(child:resumeShelf()),
+      if(mainHome)SliverToBoxAdapter(child:RegionalCatalogPanel(prefs:widget.history.prefs)),
       if(filtered)SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.fromLTRB(16,4,16,12),child:Row(children:[
         Expanded(child:Text('Explore ${platform.name}',style:const TextStyle(fontSize:20,fontWeight:FontWeight.w700))),
         TextButton(onPressed:()=>selectPlatform(PlatformBrand.all),child:const Text('Clear')),

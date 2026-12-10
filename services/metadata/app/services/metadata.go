@@ -177,7 +177,7 @@ func (s *Service) Handle(r *http.Request) (int, []byte, string) {
 	default:
 		return failure(503, "service busy")
 	}
-	key := strings.Join([]string{"v1", s.mode, a.kind, a.region, a.id, a.season, a.page, a.q}, ":")
+	key := strings.Join([]string{"v2", s.mode, a.kind, a.region, a.id, a.season, a.page, a.q}, ":")
 	if a.kind != "search" {
 		if b, expires, _, e := s.cached(key); e == nil && expires > time.Now().Unix() {
 			return 200, b, "HIT"
@@ -342,7 +342,7 @@ func item(m map[string]any, kind string) map[string]any {
 		return nil
 	}
 	id, ok := m["id"].(float64)
-	if !ok || id < 1 || id != float64(int64(id)) {
+	if !ok || id < 1 || id > 2147483647 || id != float64(int64(id)) {
 		return nil
 	}
 	out["media_type"] = kind
@@ -377,7 +377,16 @@ func (s *Service) fetch(ctx context.Context, a request) (any, error) {
 			key, label, path, kind string
 			q                      url.Values
 		}{
-			{"trending", "Trending worldwide", "/trending/all/day", "", empty()}, {"popular_movies", "Popular movies", "/movie/popular", "movie", empty()}, {"popular_tv", "Popular TV", "/tv/popular", "tv", empty()},
+			{"trending", "Trending worldwide", "/trending/all/day", "", empty()},
+			{"weekly_movies", "Top 10 movies this week", "/trending/movie/week", "movie", empty()},
+			{"weekly_tv", "Top 10 TV shows this week", "/trending/tv/week", "tv", empty()},
+			{"popular_movies", "Popular movies", "/movie/popular", "movie", empty()},
+			{"popular_tv", "Popular TV", "/tv/popular", "tv", empty()},
+			{"new_releases", "Recently released movies", "/discover/movie", "movie", url.Values{
+				"primary_release_date.gte": {time.Now().UTC().AddDate(0, 0, -90).Format("2006-01-02")},
+				"primary_release_date.lte": {time.Now().UTC().Format("2006-01-02")},
+				"sort_by":                  {"primary_release_date.desc"}, "include_adult": {"false"},
+			}},
 		}
 		if a.region != "GLOBAL" {
 			specs = append(specs, struct {
@@ -397,7 +406,32 @@ func (s *Service) fetch(ctx context.Context, a request) (any, error) {
 			if e != nil {
 				return nil, e
 			}
-			rows = append(rows, row{sp.key, sp.label, l})
+			limit := 20
+			if strings.HasPrefix(sp.key, "weekly_") {
+				limit = 10
+			}
+			seen := map[string]bool{}
+			distinct := make([]map[string]any, 0, limit)
+			for _, title := range l {
+				key := title["media_type"].(string) + ":" + strconv.FormatFloat(title["id"].(float64), 'f', 0, 64)
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				distinct = append(distinct, title)
+				if len(distinct) == limit {
+					break
+				}
+			}
+			label := sp.label
+			if strings.HasPrefix(sp.key, "weekly_") && len(distinct) < 10 {
+				if sp.kind == "movie" {
+					label = "Weekly trending movies"
+				} else {
+					label = "Weekly trending TV"
+				}
+			}
+			rows = append(rows, row{sp.key, label, distinct})
 		}
 		return map[string]any{"region": a.region, "rows": rows}, nil
 	case "search":

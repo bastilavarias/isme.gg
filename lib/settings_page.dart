@@ -118,6 +118,10 @@ class _SettingsPageState extends State<SettingsPage>{
             trailing:ProfileAvatar(avatar:LocalProfile.draft(p).avatar,size:40)),
           row(Icons.restart_alt,'Run setup again',()=>profile(setupAgain:true),subtitle:'Change your profile or catalog region without resetting your library'),
           section('General'),
+          row(Icons.language,'Content region',()async{
+            final value=await choose('Content region',CatalogRegion.labels,CatalogRegion.current(p));
+            if(value!=null&&mounted)await run(()=>CatalogRegion.choose(p,value));
+          },subtitle:'Catalog organization; search remains global',trailing:Text(CatalogRegion.labels[CatalogRegion.current(p)]!)),
           row(Icons.public,'Availability region',region,subtitle:'Subscription availability and platform listings',trailing:Text(AppPreferences.regions[engine.providerCountry]??engine.providerCountry)),
           if(tv)toggle(Icons.volume_up_outlined,'Navigation sounds','Play a system click when navigating with the remote',AppPreferences.sounds(p),(v)=>saveBool(AppPreferences.soundKey,v)),
           const PresencePreference(),

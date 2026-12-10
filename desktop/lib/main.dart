@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/app_preferences.dart';
 import 'package:ismegg/catalog_region.dart';
+import 'package:ismegg/regional_catalog_panel.dart';
 import 'package:ismegg/local_profile.dart';
 import 'package:ismegg/profile_setup.dart';
 import 'package:ismegg/profile_avatar.dart';
@@ -621,6 +622,7 @@ class _DesktopHomeState extends State<DesktopHome>{
           SliverToBoxAdapter(child:CinemaShelf(title:'${activePlatform.name} movies',movies:platformMovies,poster:poster,onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Movies')))),
           SliverToBoxAdapter(child:CinemaShelf(title:'${activePlatform.name} series',movies:platformSeries,poster:poster,onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Series')))),
         ]else...[
+        SliverToBoxAdapter(child:RegionalCatalogPanel(prefs:widget.prefs)),
         SliverToBoxAdapter(child:homeMovies.isEmpty&&moviesLoading?shelfSkeleton('Discover movies'):
           moviesError!=null&&homeMovies.isEmpty&&weeklyMovies.isEmpty?shelfError(moviesError!):CinemaShelf(title:weeklyMovies.length==10?'Top 10 movies this week · TMDB':weeklyMovies.isNotEmpty?'Weekly trending movies':'Discover movies',
             movies:weeklyMovies.isNotEmpty?weeklyMovies:homeMovies,poster:(m)=>poster(m,rank:weeklyMovies.length==10?weeklyMovies.indexOf(m)+1:null),onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Movies')))),
@@ -841,6 +843,15 @@ class _DesktopHomeState extends State<DesktopHome>{
             style:TextStyle(fontSize:DesktopPlaybackPreferences.sizes[DesktopPlaybackPreferences.size(widget.prefs)],
               color:Colors.white,backgroundColor:const Color(0xAA000000)))),
       ]else if(settingsSection=='Catalog')...[
+        ListTile(contentPadding:EdgeInsets.zero,title:const Text('Content region'),
+          subtitle:const Text('Catalog organization; search remains global'),
+          trailing:DropdownButton<String>(value:CatalogRegion.current(widget.prefs),
+            items:[for(final entry in CatalogRegion.labels.entries)DropdownMenuItem(value:entry.key,child:Text(entry.value))],
+            onChanged:(value)async{
+              if(value==null)return;
+              try{await CatalogRegion.choose(widget.prefs,value);if(mounted)setState((){});}
+              catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save catalog region.')));}
+            })),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Availability region'),
           subtitle:const Text('Subscription catalogs and provider badges'),
           trailing:DropdownButton<String>(value:region,items:[for(final entry in DesktopMetadata.regions.entries)

@@ -26,6 +26,7 @@ import 'app_preferences.dart';
 import 'local_profile.dart';
 import 'profile_setup.dart';
 import 'catalog_region.dart';
+import 'regional_catalog_panel.dart';
 import 'whats_new/whats_new_controller.dart';
 import 'offline_transport.dart';
 
@@ -192,6 +193,7 @@ class _CinemaHomeState extends State<CinemaHome> {
     menuNav=FocusNode(debugLabel:'Menu'), heroFocus=FocusNode(debugLabel:'Hero watch'), reportFocus=FocusNode(debugLabel:'Report seller');
   final movieNav=FocusNode(debugLabel:'Movies'),seriesNav=FocusNode(debugLabel:'TV Series'),animeNav=FocusNode(debugLabel:'Anime'),pinoyNav=FocusNode(debugLabel:'Pinoy');
   final myListNav=FocusNode(debugLabel:'My List');
+  final contentRegionFocus=FocusNode(debugLabel:'Content region');
   bool openingList=false;
   FocusNode get sectionNav=>switch(section){'Movies'=>movieNav,'Series'=>seriesNav,'Anime'=>animeNav,'Pinoy'=>pinoyNav,_=>homeNav};
   final rowKeys=<String,GlobalKey<CinemaShelfState>>{};
@@ -260,7 +262,9 @@ class _CinemaHomeState extends State<CinemaHome> {
     if(!engine.tv||event is! KeyDownEvent&&event is! KeyRepeatEvent)return KeyEventResult.ignored;
     if(event.logicalKey==LogicalKeyboardKey.arrowUp){sectionNav.requestFocus();scrollTop();return KeyEventResult.handled;}
     if(event.logicalKey==LogicalKeyboardKey.arrowDown){
-      if(filtered){platformRailKey.currentState?.focusRemembered();}else{focusFirstShelf();}
+      if(filtered){platformRailKey.currentState?.focusRemembered();}
+      else if(mainHome&&contentRegionFocus.context!=null){contentRegionFocus.requestFocus();}
+      else{focusFirstShelf();}
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -431,7 +435,7 @@ class _CinemaHomeState extends State<CinemaHome> {
     await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>CinemaPlayer(movie:const Movie(id:'manual',title:'Media source'),engine:engine,history:widget.history,magnet:value)));
     if(mounted)setState((){});
   }
-  @override void dispose(){debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();pinoyNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();reportFocus.dispose();platformStatusFocus.dispose();super.dispose();}
+  @override void dispose(){debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();pinoyNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();reportFocus.dispose();platformStatusFocus.dispose();contentRegionFocus.dispose();super.dispose();}
   @override Widget build(BuildContext context){
     final tv=engine.tv;
     final nav=Focus(canRequestFocus:false,onKeyEvent:navKeys,child:Container(
@@ -540,6 +544,7 @@ class _CinemaHomeState extends State<CinemaHome> {
       if(loading)const LinearProgressIndicator(minHeight:2),
       if(filtered)platformRow(tv),
       if(continued.isNotEmpty)shelf('Continue watching',continued,tv),
+      if(mainHome)RegionalCatalogPanel(prefs:widget.history.prefs,tv:tv,selectorFocus:contentRegionFocus),
       if(filtered&&!loading&&(collections.isEmpty||!collections.keys.any((k)=>shelves[k]?.isNotEmpty==true)))Padding(
         padding:EdgeInsets.symmetric(horizontal:tv?40:16,vertical:16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(platformBusy?'Loading platforms…':'No catalog available for ${platform.name} right now.',style:const TextStyle(color:CinemaColors.muted)),
