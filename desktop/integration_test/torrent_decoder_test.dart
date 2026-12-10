@@ -70,6 +70,11 @@ void main(){
         await Future<void>.delayed(const Duration(milliseconds:150));
       }
       nativeClock.stop();
+      final timing=state['timing'] as Map<String,dynamic>;
+      expect(timing['candidateResolvedMs'],greaterThanOrEqualTo(0));
+      expect(timing['retirementWaitMs'],greaterThanOrEqualTo(0));
+      expect(timing['resolvedMs'],greaterThanOrEqualTo(timing['candidateResolvedMs']));
+      expect(timing['metadataMs'],greaterThanOrEqualTo(timing['resolvedMs']));
       final downloadEngine = DesktopNativeEngine();
       try {
         await downloadEngine.connect();

@@ -2,6 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ismegg/playback_recovery.dart';
 
 void main() {
+  test('deterministic rejection has no artificial backoff; other faults retain delay', () {
+    expect(RecoveryBudget.transitionDelay(PlaybackFault.rejectedCandidate), Duration.zero);
+    for(final fault in [PlaybackFault.transient,PlaybackFault.incompatible,PlaybackFault.unknown,PlaybackFault.internal]){
+      expect(RecoveryBudget.transitionDelay(fault),const Duration(milliseconds:500));
+    }
+  });
   test('transient failure prefers untried candidates and stops at budget', () {
     final budget = RecoveryBudget()..record(0);
     int? next(int current) => budget.next(current: current, fault: PlaybackFault.transient,

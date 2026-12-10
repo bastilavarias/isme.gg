@@ -446,7 +446,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       if(nativeReadyMs!=null)'Native ready (poll)':'$nativeReadyMs ms',
        if(decoderOpenMs!=null)'Decoder open':'$decoderOpenMs ms',
        if(playRequestMs!=null)'Play request':'$playRequestMs ms',
-       if(metrics is Map)for(final key in ['resolvedMs','metadataMs','readyMs'])
+       if(metrics is Map)for(final key in ['resolvedMs','candidateResolvedMs','retirementWaitMs','metadataMs','readyMs'])
         if(metrics[key] is num&&metrics[key]>=0)key:'${metrics[key]} ms',
     };
     await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(

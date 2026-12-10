@@ -106,6 +106,10 @@ String safePlaybackDetail(Object error) {
 }
 
 class RecoveryBudget {
+  // A deterministic decoder rejection has already released its decoder.
+  // Backoff is useful for transient failures, not a confirmed mismatch.
+  static Duration transitionDelay(PlaybackFault fault) => fault==PlaybackFault.rejectedCandidate
+      ? Duration.zero : const Duration(milliseconds:500);
   static const maxAttempts = 3;
   static const maxTotalAttempts = maxAttempts + 1; // One decoder compatibility retry.
   final Map<int, int> _attempts = {};

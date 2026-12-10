@@ -79,6 +79,7 @@ final class TorrentEngine {
     private int startupStep, pieceRate;
     private boolean pieceProgressUnavailable;
     private long startedAt, resolvedAt = -1, metadataAt = -1, readyAt = -1;
+    private long candidateResolvedAt = -1, retirementWaitMs = -1;
     private long usableBytes = -1, totalBytes = -1, inspectedVideoBytes = -1, allocatedVideoBytes = 0;
     private boolean sourceTooLargeForStorage;
     private String failureStage = "", failureType = "";
@@ -215,6 +216,7 @@ final class TorrentEngine {
             lastDirectTimeoutAt = -1;
             startedAt = android.os.SystemClock.elapsedRealtime();
             resolvedAt = metadataAt = readyAt = -1;
+            candidateResolvedAt = retirementWaitMs = -1;
             usableBytes = totalBytes = inspectedVideoBytes = -1;
             allocatedVideoBytes = 0; sourceTooLargeForStorage = false;
             failureStage = failureType = "";
@@ -263,11 +265,16 @@ final class TorrentEngine {
                 MediaCatalog.Source chosen = found.get(selection);
                 // A prior decoder may have released its UI while libtorrent
                 // still owns gigabytes of disk. Do not race that cleanup.
+                final long candidateResolved = elapsed();
+                final long retirementStarted = System.nanoTime();
                 if (previousCleanup != null && !previousCleanup.awaitClean(25, TimeUnit.SECONDS))
                     throw new IOException("Previous playback cache cleanup failed");
+                final long retirementWait = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - retirementStarted);
                 synchronized (lock) {
                     if (token != sequence) return;
                     android.util.Log.d("IsmeTorrent", "cache-retirement-ready");
+                    candidateResolvedAt = candidateResolved;
+                    retirementWaitMs = retirementWait;
                     resolvedAt = elapsed();
                     choices = found;
                     if (directMagnet == null || directMagnet.isEmpty()) {
@@ -339,6 +346,7 @@ final class TorrentEngine {
                 .put("lastDirectTimeoutAgeMs", lastDirectTimeoutAt < 0 ? -1 : android.os.SystemClock.elapsedRealtime() - lastDirectTimeoutAt)
                 .put("failureStage", failureStage).put("failureType", failureType)
                 .put("timing", new JSONObject().put("resolvedMs", resolvedAt)
+                    .put("candidateResolvedMs", candidateResolvedAt).put("retirementWaitMs", retirementWaitMs)
                     .put("metadataMs", metadataAt).put("readyMs", readyAt))
                 .put("storage", new JSONObject().put("usableBytes", usableBytes)
                     .put("reserveBytes", totalBytes > 0 ? StorageBudget.reserve(totalBytes) : -1)

@@ -266,7 +266,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   double playbackRate=1,playbackVolume=100;
   bool fillPicture=false;
   bool get manualSelection=>explicitSource||widget.magnet.isNotEmpty;
-  final Stopwatch startupClock=Stopwatch();
+  final Stopwatch startupClock=Stopwatch(), overallStartupClock=Stopwatch();
+  int? overallFirstFrameMs;
   int? nativeReadyMs, probeMs, initializedMs, playRequestedMs, firstAdvanceMs, firstFrameMs;
   Duration playerStartupPosition=Duration.zero;
   bool waitingForPlayerFrame=false,playerClockStalled=false;
@@ -530,6 +531,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     if(identical(pending,job))pending=null;
   }
   Future<void> load(int n,int index,Completer<void> cancel) async {
+    overallStartupClock..reset()..start();
+    overallFirstFrameMs=null;
     final previous=player;
     if(previous!=null){
       rememberPosition(previous);
@@ -581,7 +584,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         }
         candidate=next;
         setState(()=>phase='Recovering playback');
-        await Future<void>.delayed(const Duration(milliseconds:500));
+        final transition=RecoveryBudget.transitionDelay(fault);
+        if(transition>Duration.zero)await Future<void>.delayed(transition);
       }
     }
   }
@@ -627,7 +631,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         nativeReadyMs=startupClock.elapsedMilliseconds;
         if(kDebugMode){
           final timing=state['timing'];
-          if(timing is Map)debugPrint('IsmePlayback: nativeTiming resolvedMs=${timing['resolvedMs']} metadataMs=${timing['metadataMs']} readyMs=${timing['readyMs']}');
+          if(timing is Map)debugPrint('IsmePlayback: nativeTiming resolvedMs=${timing['resolvedMs']} candidateResolvedMs=${timing['candidateResolvedMs']} retirementWaitMs=${timing['retirementWaitMs']} metadataMs=${timing['metadataMs']} readyMs=${timing['readyMs']}');
         }
         setState(()=>phase='Validating stream');
         final path=state['streamUrl'] as String?;
@@ -741,7 +745,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     }
     if(firstFrameMs==null&&c.renderedFrameObserved){
       firstFrameMs=startupClock.elapsedMilliseconds;
-      if(kDebugMode)debugPrint('IsmePlayback: decoder=exo firstFrameObservedMs=$firstFrameMs');
+      overallFirstFrameMs=overallStartupClock.elapsedMilliseconds;
+      overallStartupClock.stop();
+      if(kDebugMode)debugPrint('IsmePlayback: decoder=exo firstFrameObservedMs=$firstFrameMs totalStartupMs=$overallFirstFrameMs attempts=${recovery.total}');
       if(firstAdvanceMs!=null)startupClock.stop();
     }
     playbackCore.progress.observe(v.position,playing:wantsPlayback);
@@ -1308,6 +1314,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       'Ready / probe / init': '${ms(nativeReadyMs)} / ${ms(probeMs)} / ${ms(initializedMs)}',
       'Play / first advance': '${ms(playRequestedMs)} / ${ms(firstAdvanceMs)}',
       'First rendered frame (observed)':ms(firstFrameMs),
+      'Total startup (all attempts)':ms(overallFirstFrameMs),
+      'Resolve / cache retirement wait':'${ms(timings is Map?timings['candidateResolvedMs']:null)} / ${ms(timings is Map?timings['retirementWaitMs']:null)}',
       'Free / reserved': '${mib(storage is Map?storage['usableBytes']:null)} / ${mib(storage is Map?storage['reserveBytes']:null)}',
       'Selected / allocated': '${mib(storage is Map?storage['selectedBytes']:null)} / ${mib(storage is Map?storage['allocatedBytes']:null)}',
       'Decoder':'ExoPlayer / Media3',
