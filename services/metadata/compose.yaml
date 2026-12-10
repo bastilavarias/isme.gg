@@ -1,0 +1,35 @@
+services:
+  metadata:
+    build:
+      context: .
+      dockerfile: "${METADATA_DOCKERFILE:-Dockerfile}"
+    image: ismegg-metadata:local
+    container_name: ismegg-metadata
+    restart: unless-stopped
+    # Use existing Docker bridge: host's automatic subnet pool is exhausted.
+    network_mode: bridge
+    ports:
+      - "${METADATA_BIND_IP:-127.0.0.1}:${METADATA_PORT:-18771}:8080"
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      GOMEMLIMIT: 128MiB
+      METADATA_DB: /data/metadata.db
+      METADATA_MODE: "${METADATA_MODE:-fixture}"
+      TMDB_READ_TOKEN: "${TMDB_READ_TOKEN:-}"
+    volumes:
+      - metadata-data:/data
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+volumes:
+  metadata-data:

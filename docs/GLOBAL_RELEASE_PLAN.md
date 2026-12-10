@@ -1,7 +1,7 @@
 # isme.gg — Global release implementation handoff
 
 Date: 2026-12-10 (Asia/Manila)
-Status: P0 implementation authorized; in progress on feature/global-release-p0. No public release authorized.
+Status: Owner accepted P0 preview 39f2035 as the frozen engine baseline; remaining regression coverage is deferred to final QA. P1-A independent LAN staging service authorized. No public release authorized.
 Audience: next implementation agent, reviewer, and release owner.
 
 ## 0. Mandate and boundaries
@@ -54,7 +54,7 @@ Synthetic fixtures: same title in two years; alternate/translated title; conflic
 
 ### Scope and architecture
 
-Proposed service name isme-metadata. Go + Gin (or minimal net/http if justified), SQLite WAL, bounded in-memory cache, Docker on SEBASTECH, Cloudflare Tunnel and explicit CDN cache rules. Service handles authorized metadata JSON only, never video files, streaming, transcoding or user profile storage.
+Approved service name isme-metadata, under services/metadata. Go + Laravel-Go (Goravel, Gin HTTP driver), SQLite WAL, Docker on SEBASTECH. Keep existing pure-Go presence separate. Cloudflare deferred until public metadata access is approved. Service handles authorized metadata JSON only, never video files, streaming, transcoding or user profile storage.
 
 Flow: device persisted cache -> Cloudflare edge cache -> metadata API -> SQLite/shared cache -> TMDB on miss/expiry. Posters/backdrops remain on the authorized image CDN where permitted. No new database infrastructure such as Redis/PostgreSQL unless measured need justifies it.
 
@@ -204,3 +204,7 @@ Owner reported another wrong-version incident (expected about 180 minutes, obser
 - The observed 63.388 s includes 33.587 s in rejected attempts, about 1.01 s in explicit inter-attempt delay and 28.791 s in the final attempt. The adaptive startup hold was zero; the later 7.999 s rebuffer was dominated by missing-piece wait, not disk I/O. The aggregate resolvedMs also includes the serialized cache retirement barrier, so it cannot isolate resolver latency.
 - Remove Android's fixed 500 ms transition pause only after a deterministic decoder rejection, which already awaits disposal; retain delay for other fault classes. Native stop/delete ownership barrier, decoder validation, existing attempt limits, scheduler, buffers and source selection are unchanged. The direct known savings are 500 ms per such transition; the test's two transitions imply about 1 s saved under identical conditions, not a measured benchmark.
 - Both native engines expose separate candidateResolvedMs and retirementWaitMs per generation; existing resolvedMs meaning is preserved. Android logs totalStartupMs on first observed frame spanning all attempts in the load operation, and the debug panel displays it. Windows debug panel exposes native timing breakdown; no claim of a measured Windows latency improvement. Added pure transition-delay test and timing-contract assertions in the generated local decoder fixture. Local Python suite 22/22 and diff check passed; CI and device benchmark pending. No persistent source cache or provider changes.
+
+## 11. P1-A LAN staging checkpoint
+
+Owner accepted the current playback baseline and authorized the independent Laravel-Go metadata service on SEBASTECH, Docker deployment and LAN testing; Cloudflare and client wiring deferred. Implementation lives under [services/metadata](../services/metadata/README.md). Go/Goravel routing with SQLite WAL, bounded cache and fixed metadata-only upstream endpoints. Initial fixture mode is explicitly labeled synthetic; live TMDB credentials and permissions have not been verified. Existing presence and playback code unchanged. Service at LAN port 18771 (18769 occupied), Docker default bridge because automatic address pools exhausted, non-root and bounded resources. Normal container compile timed out; fixture staging uses a host-built static binary with Dockerfile.local. Route contracts and mocked upstream tests passed; LAN health/readiness, Global MISS/HIT, PH isolation and persistence across recreation verified. Real upstream, full reproducible Docker build, performance/load testing, permissions, client integration, Cloudflare and release still pending.

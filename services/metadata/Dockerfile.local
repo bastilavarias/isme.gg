@@ -1,0 +1,11 @@
+# Local staging path: go build -p 2 -ldflags '-s -w -linkmode external -extldflags=-static' -o build/metadata .
+# Use Dockerfile for the reproducible CGO-free build.
+FROM debian:bookworm-slim
+COPY --from=golang:1.26-bookworm /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+RUN mkdir -p /data && chown 65532:65532 /data
+WORKDIR /data
+COPY build/metadata /metadata
+USER 65532:65532
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 CMD ["/metadata","healthcheck"]
+ENTRYPOINT ["/metadata"]

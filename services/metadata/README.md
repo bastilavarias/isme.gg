@@ -1,0 +1,32 @@
+# isme-metadata (P1-A LAN staging)
+
+Independent Go/Goravel 1.18.1 HTTP microservice. Metadata JSON only; no playback, source discovery, media transfer, accounts or viewing history. Presence is independent and unchanged. SQLite WAL via database/sql and modernc.org/sqlite (no ORM needed for the single cache table). Goravel Gin driver supplies routing; a bounded standard HTTP server owns the lifecycle. No Redis or external database.
+
+## Local deployment
+
+SEBASTECH LAN staging: `http://192.168.1.109:18771`. Ports 18769/18770 were already in use; bind to the approved LAN address, not all interfaces. Do not port-forward. Docker uses the existing default bridge because its automatic subnet pool is exhausted. No Cloudflare or public ingress configured.
+
+From this directory, run `go test -p 2 ./...`. Configure local ignored `.env` based on `.env.example`, then `docker compose up -d --build`. Normal Dockerfile builds CGO-free with cached Go dependencies. Because the first full Docker compile timed out on this host, staging uses the separate `Dockerfile.local` with a statically linked host-built binary:
+```sh
+go build -p 2 -ldflags '-s -w -linkmode external -extldflags=-static' -o build/metadata .
+docker compose up -d --build
+```
+Set `METADATA_DOCKERFILE=Dockerfile.local` in local .env for this fallback. It is for fixture staging; glibc emitted static DNS/user lookup warnings. Use the regular CGO-free Dockerfile and verify live HTTPS/DNS before enabling real upstream access. The regular image build has not yet completed successfully. No committed binary or secret. Goravel initializes a random process-local APP_KEY because this service uses no persistent encrypted sessions; optionally supply a private APP_KEY in deployment environment for future use.
+
+## API
+
+All routes GET. `/healthz` liveness, `/readyz` DB readiness, `/v1/catalog/regions`, `/v1/catalog/home?region=GLOBAL`, `/v1/movies/{id}`, `/v1/tv/{id}`, `/v1/tv/{id}/seasons/{season}`, `/v1/search?q=example&page=1`, `/v1/genres`. Responses for metadata contain schema=1, mode, data; cache header MISS/HIT/STALE/BYPASS. All responses no-store at HTTP layer for staging. GLOBAL, PH, US, GB, KR, JP, IN, ID, BR are initial proposed regions. Regional rows use origin-country discovery, not local viewing rankings. Movies/TV details check returned ID; season parent ID is derived from the request, not independent evidence. This is not a content identity service.
+
+Fixture mode returns labeled synthetic metadata; don't wire it into production clients. Live mode requires a separately authorized server-side TMDB_READ_TOKEN; no token supplied or real upstream tested. Review permissions, attribution, cache retention, upstream response contracts and current API behavior before live use.
+
+## Caching and safety
+
+- Mode, schema, kind, region, canonical ID, season and page are distinct cache dimensions. SQLite volume survives restart. 400 entries max, each 256 KiB, maximum DB pages configured; WAL is checkpointed automatically. Expired entries pruned on write. No persisted search queries or search results. Search remains uncached except coalescing concurrent identical requests.
+- Home TTL 1h global / 2h regional; movie 24h; series and season 6h; genres 7d. Up to 24h beyond expiry on upstream failure (subject to actual licensing). Home currently has trending, popular movies/TV, regional origin rows only; new/upcoming releases and separate shared row cache not yet implemented.
+- Concurrent misses coalesced per key, 64 metadata requests and 16 active refreshes, 4 upstream calls concurrent, 5 requests/s with burst 2, per-call timeout 6s, fill deadline 18s. 429 backoff honors supported Retry-After. Upstream URLs fixed; no arbitrary proxy, redirects, or request query logging added. No detailed metrics endpoint, scheduled refresh or separate memory cache yet.
+- Docker memory limit 256 MiB, GOMEMLIMIT 128 MiB, CPU limit 0.5, read-only filesystem except dedicated volume and tmpfs, non-root UID 65532, capped logs. Container health checks every 30s.
+- Stop/rollback: `docker compose stop metadata` (retains cache); `docker compose down` removes service only, no volume removal. Do not touch presence. No Flutter integration, public release or version change in this checkpoint.
+
+## Verification
+
+`go test -p 2 -v ./...`: Goravel HTTP route tests (all nine endpoint shapes, duplicate/invalid query, cache MISS/HIT, regional/type isolation, search bypass), mock upstream coalescing with 16 callers, persistence across DB reopen, 429 stale fallback/backoff, returned-ID mismatch rejection. No real TMDB requests. LAN health and readiness checked, global MISS then HIT, PH separate MISS. Full load benchmarks, race detector, live API, CDN, app integration and device QA remain pending.
