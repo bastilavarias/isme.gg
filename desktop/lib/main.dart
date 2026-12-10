@@ -6,7 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/app_preferences.dart';
 import 'package:ismegg/catalog_region.dart';
-import 'package:ismegg/regional_catalog_panel.dart';
+import 'package:ismegg/home_metadata_adapter.dart';
+import 'package:ismegg/metadata_home.dart';
 import 'package:ismegg/local_profile.dart';
 import 'package:ismegg/profile_setup.dart';
 import 'package:ismegg/profile_avatar.dart';
@@ -139,6 +140,22 @@ class _DesktopHomeState extends State<DesktopHome>{
   String settingsSection='Interface';
   late final DesktopLibrary library=widget.library??DesktopLibrary.legacy(widget.prefs);
   late DesktopMetadata metadata=DesktopMetadata(widget.prefs,store:library,searchOnly:true);
+  late final homeMetadata=HomeMetadataAdapter(widget.prefs);
+  MetadataHome? serverHome;
+  int regionGeneration=0;
+  Future<void> refreshHomeMetadata()async{
+    final run=++regionGeneration,region=CatalogRegion.current(widget.prefs);
+    void apply(MetadataHome? data){
+      if(!mounted||run!=regionGeneration||data==null||data.region!=region)return;
+      setState(()=>serverHome=data);
+    }
+    if(serverHome?.region!=region)setState(()=>serverHome=null);
+    apply(homeMetadata.cached(region));
+    apply(await homeMetadata.refresh(region));
+  }
+  Map<String,CatalogSnapshot> get serverShelves=>serverHome==null?{}:HomeMetadataAdapter.snapshots(serverHome!);
+  List<Movie> serverRow(String key,List<Movie> fallback)=>serverShelves[key]?.movies??fallback;
+  bool isServerTitle(Movie movie)=>serverShelves.values.any((row)=>row.movies.any((m)=>m.id==movie.id));
   PlatformBrand activePlatform=PlatformBrand.all;
   List<WatchProvider> platforms=[];
   List<Movie> platformMovies=[],platformSeries=[],weeklyMovies=[],weeklySeries=[],weeklyAnime=[],recent=[],anime=[];
@@ -386,7 +403,7 @@ class _DesktopHomeState extends State<DesktopHome>{
       try{final m=Movie.fromJson(jsonDecode(row) as Map<String,dynamic>);
         if(m.id.isNotEmpty&&m.title.isNotEmpty)saved[m.id]=m;}catch(_){}
     }
-    readWatched();unawaited(loadRegional());unawaited(loadHome());
+    readWatched();unawaited(loadRegional());unawaited(loadHome());unawaited(refreshHomeMetadata());
     unawaited(loadAnimeFallback());
     if(metadata.configured)unawaited(refreshMetadata());
     if(DesktopUpdates.publicBuild){
@@ -423,7 +440,7 @@ class _DesktopHomeState extends State<DesktopHome>{
   }
   @override void dispose(){
     downloads?.dispose();DesktopPoster.dismissPreview();debounce?.cancel();updateTimer?.cancel();
-    search.dispose();searchFocus.dispose();scroll.dispose();metadata.close();widget.catalog.close();super.dispose();
+    search.dispose();searchFocus.dispose();scroll.dispose();metadata.close();homeMetadata.close();widget.catalog.close();super.dispose();
   }
   Future<void> loadHome()async{
     final request=++homeGeneration;
@@ -501,6 +518,10 @@ class _DesktopHomeState extends State<DesktopHome>{
   }
   Future<bool> toggleSaved(Movie movie)async{
     if(saving||installingUpdate)return saved.containsKey(movie.id);
+    if(movie.id.startsWith('tmdb:')&&isServerTitle(movie)){
+      try{movie=await homeMetadata.resolveTitle(movie);}catch(_){return false;}
+      if(!mounted||saving||installingUpdate)return false;
+    }
     saving=true;final wasSaved=saved.containsKey(movie.id);
     final updated=Map<String,Movie>.of(saved);
     if(wasSaved){updated.remove(movie.id);}else{updated[movie.id]=movie;}
@@ -536,6 +557,22 @@ class _DesktopHomeState extends State<DesktopHome>{
     if(mounted){setState(readWatched);if(requiredRelease!=null||knownRequired)unawaited(checkUpdates(quiet:true));}
   }
   void details(Movie m){
+    if(m.id.startsWith('tmdb:')&&!m.isEpisode){
+      unawaited(openServerDetails(m));
+      return;
+    }
+    showDetails(m);
+  }
+  Future<void> openServerDetails(Movie m)async{
+    final request=++generation;
+    try{
+      final resolved=await homeMetadata.resolveTitle(m);
+      if(mounted&&request==generation)showDetails(resolved);
+    }catch(_){
+      if(mounted&&request==generation)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Title details are unavailable.')));
+    }
+  }
+  void showDetails(Movie m){
     DesktopPoster.dismissPreview();searchFocus.unfocus();
     if(selected==null&&scroll.hasClients)previousScroll=scroll.offset;
     setState((){selected=m;settings=false;});
@@ -582,6 +619,8 @@ class _DesktopHomeState extends State<DesktopHome>{
     child:Row(children:[Expanded(child:Text(message,style:const TextStyle(color:DesktopStyle.muted))),
       TextButton(onPressed:()=>unawaited(loadHome()),child:const Text('Retry'))]));
   Widget cinematicHome(){
+    final movies=serverRow('weekly_movies',weeklyMovies),series=serverRow('weekly_tv',weeklySeries),
+      released=serverRow('recent_home',recent);
     final all=unique([...homeMovies,...homeSeries]);
     final candidates=all.where((m)=>m.backdrop.isNotEmpty).take(8).toList();
     final features=candidates.isEmpty?all.take(8).toList():candidates;
@@ -627,15 +666,15 @@ class _DesktopHomeState extends State<DesktopHome>{
           SliverToBoxAdapter(child:CinemaShelf(title:'${activePlatform.name} movies',movies:platformMovies,poster:poster,onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Movies')))),
           SliverToBoxAdapter(child:CinemaShelf(title:'${activePlatform.name} series',movies:platformSeries,poster:poster,onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Series')))),
         ]else...[
-        SliverToBoxAdapter(child:RegionalCatalogPanel(prefs:widget.prefs)),
-        SliverToBoxAdapter(child:homeMovies.isEmpty&&moviesLoading?shelfSkeleton('Discover movies'):
-          moviesError!=null&&homeMovies.isEmpty&&weeklyMovies.isEmpty?shelfError(moviesError!):CinemaShelf(title:weeklyMovies.length==10?'Top 10 movies this week · TMDB':weeklyMovies.isNotEmpty?'Weekly trending movies':'Discover movies',
-            movies:weeklyMovies.isNotEmpty?weeklyMovies:homeMovies,poster:(m)=>poster(m,rank:weeklyMovies.length==10?weeklyMovies.indexOf(m)+1:null),onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Movies')))),
-        SliverToBoxAdapter(child:homeSeries.isEmpty&&seriesLoading?shelfSkeleton('Series to explore'):
-          seriesError!=null&&homeSeries.isEmpty&&weeklySeries.isEmpty?shelfError(seriesError!):CinemaShelf(title:weeklySeries.length==10?'Top 10 TV shows this week · TMDB':weeklySeries.isNotEmpty?'Weekly trending series':'Series to explore',
-            movies:weeklySeries.isNotEmpty?weeklySeries:homeSeries,poster:(m)=>poster(m,rank:weeklySeries.length==10?weeklySeries.indexOf(m)+1:null),onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Series')))),
-        if(recent.isNotEmpty)SliverToBoxAdapter(child:CinemaShelf(title:'Recently released',movies:recent,poster:poster)),
-        if(editorialLoading&&recent.isEmpty)SliverToBoxAdapter(child:shelfSkeleton('Recently released')),
+        SliverToBoxAdapter(child:Padding(padding:const EdgeInsets.symmetric(horizontal:28),child:HomeRegionSelector(prefs:widget.prefs,onChanged:()=>unawaited(refreshHomeMetadata())))),
+        SliverToBoxAdapter(child:homeMovies.isEmpty&&movies.isEmpty&&moviesLoading?shelfSkeleton('Discover movies'):
+          moviesError!=null&&homeMovies.isEmpty&&movies.isEmpty?shelfError(moviesError!):CinemaShelf(title:movies.length==10?'Top 10 movies this week · TMDB':movies.isNotEmpty?'Weekly trending movies':'Discover movies',
+            movies:movies.isNotEmpty?movies:homeMovies,poster:(m)=>poster(m,rank:movies.length==10?movies.indexOf(m)+1:null),onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Movies')))),
+        SliverToBoxAdapter(child:homeSeries.isEmpty&&series.isEmpty&&seriesLoading?shelfSkeleton('Series to explore'):
+          seriesError!=null&&homeSeries.isEmpty&&series.isEmpty?shelfError(seriesError!):CinemaShelf(title:series.length==10?'Top 10 TV shows this week · TMDB':series.isNotEmpty?'Weekly trending series':'Series to explore',
+            movies:series.isNotEmpty?series:homeSeries,poster:(m)=>poster(m,rank:series.length==10?series.indexOf(m)+1:null),onMore:()=>navigate(DesktopPage.search,preset:const BrowseFilters(format:'Series')))),
+        if(released.isNotEmpty)SliverToBoxAdapter(child:CinemaShelf(title:'Recently released',movies:released,poster:poster)),
+        if(editorialLoading&&released.isEmpty)SliverToBoxAdapter(child:shelfSkeleton('Recently released')),
         SliverToBoxAdapter(child:CinemaShelf(title:'Tatak Pinoy',movies:pinoy,poster:poster,
           onMore:()=>navigate(DesktopPage.pinoy))),
         SliverToBoxAdapter(child:CinemaShelf(title:'K-Drama Fever',movies:korean,poster:poster,
@@ -643,6 +682,8 @@ class _DesktopHomeState extends State<DesktopHome>{
         SliverToBoxAdapter(child:CinemaShelf(title:weeklyAnime.length==10?'Top 10 Anime This Week':weeklyAnime.isNotEmpty?'Weekly trending anime':'Anime Spotlight',
           movies:weeklyAnime.isNotEmpty?weeklyAnime:anime,poster:(m)=>poster(m,rank:weeklyAnime.length==10?weeklyAnime.indexOf(m)+1:null),
           onMore:()=>navigate(DesktopPage.anime))),
+        if(serverHome!=null&&serverHome!.region!='GLOBAL')for(final entry in const {'region_movies':'Movies','region_tv':'TV'}.entries)
+          if(serverShelves[entry.key]?.movies.isNotEmpty==true)SliverToBoxAdapter(child:CinemaShelf(title:'${entry.value} from ${CatalogRegion.labels[serverHome!.region]}',movies:serverShelves[entry.key]!.movies,poster:poster)),
         ],
         SliverToBoxAdapter(child:CinemaShelf(title:'My List',movies:saved.values.toList(),poster:poster,
           onMore:()=>navigate(DesktopPage.saved))),
@@ -854,7 +895,7 @@ class _DesktopHomeState extends State<DesktopHome>{
             items:[for(final entry in CatalogRegion.labels.entries)DropdownMenuItem(value:entry.key,child:Text(entry.value))],
             onChanged:(value)async{
               if(value==null)return;
-              try{await CatalogRegion.choose(widget.prefs,value);if(mounted)setState((){});}
+              try{await CatalogRegion.choose(widget.prefs,value);if(mounted)unawaited(refreshHomeMetadata());}
               catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save catalog region.')));}
             })),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Availability region'),

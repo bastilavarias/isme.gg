@@ -50,10 +50,10 @@ class MetadataHome {
         if(label is! String||label.trim().isEmpty||label.length>500)continue;
         if(identities.add('$kind:$id')){
           String text(Object? value,int max)=>value is String?String.fromCharCodes(value.runes.take(max)):'';
-          String image(Object? value)=>value is String&&RegExp(r'^/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$').hasMatch(value)
-            ?'https://image.tmdb.org/t/p/w342$value':'';
+          String image(Object? value,{String size='w342'})=>value is String&&RegExp(r'^/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$').hasMatch(value)
+            ?'https://image.tmdb.org/t/p/$size$value':'';
           titles.add(MetadataTitle(kind as String,id,label,
-            poster:image(item['poster_path']),overview:text(item['overview'],2000),
+            poster:image(item['poster_path']),backdrop:image(item['backdrop_path'],size:'w780'),overview:text(item['overview'],2000),
             date:text(item[kind=='movie'?'release_date':'first_air_date'],10)));
         }
       }
@@ -75,6 +75,6 @@ class MetadataShelf {
 class MetadataTitle {
   final String kind,title;
   final int id;
-  final String poster,overview,date;
-  const MetadataTitle(this.kind,this.id,this.title,{this.poster='',this.overview='',this.date=''});
+  final String poster,backdrop,overview,date;
+  const MetadataTitle(this.kind,this.id,this.title,{this.poster='',this.backdrop='',this.overview='',this.date=''});
 }

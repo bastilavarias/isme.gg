@@ -58,5 +58,34 @@ class MetadataCatalogClient {
     }
     return home;
   }
+  /// Fetch the canonical metadata record only for a selected title. A
+  /// response must match the exact TMDB type and ID; never guess by name.
+  Future<Map<String,dynamic>> titleDetails(String kind,int id)async{
+    final target=endpoint;
+    if(target==null||!const ['movie','tv'].contains(kind)||id<1||id>999999999){
+      throw const FormatException('Invalid metadata identity');
+    }
+    final path='/v1/${kind=='movie'?'movies':'tv'}/$id';
+    final request=http.Request('GET',target.replace(path:path))..followRedirects=false;
+    request.headers['Accept']='application/json';
+    final response=await _client.send(request).timeout(const Duration(seconds:8));
+    if(response.statusCode!=200||(response.contentLength??0)>maxBytes){
+      await response.stream.listen((_){}).cancel();
+      throw const FormatException('Metadata unavailable');
+    }
+    final bytes=await response.stream.timeout(const Duration(seconds:5)).fold<List<int>>(<int>[],(all,chunk){
+      if(all.length+chunk.length>maxBytes)throw const FormatException('Metadata response too large');
+      return all..addAll(chunk);
+    }).timeout(const Duration(seconds:8));
+    final envelope=jsonDecode(utf8.decode(bytes));
+    if(envelope is! Map<String,dynamic>||envelope['schema']!=1||envelope['mode']!='live'){
+      throw const FormatException('Invalid metadata response');
+    }
+    final data=envelope['data'];
+    if(data is! Map<String,dynamic>||data['id']!=id||data['media_type']!=kind){
+      throw const FormatException('Metadata identity mismatch');
+    }
+    return data;
+  }
   void close()=>_client.close();
 }

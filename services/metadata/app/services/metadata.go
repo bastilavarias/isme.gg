@@ -177,7 +177,7 @@ func (s *Service) Handle(r *http.Request) (int, []byte, string) {
 	default:
 		return failure(503, "service busy")
 	}
-	key := strings.Join([]string{"v2", s.mode, a.kind, a.region, a.id, a.season, a.page, a.q}, ":")
+	key := strings.Join([]string{"v3", s.mode, a.kind, a.region, a.id, a.season, a.page, a.q}, ":")
 	if a.kind != "search" {
 		if b, expires, _, e := s.cached(key); e == nil && expires > time.Now().Unix() {
 			return 200, b, "HIT"
@@ -466,9 +466,18 @@ func (s *Service) fetch(ctx context.Context, a request) (any, error) {
 			k = "season"
 			path += "/season/" + a.season
 		}
-		m, e := s.upstream(ctx, path, empty())
+		q := empty()
+		if a.kind == "tv" {
+			q.Set("append_to_response", "external_ids")
+		}
+		m, e := s.upstream(ctx, path, q)
 		if e != nil {
 			return nil, e
+		}
+		if a.kind == "tv" {
+			if ids, ok := m["external_ids"].(map[string]any); ok {
+				m["imdb_id"] = ids["imdb_id"]
+			}
 		}
 		v := item(m, k)
 		if v == nil {

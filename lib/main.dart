@@ -26,7 +26,8 @@ import 'app_preferences.dart';
 import 'local_profile.dart';
 import 'profile_setup.dart';
 import 'catalog_region.dart';
-import 'regional_catalog_panel.dart';
+import 'home_metadata_adapter.dart';
+import 'metadata_home.dart';
 import 'whats_new/whats_new_controller.dart';
 import 'offline_transport.dart';
 
@@ -94,6 +95,18 @@ class _CinemaHomeState extends State<CinemaHome> {
   String section='Home';
   bool openingTitle=false;
   final verifiedWeekly=<String>{};
+  late final homeMetadata=HomeMetadataAdapter(widget.history.prefs);
+  String? appliedRegion;
+  final serverKeys=<String>{};
+  void changeRegion(){
+    if(!mounted)return;
+    setState((){
+      for(final key in serverKeys){shelves.remove(key);verifiedWeekly.remove(key);}
+      serverKeys.clear();appliedRegion=null;rowKeys.clear();featuredId=null;
+    });
+    selected.value=null;
+    load();
+  }
   String? featuredId;
   bool get mainHome=>section=='Home'&&!filtered;
   PlatformBrand platform=PlatformBrand.all;
@@ -119,7 +132,12 @@ class _CinemaHomeState extends State<CinemaHome> {
         if(tv)'${prefix}tv:rated':'Top rated series',
       };
     }
-    return categorySections(section,verifiedWeekly);
+    final region=CatalogRegion.current(widget.history.prefs);
+    return {
+      ...categorySections(section,verifiedWeekly),
+      if(mainHome&&region!='GLOBAL')'region_movies':'Movies from ${CatalogRegion.labels[region]}',
+      if(mainHome&&region!='GLOBAL')'region_tv':'TV from ${CatalogRegion.labels[region]}',
+    };
   }
   Future<CatalogSnapshot> shelfSnapshot(String key,{String mode='normal'}) async {
     if(!key.startsWith('platform:'))return engine.catalogSnapshot(key,mode:mode);
@@ -275,9 +293,14 @@ class _CinemaHomeState extends State<CinemaHome> {
   Future<void> load({bool force=false}) async {
     final run=++catalogGeneration;
     final requested=Map<String,String>.of(collections);
+    final region=CatalogRegion.current(widget.history.prefs),useHome=mainHome;
+    if(!useHome||appliedRegion!=region){
+      for(final key in serverKeys){shelves.remove(key);verifiedWeekly.remove(key);}
+      serverKeys.clear();appliedRegion=useHome?region:null;
+    }
     bool current()=>mounted&&run==catalogGeneration;
-    void apply(String key,CatalogSnapshot snapshot){
-      if(!current())return;
+    void apply(String key,CatalogSnapshot snapshot,{bool server=false}){
+      if(!current()||(!server&&useHome&&serverKeys.contains(key)))return;
       final items=filtered?snapshot.movies:sectionMovies(key,snapshot);
       final row=rowKeys[collections[key]]?.currentState;
       // Keep the focused rail stable while an API refresh finishes.
@@ -290,7 +313,21 @@ class _CinemaHomeState extends State<CinemaHome> {
       if(selected.value==null&&items.isNotEmpty)selected.value=items.first;
     }
     setState((){loading=true;failures.clear();shelves.removeWhere((key,_)=>!requested.containsKey(key));});
-    final keys=requested.keys.toList();
+    void applyServer(MetadataHome? data){
+      if(!current()||!useHome||data==null||data.region!=region)return;
+      for(final entry in HomeMetadataAdapter.snapshots(data).entries){
+        if(!requested.containsKey(entry.key))continue;
+        final row=rowKeys[collections[entry.key]]?.currentState;
+        if(row?.hasActiveFocus==true&&shelves[entry.key]?.isNotEmpty==true)continue;
+        serverKeys.add(entry.key);
+        apply(entry.key,entry.value,server:true);
+      }
+    }
+    if(useHome){
+      applyServer(homeMetadata.cached(region));
+      unawaited(homeMetadata.refresh(region).then(applyServer));
+    }
+    final keys=requested.keys.where((key)=>!key.startsWith('region_')).toList();
     // Paint all available cached shelves before waiting on network requests.
     final saved=<String,CatalogSnapshot>{};
     for(var i=0;i<keys.length;i+=4){
@@ -403,7 +440,10 @@ class _CinemaHomeState extends State<CinemaHome> {
     if(openingTitle||ModalRoute.of(target)?.isCurrent!=true)return;
     openingTitle=true;
     try{
-      if(m.id.startsWith('tmdb:movie:')&&!m.isEpisode)m=await engine.identifyMovie(m);
+      if(m.id.startsWith('tmdb:')&&!m.isEpisode&&
+          serverKeys.any((key)=>shelves[key]?.any((item)=>item.id==m.id)==true)){
+        m=await homeMetadata.resolveTitle(m);
+      }else if(m.id.startsWith('tmdb:movie:')&&!m.isEpisode){m=await engine.identifyMovie(m);}
       if(!mounted||!target.mounted||ModalRoute.of(target)?.isCurrent!=true)return;
       final episode=EpisodeIdentity.parse(m);
       final title=episode?.parent(m)??m;
@@ -435,7 +475,7 @@ class _CinemaHomeState extends State<CinemaHome> {
     await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>CinemaPlayer(movie:const Movie(id:'manual',title:'Media source'),engine:engine,history:widget.history,magnet:value)));
     if(mounted)setState((){});
   }
-  @override void dispose(){debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();pinoyNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();reportFocus.dispose();platformStatusFocus.dispose();contentRegionFocus.dispose();super.dispose();}
+  @override void dispose(){debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();pinoyNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();reportFocus.dispose();platformStatusFocus.dispose();contentRegionFocus.dispose();homeMetadata.close();super.dispose();}
   @override Widget build(BuildContext context){
     final tv=engine.tv;
     final nav=Focus(canRequestFocus:false,onKeyEvent:navKeys,child:Container(
@@ -483,11 +523,12 @@ class _CinemaHomeState extends State<CinemaHome> {
     final origin=anchor.localToGlobal(Offset.zero,ancestor:overlay);
     final rect=origin & anchor.size;
     final country=engine.providerCountry;
+    final catalogRegion=CatalogRegion.current(widget.history.prefs);
     await openSupportMenu(context,engine,()=>showMenu<SupportAction>(context:context,
       position:RelativeRect.fromRect(rect,Offset.zero & overlay.size),
       constraints:const BoxConstraints(minWidth:270,maxWidth:340),
       items:supportMenuItems(engine,includeSettings:true)),history:widget.history);
-    if(mounted){setState((){});menuNav.requestFocus();if(country!=engine.providerCountry)unawaited(loadPlatforms(force:true));}
+    if(mounted){setState((){});menuNav.requestFocus();if(country!=engine.providerCountry)unawaited(loadPlatforms(force:true));if(catalogRegion!=CatalogRegion.current(widget.history.prefs))changeRegion();}
   }
   Widget navDivider()=>Padding(
     padding:EdgeInsets.symmetric(horizontal:engine.tv?9:5),
@@ -544,7 +585,7 @@ class _CinemaHomeState extends State<CinemaHome> {
       if(loading)const LinearProgressIndicator(minHeight:2),
       if(filtered)platformRow(tv),
       if(continued.isNotEmpty)shelf('Continue watching',continued,tv),
-      if(mainHome)RegionalCatalogPanel(prefs:widget.history.prefs,tv:tv,selectorFocus:contentRegionFocus),
+      if(mainHome)Padding(padding:EdgeInsets.symmetric(horizontal:tv?40:16),child:HomeRegionSelector(prefs:widget.history.prefs,onChanged:changeRegion,focusNode:contentRegionFocus)),
       if(filtered&&!loading&&(collections.isEmpty||!collections.keys.any((k)=>shelves[k]?.isNotEmpty==true)))Padding(
         padding:EdgeInsets.symmetric(horizontal:tv?40:16,vertical:16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           Text(platformBusy?'Loading platforms…':'No catalog available for ${platform.name} right now.',style:const TextStyle(color:CinemaColors.muted)),
