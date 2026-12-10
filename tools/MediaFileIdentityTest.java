@@ -13,6 +13,11 @@ public final class MediaFileIdentityTest {
             "The Example", "2026"), "matching year");
         check(MediaFileIdentity.movieEvidence("The Example.2026.1080p.mp4",
             "The Example", "2026"), "title and year corroborate");
+        // A correct-looking label is not evidence of the video content.
+        // Runtime and independently trusted provenance must remain separate.
+        String misleadingLabel="The Example.2026.1080p.mp4";
+        check(MediaFileIdentity.movieEvidence(misleadingLabel,"The Example","2026"),
+            "misleading label cannot be distinguished by filename alone");
         check(!MediaFileIdentity.movieEvidence("The Example.1080p.mp4",
             "The Example", "2026"), "unknown year");
         check(!MediaFileIdentity.movieEvidence("The Example Returns.2026.mp4",

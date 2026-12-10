@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:ismegg/offline_transport.dart';
+import 'package:ismegg/media_identity.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:ismegg_desktop/automatic_subtitles.dart';
@@ -103,6 +104,13 @@ void main(){
         .timeout(const Duration(seconds:30));
       automatic.start();
       await waitFor(()=>player.state.duration.inMilliseconds>=3500,'video duration');
+      // The generated clip is intentionally unrelated to a synthetic
+      // feature-length catalog entry. Exercise the guard with real decoder
+      // metadata while paused; no third-party video or discovery is involved.
+      expect(player.state.playing,isFalse);
+      expect(MediaIdentity.runtimeRejection(const Duration(minutes:173),player.state.duration),
+        'Movie runtime mismatch');
+      expect(MediaIdentity.runtimeRejection(const Duration(seconds:4),player.state.duration),isNull);
       debugPrint('Fixture timing: native ready ${nativeClock.elapsedMilliseconds} ms, decoder metadata ${decoderClock.elapsedMilliseconds} ms');
       await waitFor(()=>player.state.tracks.audio.where((t)=>t.id!='auto'&&t.id!='no').length>=2&&
         player.state.tracks.subtitle.any((t)=>t.id!='auto'&&t.id!='no'),'embedded tracks');

@@ -320,6 +320,11 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
             .timeout(PlaybackCore.decoderOpenTimeout);
           if(!mounted||gen!=generation)return;
           decoderOpenMs=decoderClock.elapsedMilliseconds;
+          assert((){
+            final mode=widget.movie.episodic?'episode':'movie';
+            debugPrint('IsmePlayback: identity-audit mode=$mode session=matched requestIdentity=matched runtimeAvailable=${MediaIdentity.catalogRuntime(widget.movie.runtime)!=null} labelChecks=${mode=='movie'?'passed':'not-movie'}');
+            return true;
+          }());
           if(!widget.movie.episodic){
             final expected=MediaIdentity.catalogRuntime(widget.movie.runtime);
             var actual=player.state.duration;

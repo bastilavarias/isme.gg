@@ -647,6 +647,14 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           await cancellable(c.initialize().timeout(PlaybackCore.decoderOpenTimeout),cancel);
           if(!active(n))return;
           initializedMs=startupClock.elapsedMilliseconds;
+          if(kDebugMode){
+            // A native ready session has passed its label checks, not content
+            // authentication. Never emit titles, file names, IDs or hashes.
+            final mode=widget.magnet.isNotEmpty?'manual':_movie.episodic?'episode':'movie';
+            final runtimeOrigin=MediaIdentity.catalogRuntime(_movie.runtime)!=null?'catalog':
+                _expectedMovieRuntime!=null?'detail':'unavailable';
+            debugPrint('IsmePlayback: identity-audit mode=$mode session=matched requestIdentity=${mode=='manual'?'not-catalog':'matched'} runtimeOrigin=${mode=='movie'?runtimeOrigin:'not-movie'} labelChecks=${mode=='movie'?'passed':'not-movie'}');
+          }
           if(widget.magnet.isEmpty&&!_movie.episodic){
             final rejection=MediaIdentity.runtimeRejection(_expectedMovieRuntime,c.value.duration);
             if(kDebugMode)debugPrint('IsmePlayback: runtime-check expectedMs=${_expectedMovieRuntime?.inMilliseconds??-1} actualMs=${c.value.duration.inMilliseconds} result=${rejection??(_expectedMovieRuntime==null?'unverified':'match')}');

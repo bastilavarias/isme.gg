@@ -16,6 +16,9 @@ void main() {
   test('runtime guard rejects a one-hour remake before playback',(){
     const expected=Duration(hours:3);
     expect(MediaIdentity.runtimeRejection(expected,const Duration(hours:1)),'Movie runtime mismatch');
+    // Owner's observed duration discrepancy, represented solely as numbers.
+    expect(MediaIdentity.runtimeRejection(const Duration(milliseconds:10380000),
+      const Duration(milliseconds:5163456)),'Movie runtime mismatch');
     expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:165)),isNull);
     expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:216)),isNull);
     expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:217)),'Movie runtime mismatch');
