@@ -19,6 +19,15 @@ class SourceAvailabilityTest {
             new org.json.JSONObject("{\"streams\":[{\"infoHash\":\"invalid\"}]}"), "Big Buck Bunny", false));
     }
 
+    @Test void movieCandidatesRejectWrongYearAndUnknownLabels() {
+        var old=new MediaCatalog.Source("Fixture.1997.1080p","","a".repeat(40),"1080p",99,100,0,0);
+        var unknown=new MediaCatalog.Source("Fixture.1080p","","b".repeat(40),"1080p",98,100,1,0);
+        var correct=new MediaCatalog.Source("Fixture.2020.720p","","c".repeat(40),"720p",1,100,2,0);
+        var eligible=MediaCatalog.eligibleMovieSources(List.of(old,unknown,correct),"Fixture","2020");
+        assertEquals(1,eligible.size());
+        assertEquals(correct.downloadKey(),eligible.get(0).downloadKey());
+        assertEquals(0,eligible.get(0).index);
+    }
     @Test void stableOfflineSourceSelectionDoesNotFollowRank() throws Exception {
         String a="a".repeat(40),b="b".repeat(40);
         var first=new MediaCatalog.Source("Raw A","",a,"Unknown",0,100,0,4);

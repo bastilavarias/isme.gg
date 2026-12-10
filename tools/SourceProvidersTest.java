@@ -125,6 +125,12 @@ public final class SourceProvidersTest {
         require(MediaFileIdentity.conflictingEpisode("Fixture.S01E03.720p.mp4", "tt1234567:1:2"), "known wrong episode");
         require(!MediaFileIdentity.conflictingEpisode("Fixture.S01E03-E04.mp4", "tt1234567:1:4"), "uncertain episode range");
         require(MediaFileIdentity.conflictingYear("1917.2019.mp4", "1917", "2025"), "wrong year for numeric title");
+        require(MediaFileIdentity.conflictingYear("[FixtureGroup] The Example.1997.1080p.mp4", "The Example", "2026"), "prefixed wrong remake");
+        require(!MediaFileIdentity.conflictingYear("The Example.2026.1080p.mp4", "The Example", "2026"), "matching remake");
+        require(MediaFileIdentity.movieEvidence("The Example.2026.1080p.mp4", "The Example", "2026"), "matching movie evidence");
+        require(!MediaFileIdentity.movieEvidence("The Example.1080p.mp4", "The Example", "2026"), "unknown year insufficient");
+        require(!MediaFileIdentity.movieEvidence("The Example Returns.2026.mp4", "The Example", "2026"), "different title");
+        require(!MediaFileIdentity.movieEvidence("Unrelated.2026.mp4", "The Example", "2026"), "different movie");
         System.out.println("PASS: fixed priority, short-circuit, fallback, cancellation and source parsing");
     }
 }

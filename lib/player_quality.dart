@@ -14,15 +14,26 @@ List<Map<String,dynamic>> qualityCandidates(Iterable<dynamic> rows,String? quali
     .where((r)=>r['index'] is int && (quality==null||sourceQuality(r)==quality)).toList();
 }
 String? sourceKey(Iterable<dynamic> rows,int index){
-  final row=qualityCandidates(rows,null).where((r)=>r['index']==index).firstOrNull;
-  final key=row?['downloadKey'];
+  final matches=qualityCandidates(rows,null).where((r)=>r['index']==index).toList();
+  if(matches.length!=1)return null;
+  final key=matches.single['downloadKey'];
   return key is String&&RegExp(r'^[a-f0-9]{40}:(?:-1|[0-9]{1,10})$').hasMatch(key)?key:null;
 }
 class QualityChoice{
   final String? quality;
   final int index;
   final bool exact;
-  const QualityChoice(this.quality,this.index,{this.exact=false});
+  final String? key;
+  const QualityChoice(this.quality,this.index,{this.exact=false,this.key});
+  /// Never reinterpret a menu's old index against a different snapshot.
+  int? indexIn(Iterable<dynamic> rows) {
+    if(key==null)return null;
+    final matches=qualityCandidates(rows,null).where((r)=>r['downloadKey']==key).toList();
+    if(matches.length!=1)return null;
+    if(quality!=null&&sourceQuality(matches.single)!=quality)return null;
+    final index=matches.single['index'] as int;
+    return sourceKey(rows,index)==key?index:null;
+  }
 }
 
 /// The native ranking is retained within each group. Unknown is available
@@ -30,7 +41,7 @@ class QualityChoice{
 List<QualityChoice> qualityOptions(Iterable<dynamic> rows)=>[
   for(final q in qualityOrder.where((q)=>q!='Unknown'))
     if(qualityCandidates(rows,q).firstOrNull case final Map<String,dynamic> row)
-      QualityChoice(q,row['index'] as int)
+      QualityChoice(q,row['index'] as int,key:sourceKey(rows,row['index'] as int))
 ];
 
 class PlayerQualityMenu extends StatefulWidget{
@@ -46,7 +57,7 @@ class PlayerQualityMenu extends StatefulWidget{
 class _PlayerQualityMenuState extends State<PlayerQualityMenu>{
   bool advanced=false;
   @override Widget build(BuildContext context){
-    final rows=qualityCandidates(widget.rows,null);
+    final rows=qualityCandidates(widget.rows,null).where((r)=>sourceKey(widget.rows,r['index'] as int)!=null).toList();
     final options=qualityOptions(rows);
     return Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       if(widget.details.isNotEmpty)Padding(padding:const EdgeInsets.fromLTRB(16,8,16,12),child:Text(widget.details,maxLines:4,overflow:TextOverflow.ellipsis)),
@@ -54,7 +65,7 @@ class _PlayerQualityMenuState extends State<PlayerQualityMenu>{
         ListTile(autofocus:widget.requested==null&&!widget.exact,title:const Text('Automatic'),
           subtitle:const Text('Use the engine recommendation'),
           trailing:widget.requested==null&&!widget.exact?const Icon(Icons.check):null,
-          onTap:rows.isEmpty?null:()=>Navigator.pop(context,QualityChoice(null,rows.first['index'] as int))),
+          onTap:rows.isEmpty?null:()=>Navigator.pop(context,QualityChoice(null,rows.first['index'] as int,key:sourceKey(rows,rows.first['index'] as int)))),
         for(final option in options)ListTile(
           autofocus:widget.requested==option.quality&&!widget.exact,
           title:Text(option.quality=='2160p'?'2160p · 4K':option.quality=='4320p'?'4320p · 8K':option.quality!),
@@ -68,7 +79,7 @@ class _PlayerQualityMenuState extends State<PlayerQualityMenu>{
         for(final row in rows)ListTile(
           title:Text(row['name']?.toString()??'Source',maxLines:3,overflow:TextOverflow.ellipsis),
           trailing:row['index']==widget.current?const Icon(Icons.check):null,
-          onTap:()=>Navigator.pop(context,QualityChoice(null,row['index'] as int,exact:true))),
+          onTap:()=>Navigator.pop(context,QualityChoice(null,row['index'] as int,exact:true,key:sourceKey(rows,row['index'] as int)))),
       ],
       if(rows.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('No selectable sources available.')),
     ]);

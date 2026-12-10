@@ -60,7 +60,7 @@ class _MobileDetailsState extends State<MobileDetails>{
     if(mounted&&result!=null&&result!=season)await loadEpisodes(result);
   }
   Future<void> play(Movie item) async{
-    if(opening||ModalRoute.of(context)?.isCurrent!=true)return;
+    if(opening||item.comingSoonAt(DateTime.now())||ModalRoute.of(context)?.isCurrent!=true)return;
     setState(()=>opening=true);
     try{
       final resolved=await widget.engine.identifyMovie(item);
@@ -72,7 +72,7 @@ class _MobileDetailsState extends State<MobileDetails>{
   }
   Future<void> download(Movie item)async{
     final manager=widget.downloads;
-    if(manager==null||widget.engine.tv||opening)return;
+    if(manager==null||widget.engine.tv||opening||item.comingSoonAt(DateTime.now()))return;
     setState(()=>opening=true);
     try{
       final resolved=await widget.engine.identifyMovie(item);
@@ -91,6 +91,7 @@ class _MobileDetailsState extends State<MobileDetails>{
     final statusMedia=upcoming!=null&&season!=null?episodeMovie(movie,season!,upcoming):playable;
     final knownEpisode=resumedId!=null&&resumedId.season==season
       ?episodes.where((e)=>e.number==resumedId.episode).firstOrNull:upcoming;
+    final blocked=playable?.comingSoonAt(now)==true||(knownEpisode!=null&&!aired(knownEpisode,now));
     final landscape=MediaQuery.sizeOf(context).width>MediaQuery.sizeOf(context).height;
     return BackNavigationScope(child:Scaffold(body:SafeArea(child:CustomScrollView(slivers:[
       SliverToBoxAdapter(child:Stack(children:[
@@ -108,12 +109,12 @@ class _MobileDetailsState extends State<MobileDetails>{
           comingSoon:statusMedia.comingSoonAt(now)||(knownEpisode!=null&&!aired(knownEpisode,now))),
         const SizedBox(height:18),
         Row(children:[
-          Expanded(child:FilledButton.icon(onPressed:playable==null||opening?null:()=>play(playable),icon:const Icon(Icons.play_arrow),
+          Expanded(child:FilledButton.icon(onPressed:playable==null||opening||blocked?null:()=>play(playable),icon:const Icon(Icons.play_arrow),
             label:Text(playLabel,maxLines:1,overflow:TextOverflow.ellipsis),
             style:FilledButton.styleFrom(minimumSize:const Size(0,48)))),
           const SizedBox(width:8),
           if(widget.downloads!=null&&!widget.engine.tv)...[
-            IconButton.filledTonal(tooltip:'Download',onPressed:playable==null||opening?null:()=>download(playable),icon:const Icon(Icons.download_outlined)),
+            IconButton.filledTonal(tooltip:'Download',onPressed:playable==null||opening||blocked?null:()=>download(playable),icon:const Icon(Icons.download_outlined)),
             const SizedBox(width:8),
           ],
           BookmarkButton(movie:movie,store:widget.library.history.bookmarks),

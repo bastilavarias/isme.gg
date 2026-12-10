@@ -81,9 +81,13 @@ public final class DesktopServer {
                 if(!id.matches("imdb:tt[0-9]{7,10}")||title.length()>512||
                     (!episode.isEmpty()&&(!episode.matches("tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}")||
                      !episode.startsWith(id.substring(5)+":")))){empty(ex,400);return;}
+                if(MediaFileIdentity.comingSoon(body.optString("year"),body.optString("releaseDate"),!episode.isEmpty())){
+                    json(ex,422,new JSONObject().put("error","Media has not been released"));return;
+                }
                 org.json.JSONArray sources=new org.json.JSONArray();
-                for(MediaCatalog.Source source:engine.lookupOfflineSources(episode.isEmpty()?id.substring(5):episode,title))
-                    sources.put(source.publicJson());
+                java.util.List<MediaCatalog.Source> rows=engine.lookupOfflineSources(episode.isEmpty()?id.substring(5):episode,title);
+                if(episode.isEmpty())rows=MediaCatalog.eligibleMovieSources(rows,title,body.optString("year"));
+                for(MediaCatalog.Source source:rows)sources.put(source.publicJson());
                 json(ex,200,new JSONObject().put("sources",sources));
             } else if ("POST".equals(method) && "/api/start".equals(path)) {
                 byte[] bytes = ex.getRequestBody().readNBytes(32769);
@@ -101,12 +105,15 @@ public final class DesktopServer {
                 if (!episode.isEmpty() && (!id.startsWith("imdb:") || !episode.startsWith(id.substring(5) + ":"))) {
                     empty(ex, 400); return;
                 }
+                if(magnet.isEmpty()&&MediaFileIdentity.comingSoon(body.optString("year"),body.optString("releaseDate"),!episode.isEmpty())){
+                    json(ex,422,new JSONObject().put("error","Media has not been released"));return;
+                }
                 String key=body.optString("offlineKey",""),identity=body.optString("offlineIdentity","");
                 if((!key.isEmpty()&&!key.matches("[a-f0-9]{40}:(?:-1|[0-9]{1,10})"))||
                     (!identity.isEmpty()&&!identity.matches("[a-fA-F0-9]{40}:[0-9]+:[0-9]+"))||
                     (!magnet.isEmpty()&&(!key.isEmpty()||!identity.isEmpty()))){empty(ex,400);return;}
-                engine.start(id,title,index,magnet,episode,true,true,body.optString("year",""),key,identity);
-                json(ex, 200, new JSONObject().put("accepted", true));
+                long generation = engine.start(id,title,index,magnet,episode,true,true,body.optString("year",""),key,identity);
+                json(ex, 200, new JSONObject().put("accepted", true).put("generation",generation));
             } else if ("POST".equals(method) && "/api/prepare-next".equals(path)) {
                 byte[] bytes = ex.getRequestBody().readNBytes(4097);
                 if (bytes.length > 4096) { empty(ex, 413); return; }
@@ -114,6 +121,9 @@ public final class DesktopServer {
                 String id = body.optString("id"), episode = body.optString("episode"),
                     next = body.optString("next"), title = body.optString("title");
                 if (!validNext(id, episode, next) || title.length() > 512) { empty(ex, 400); return; }
+                if(MediaFileIdentity.comingSoon("",body.optString("releaseDate"),true)){
+                    json(ex,422,new JSONObject().put("error","Episode has not aired"));return;
+                }
                 boolean accepted = engine.prepareNext(id, episode, next, title);
                 json(ex, 200, new JSONObject().put("accepted", accepted));
             } else if ("POST".equals(method) && "/api/stop".equals(path)) {

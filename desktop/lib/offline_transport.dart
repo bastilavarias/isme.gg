@@ -81,7 +81,8 @@ class DesktopOfflineTransfer implements SelectableOfflineTransfer {
     try{
       await engine.connect();
       final result=await engine.request('/api/offline-sources',body:{
-        'id':movie.id,'title':movie.title,'episode':episode
+        'id':movie.id,'title':movie.title,'episode':episode,'year':movie.year,
+        'releaseDate':episode.isEmpty?movie.releaseDate:''
       },timeout:const Duration(seconds:35));
       return OfflineSource.list(result['sources']);
     }finally{await engine.close();}
@@ -89,13 +90,17 @@ class DesktopOfflineTransfer implements SelectableOfflineTransfer {
   @override Future<OfflineReady> open(Movie movie,String episode)=>openSelected(movie,episode);
   @override Future<OfflineReady> openSelected(Movie movie,String episode,{OfflineSource? source,String identity=''})async{
     if(_closed)throw const OfflineException('Transfer stopped.');
+    if(movie.comingSoonAt(DateTime.now()))throw const OfflineException('Media has not been released.');
     await _engine.connect();
     if(_closed)throw const OfflineException('Transfer stopped.');
-    await _engine.request('/api/start',body:{'id':movie.id,'title':movie.title,'year':movie.year,'source':0,'episode':episode,
+    final start=await _engine.request('/api/start',body:{'id':movie.id,'title':movie.title,'year':movie.year,'releaseDate':episode.isEmpty?movie.releaseDate:'','source':0,'episode':episode,
       if(source!=null)'offlineKey':source.key,if(identity.isNotEmpty)'offlineIdentity':identity});
+    final generation=start['generation'];
+    if(generation is! int)throw const OfflineException('Missing playback generation.');
     final watch=Stopwatch()..start();
     while(!_closed&&watch.elapsed<const Duration(minutes:2)){
       final state=await _engine.request('/api/state');
+      if(!MediaIdentity.sessionFor(state,movie.id,generation))throw const OfflineException('Playback session mismatch.');
       if(state['status']=='error')throw OfflineException(source!=null||identity.isNotEmpty?'Could not prepare the saved source. Retry when available.':'Could not prepare this media.');
       if(state['status']=='ready'){
         if(!MediaIdentity.readyFor(state,movie.id,expectedEpisode:episode)){

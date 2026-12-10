@@ -163,12 +163,19 @@ final class MediaCatalog {
     }
 
     static String availability(String imdbId, String title, long deadline) {
+        return availability(imdbId,title,"",deadline);
+    }
+    static String availability(String imdbId, String title,String year,long deadline) {
         boolean episodic = imdbId.matches("tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}");
         if (!episodic && !imdbId.matches("tt[0-9]{7,10}")) return "unverified";
         String path = "/stream/" + (episodic ? "series" : "movie") + "/" + imdbId + ".json";
         return SourceProviders.inspectUntil(provider -> {
             JSONObject result = getJson(provider.base + path, 2 * 1024 * 1024, 1200, 1500, deadline);
-            return parseAvailabilitySources(result, title, episodic);
+            List<Source> rows=parseAvailabilitySources(result,title,episodic);
+            if(episodic)return rows;
+            List<Source> eligible=eligibleMovieSources(rows,title,year);
+            if(!rows.isEmpty()&&eligible.isEmpty())throw new IOException("Movie identity unverified");
+            return eligible;
         }, source -> source.seeders > 0, deadline);
     }
 
@@ -336,6 +343,15 @@ final class MediaCatalog {
                 entry.seeders,entry.bytes,resultList.size(),entry.fileIndex,entry.codec,entry.support));
         }
         return resultList;
+    }
+
+    /** Keep only corroborated movie labels; no claim of authenticated video identity.
+     * Preserve existing ranking and reassign the public snapshot indices.
+     * Actual selected-file metadata is checked independently before readiness. */
+    static List<Source> eligibleMovieSources(List<Source> rows,String title,String year) {
+        List<Source> eligible=new ArrayList<>();
+        for(Source row:rows)if(MediaFileIdentity.movieEvidence(row.name,title,year))eligible.add(row);
+        return diverseSources(eligible);
     }
 
     // A download is identified by content and file index, never a mutable rank.

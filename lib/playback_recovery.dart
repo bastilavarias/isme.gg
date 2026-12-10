@@ -19,6 +19,10 @@ PlaybackFault classifyPlaybackError(Object error) {
       text.contains('engine closed') || text.contains('native engine request failed') ||
       text.contains('invalid playback origin') || text.contains('invalid media endpoint') ||
       text.contains('playback identity mismatch') || text.contains('episode identity mismatch') ||
+      text.contains('playback session mismatch') || text.contains('playback candidate identity mismatch') ||
+      text.contains('playback source selection unavailable') || text.contains('media has not been released') ||
+      text.contains('movie release year mismatch') || text.contains('movie identity unverified') ||
+      text.contains('movie file identity unverified') ||
       text.contains('media range response invalid') || text.contains('media range response too long') ||
       text.contains('native direct unavailable') || text.contains('cleartext') ||
       text.contains('permission denied') || text.contains('unsafe torrent') ||
@@ -67,13 +71,15 @@ String safePlaybackDetail(Object error) {
     'not enough free device storage for playback',
     'no space left', 'unsafe torrent file path',
     'episode file index unavailable', 'episode file could not be identified unambiguously', 'episode identity mismatch',
-    'movie file index unavailable', 'movie file could not be identified unambiguously', 'movie release year mismatch',
+    'movie file index unavailable', 'movie file could not be identified unambiguously', 'movie release year mismatch', 'movie identity unverified', 'movie file identity unverified',
     'no playable video file found', 'no matching torrent sources found',
     'source index unavailable', 'this title has no supported media id',
     'could not create private cache', 'invalid magnet uri',
     'media readiness deadline exceeded', 'media data deadline exceeded',
     'torrent data is missing on disk', 'invalid media endpoint',
-    'invalid playback origin', 'playback identity mismatch', 'media range response invalid',
+    'invalid playback origin', 'playback identity mismatch', 'playback session mismatch',
+    'playback candidate identity mismatch', 'playback source selection unavailable',
+    'media has not been released', 'media range response invalid',
     'media range response truncated', 'media range response too long',
     'playback stalled', 'permission denied', 'cleartext',
     'no_exceeds_capabilities', 'mediacodecvideorenderer',

@@ -56,7 +56,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/check_toolchain.py --debug-apk build/app/outputs/flutter-apk/app-debug.apk
       - name: Verify compiled preview diagnostics and identify APK
-        if: github.ref == 'refs/heads/feature/piece-aware-scheduling' || github.ref == 'refs/heads/feature/cache-v2' || github.ref == 'refs/heads/feature/event-driven-reads' || github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability'
+        if: github.ref == 'refs/heads/feature/global-release-p0' || github.ref == 'refs/heads/feature/piece-aware-scheduling' || github.ref == 'refs/heads/feature/cache-v2' || github.ref == 'refs/heads/feature/event-driven-reads' || github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability'
         shell: powershell
         run: |
           $apk = 'build/app/outputs/flutter-apk/app-debug.apk'
@@ -74,7 +74,7 @@ jobs:
             python tools/check_toolchain.py --debug-apk $apk --dex-marker cache-retirement-ready
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          if ($env:GITHUB_REF -eq 'refs/heads/feature/piece-aware-scheduling') {
+          if ($env:GITHUB_REF -eq 'refs/heads/feature/piece-aware-scheduling' -or $env:GITHUB_REF -eq 'refs/heads/feature/global-release-p0') {
             python tools/check_toolchain.py --debug-apk $apk --dex-marker piece-aware-config --dex-marker piece-progress --dex-marker deadlineStepMs=
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
@@ -93,6 +93,13 @@ jobs:
           javac -d "$env:RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/StorageBudget.java tools/StorageBudgetTest.java
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           java -cp "$env:RUNNER_TEMP" gg.isme.tv.StorageBudgetTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Test native media identity fixtures
+        shell: powershell
+        run: |
+          javac -d "$env:RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/MediaFileIdentity.java tools/MediaFileIdentityTest.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java -cp "$env:RUNNER_TEMP" gg.isme.tv.MediaFileIdentityTest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test native startup window
         shell: powershell
@@ -155,7 +162,7 @@ jobs:
         if: always()
         run: python tools/check_toolchain.py --clean
       - name: Upload verified Android preview APK
-        if: success() && (github.ref == 'refs/heads/feature/piece-aware-scheduling' || github.ref == 'refs/heads/feature/cache-v2' || github.ref == 'refs/heads/feature/event-driven-reads' || github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability')
+        if: success() && (github.ref == 'refs/heads/feature/global-release-p0' || github.ref == 'refs/heads/feature/piece-aware-scheduling' || github.ref == 'refs/heads/feature/cache-v2' || github.ref == 'refs/heads/feature/event-driven-reads' || github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability')
         uses: actions/upload-artifact@v4
         with:
           name: ismegg-android-preview-debug

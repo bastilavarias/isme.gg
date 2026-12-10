@@ -30,16 +30,27 @@ void main(){
     budget.record(2);
     expect(budget.next(current:2,fault:PlaybackFault.transient,candidates:candidates.map((r)=>r['index'] as int),manualSource:false),isNull);
   });
+  test('quality choice resolves immutable key after reorder and rejects missing or changed quality',(){
+    const key='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:3';
+    const choice=QualityChoice('1080p',1,key:key);
+    expect(choice.indexIn(rows),1);
+    expect(choice.indexIn([{'index':4,'quality':'1080p','downloadKey':key}]),4);
+    expect(choice.indexIn([{'index':1,'quality':'720p','downloadKey':key}]),isNull);
+    expect(choice.indexIn([{'index':1,'quality':'1080p'}]),isNull);
+    expect(choice.indexIn([rows[1],rows[1]]),isNull);
+  });
   testWidgets('quality panel returns grouped or exact choices, not fabricated quality',(tester)async{
+    final keyedRows=rows.map((row)=> <String,dynamic>{...row,
+      'downloadKey':row['downloadKey']??"${(row['index'] as int).toRadixString(16).padLeft(40,'0')}:0"}).toList();
     QualityChoice? picked;
     await tester.pumpWidget(MaterialApp(theme:ThemeData.dark(),home:Scaffold(body:Builder(builder:(ctx)=>TextButton(
-      onPressed:()async{picked=await showPlayerPanel<QualityChoice>(ctx,title:'Quality',child:const PlayerQualityMenu(rows:rows,current:0));},
+      onPressed:()async{picked=await showPlayerPanel<QualityChoice>(ctx,title:'Quality',child:PlayerQualityMenu(rows:keyedRows,current:0));},
       child:const Text('Open'))))));
     await tester.tap(find.text('Open'));await tester.pumpAndSettle();
     expect(find.text('480p'),findsNothing);
     expect(find.text('2160p · 4K'),findsOneWidget);
     await tester.tap(find.text('1080p'));await tester.pumpAndSettle();
-    expect(picked?.index,1);expect(picked?.quality,'1080p');expect(picked?.exact,false);
+    expect(picked?.index,1);expect(picked?.key,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:3');expect(picked?.quality,'1080p');expect(picked?.exact,false);
     await tester.tap(find.text('Open'));await tester.pumpAndSettle();
     await tester.tap(find.text('Advanced source selection'));await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Fixture unknown'));

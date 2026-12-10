@@ -5,6 +5,7 @@ import 'package:ismegg/design.dart';
 import 'package:ismegg/app_preferences.dart';
 import 'package:ismegg/engine.dart';
 import 'package:ismegg/media_identity.dart';
+import 'package:ismegg/next_episode.dart';
 import 'package:ismegg/playback_mascot.dart';
 import 'package:ismegg/playback_loading_caption.dart';
 import 'package:ismegg/playback_selection.dart';
@@ -54,9 +55,12 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   String preparedEpisode='';
   bool preparingNext=false;
   Future<void> historyWrites=Future.value();
-  DesktopEpisode? get nextEpisode=>nextDesktopEpisode(episodes,activeEpisode);
+  DesktopEpisode? get nextEpisode{
+    final next=nextDesktopEpisode(episodes,activeEpisode);
+    return next!=null&&airDateHasPassed(next.airDate,DateTime.now())?next:null;
+  }
   bool get autoplay=>widget.prefs.getBool('desktop.autoplayNext')??true;
-  bool ready=false,polling=false,opening=false,explicitSource=false;
+  bool ready=false,polling=false,opening=false,explicitSource=false,qualitySwitching=false;
   static final _sourceHealth=SourceHealth();
   final playbackCore=PlaybackCore(health:_sourceHealth);
   RecoveryBudget get recovery=>playbackCore.recovery;
@@ -117,7 +121,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     try{
       final result=await current.request('/api/prepare-next',body:{
         'id':widget.movie.id,'title':widget.movie.title,
-        'episode':activeEpisode,'next':next.id,
+        'episode':activeEpisode,'next':next.id,'releaseDate':next.airDate,
       });
       if(mounted&&gen==generation&&result['accepted']==true)preparedEpisode=next.id;
     }catch(_){/* Preparation is optional; normal start remains available. */}
@@ -203,7 +207,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     if(wasReady){lastSaved=player.state.position.inSeconds;recoveryDeadline=DateTime.now().add(PlaybackCore.recoveryWindow);}
     final fault=cause==null?null:classifyPlaybackError(cause);
     if(fault==PlaybackFault.transient)playbackCore.record(sources,source,successful:false);
-    final next=fault!=null&&withinRecoveryDeadline?playbackCore.next(rows:sources,current:source,
+    final next=!qualitySwitching&&fault!=null&&withinRecoveryDeadline?playbackCore.next(rows:sources,current:source,
       fault:fault,quality:requestedQuality,manualSource:explicitSource):null;
     var cleaned=false;
     setState((){ready=false;activePlaybackSource=null;opening=true;status=next==null?'error':'recovering';
@@ -263,15 +267,31 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       }
       if(!mounted||gen!=generation)return;
       final current=engine!;
-      await current.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,'year':widget.movie.year,
+      final episodeDate=episodes.where((e)=>e.id==activeEpisode).firstOrNull?.airDate??'';
+      if(widget.movie.comingSoonAt(DateTime.now())||
+          !airDateHasPassed(episodeDate,DateTime.now()))throw StateError('Media has not been released');
+      final key=sourceKey(sources,index);
+      if((sources.isNotEmpty||index!=0)&&key==null)throw StateError('Playback source selection unavailable');
+      final startedSession=await current.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,'year':widget.movie.year,'releaseDate':activeEpisode.isEmpty?widget.movie.releaseDate:episodeDate,
         'source':index,'episode':activeEpisode,
-        if(sourceKey(sources,index) case final String key)'offlineKey':key});
+        if(key!=null)'offlineKey':key});
       if(!mounted||gen!=generation)return;
+      final nativeGeneration=startedSession['generation'];
+      if(nativeGeneration is! int)throw StateError('Missing playback generation');
       final started=Stopwatch()..start();
       // One request at a time; no overlapping Timer callbacks during source changes.
       while(mounted&&gen==generation){
         final state=await current.request('/api/state');
         if(!mounted||gen!=generation)return;
+        if(!MediaIdentity.sessionFor(state,widget.movie.id,nativeGeneration)){
+          await fail(gen,'Playback session mismatch. Retry this title.');
+          return;
+        }
+        if(state['sources'] is List&&(state['sources'] as List).isNotEmpty&&
+            !MediaIdentity.resolvedFor(state,widget.movie.id,expectedEpisode:activeEpisode)){
+          await fail(gen,'Playback candidate identity mismatch. Retry this title.');
+          return;
+        }
         final phase=state['status']?.toString()??'loading';
         setState((){
           latestMetrics=state;
@@ -315,7 +335,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
             source=activePlaybackSource?.index??index;ready=true;opening=false;recoveryDeadline=null;});
           playbackCore.progress.reset(player.state.position);
           externalSubtitles.start(ExternalSubtitleService.mediaId(widget.movie.id,activeEpisode),preference:language);
-          monitor(gen,current);
+          monitor(gen,current,nativeGeneration);
           unawaited(prepareNext(gen,current));
           if(player.state.completed)unawaited(completePlayback(gen));
           return;
@@ -330,13 +350,17 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       if(mounted&&gen==generation)setState(()=>opening=false);
     }
   }
-  void monitor(int gen,DesktopNativeEngine current){
+  void monitor(int gen,DesktopNativeEngine current,int nativeGeneration){
     poll=Timer.periodic(const Duration(seconds:2),(_)async{
       if(polling||!mounted||gen!=generation||!ready)return;
       polling=true;
       try{
         final state=await current.request('/api/state');
         if(!mounted||gen!=generation)return;
+        if(!MediaIdentity.sessionFor(state,widget.movie.id,nativeGeneration)){
+          await fail(gen,'Playback session mismatch.');
+          return;
+        }
         if(state['status']!='ready'){
           await fail(gen,'The media session stopped.',cause:state['status']=='error'?state['error']?.toString():null);
         }else if(ready){
@@ -410,9 +434,30 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       details:activePlaybackSource?.details(player.state.width,player.state.height)??''));}
     finally{settingsOpen=false;}
     if(!mounted||gen!=generation||choice==null)return;
+    final selected=choice.indexIn(sources);
+    if(selected==null){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('The selected source is no longer available.')));
+      return;
+    }
+    if(qualitySwitching)return;
+    final previousQuality=requestedQuality,previousExact=explicitSource;
+    final previousIndex=activePlaybackSource?.index;
+    final previousKey=previousIndex==null?null:sourceKey(sources,previousIndex);
     final changed=requestedQuality!=choice.quality||explicitSource!=choice.exact;
     requestedQuality=choice.quality;
-    if(changed||!ready||choice.index!=activePlaybackSource?.index)await begin(choice.index,manual:choice.exact);
+    if(!changed&&ready&&selected==previousIndex)return;
+    qualitySwitching=true;
+    try{
+      await begin(selected,manual:choice.exact);
+      if(!mounted||generation!=gen+2||ready||previousKey==null)return;
+      final previous=QualityChoice(null,0,key:previousKey).indexIn(sources);
+      if(previous==null)return;
+      requestedQuality=previousQuality;
+      await begin(previous,manual:previousExact);
+      if(mounted&&generation==gen+3&&ready){
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Quality switch failed. Previous source restored.')));
+      }
+    }finally{qualitySwitching=false;}
   }
   Future<void> showSettings()async{
     if(opening||settingsOpen)return;

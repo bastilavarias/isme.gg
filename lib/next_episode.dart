@@ -43,7 +43,7 @@ Movie episodeMovie(Movie show,int season,Episode episode)=>Movie(
   id:'${show.id}:s$season:e${episode.number}',
   title:'${show.title} · S$season E${episode.number}',type:show.type,
   poster:show.poster,backdrop:episode.thumbnail.isEmpty?show.art:episode.thumbnail,
-  description:episode.description,episodeTitle:episode.title,tmdbId:show.tmdbId,year:show.year,pinoy:show.pinoy,animeFilm:show.animeFilm);
+  description:episode.description,episodeTitle:episode.title,tmdbId:show.tmdbId,year:show.year,releaseDate:episode.airDate,pinoy:show.pinoy,animeFilm:show.animeFilm);
 
 bool aired(Episode ep,DateTime now)=>airDateHasPassed(ep.airDate,now);
 

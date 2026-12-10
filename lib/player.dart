@@ -259,7 +259,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Map<String,dynamic> audio={}, nativeState={};
   late final PlaybackCore playbackCore=PlaybackCore(health:widget.engine.sourceHealth);
   RecoveryBudget get recovery=>playbackCore.recovery;
-  bool explicitSource=false;
+  bool explicitSource=false,qualitySwitching=false;
   String? requestedQuality;
   double playbackRate=1,playbackVolume=100;
   bool fillPicture=false;
@@ -560,7 +560,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         if(fault==PlaybackFault.transient)recordSourceHealth(false);
         final storage=nativeState['storage'];
         final sourceRejected=storageFailureMessage(e)!=null&&storage is Map&&storage['sourceTooLarge']==true;
-        final next=DateTime.now().isBefore(overall)
+        final next=!qualitySwitching&&DateTime.now().isBefore(overall)
           ?(sourceRejected?playbackCore.nextForStorage(rows:sources,current:source,
               availableBytes:(storage['availableBytes'] as num?)?.toInt()??0,
               quality:requestedQuality,preserveQuality:preserveSourceQuality,manualSource:manualSelection):nextSource(fault))
@@ -583,16 +583,28 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Future<void> attempt(int n,int index,Completer<void> cancel,DateTime overall) async {
     final deadline=DateTime.now().add(const Duration(seconds:65));
     if(!active(n))return;
-    await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering,
-      sourceKey:widget.magnet.isEmpty?sourceKey(sources,index):null,
+    final key=widget.magnet.isEmpty?sourceKey(sources,index):null;
+    if(widget.magnet.isEmpty&&(sources.isNotEmpty||index!=0)&&key==null){
+      throw const PlaybackFailure(PlaybackFault.internal,'Playback source selection unavailable');
+    }
+    final nativeGeneration=await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering,
+      sourceKey:key,
       refreshSourceOrder:!widget.engine.tv&&widget.magnet.isEmpty&&sources.isEmpty&&recovery.total==1&&index==0);
     while(active(n)){
       if(DateTime.now().isAfter(deadline)||DateTime.now().isAfter(overall))throw const PlaybackFailure(PlaybackFault.transient,'Media readiness deadline exceeded');
       final state=await cancellable<Map<String,dynamic>>(widget.engine.status(),cancel);
       if(!active(n))return;
+      if(!MediaIdentity.sessionFor(state,_movie.id,nativeGeneration)){
+        throw const PlaybackFailure(PlaybackFault.internal,'Playback session mismatch');
+      }
       nativeState=state;
       final status=state['status'];
-      if(state['sources'] is List && (state['sources'] as List).isNotEmpty) sources=(state['sources'] as List).whereType<Map<String,dynamic>>().toList();
+      if(state['sources'] is List && (state['sources'] as List).isNotEmpty){
+        if(!MediaIdentity.resolvedFor(state,_movie.id,manual:widget.magnet.isNotEmpty)){
+          throw const PlaybackFailure(PlaybackFault.internal,'Playback candidate identity mismatch');
+        }
+        sources=(state['sources'] as List).whereType<Map<String,dynamic>>().toList();
+      }
       if(status=='error')throw StateError(state['error']?.toString()??'Could not open media');
       if(status=='ready'){
         if(!MediaIdentity.readyFor(state,_movie.id,manual:widget.magnet.isNotEmpty)){
@@ -734,6 +746,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     try{
       final state=await widget.engine.status();
       if(!active(n)||busy||!identical(player,c))return;
+      final nativeGeneration=nativeState['generation'];
+      if(nativeGeneration is! int||!MediaIdentity.sessionFor(state,_movie.id,nativeGeneration)){
+        recoverRuntime(const PlaybackFailure(PlaybackFault.internal,'Playback session mismatch'));
+        return;
+      }
       final peersChanged=playbackPeerLabel(nativeState)!=playbackPeerLabel(state);
       nativeState=state;
       final failure=state['error']?.toString();
@@ -1137,11 +1154,29 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     final choice=await playerPanel<QualityChoice>('Quality',PlayerQualityMenu(
       rows:playbackCore.rank(sources,preserveQuality:preserveSourceQuality),current:current?.index??source,requested:requestedQuality,exact:explicitSource,
       details:current!=null&&c!=null?current.details(c.value.size.width,c.value.size.height):''));
-    if(!active(n)||leaving||choice==null)return;
+    if(!active(n)||leaving||choice==null||qualitySwitching)return;
+    final selected=choice.indexIn(sources);
+    if(selected==null){notice('The selected source is no longer available.');return;}
+    final oldQuality=requestedQuality;
     final changed=requestedQuality!=choice.quality||explicitSource!=choice.exact;
     requestedQuality=choice.quality;
-    if(changed||current==null||choice.index!=current.index)await start(index:choice.index,manual:choice.exact);
-    else showControls();
+    if(!changed&&current!=null&&selected==current.index){showControls();return;}
+    final previousKey=current?.index==null?null:sourceKey(sources,current!.index!);
+    final previousPosition=c?.value.position;
+    final previousPlaying=wantsPlayback;
+    final previousQuality=oldQuality;
+    final previousExact=explicitSource;
+    qualitySwitching=true;
+    try{
+      await start(index:selected,manual:choice.exact);
+      if(!active(n+1)||error==null||previousKey==null||previousPosition==null)return;
+      final previous=QualityChoice(null,0,key:previousKey).indexIn(sources);
+      if(previous==null)return;
+      resume=previousPosition;wantsPlayback=previousPlaying;
+      requestedQuality=previousQuality;
+      await start(index:previous,manual:previousExact);
+      if(active(n+2)&&error==null)notice('Quality switch failed. Previous source restored.');
+    }finally{qualitySwitching=false;}
   }
   Future<void> showPlayerSettings()async{
     final c=player,n=generation;

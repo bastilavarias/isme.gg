@@ -45,7 +45,7 @@ class Movie {
   String get art => backdrop.isNotEmpty ? backdrop : poster;
   /// Only a known future calendar date (or future year) establishes coming soon.
   bool comingSoonAt(DateTime now) {
-    if (episodic) return false;
+    if (episodic && !isEpisode) return false;
     final raw=releaseDate.trim();
     final match=RegExp(r'^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:$|T)').firstMatch(raw);
     if(match!=null){
@@ -56,7 +56,7 @@ class Movie {
       }
     }
     final y=int.tryParse(year);
-    return y!=null&&y>now.year;
+    return !episodic&&y!=null&&y>now.year;
   }
 }
 class Season {
@@ -249,8 +249,11 @@ class NativeEngine {
   }
   Future<List<Movie>> catalog(String collection, {String query = ''}) async =>
     (await catalogSnapshot(collection,query:query)).movies;
-  Map<String,dynamic> offlineRequest(Movie movie)=>{'id':movie.id,'title':movie.title,'year':movie.year,'sourceIndex':0,
-    if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken};
+  Map<String,dynamic> offlineRequest(Movie movie){
+    if(movie.comingSoonAt(DateTime.now()))throw StateError('Media has not been released');
+    return {'id':movie.id,'title':movie.title,'year':movie.year,'releaseDate':movie.releaseDate,'sourceIndex':0,
+      if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken};
+  }
   Future<String> checkSourceAvailability(Movie movie) async {
     if (movie.comingSoonAt(DateTime.now())) return 'comingSoon';
     if (movie.episodic && !movie.isEpisode) return 'unverified';
@@ -258,17 +261,21 @@ class NativeEngine {
       return 'unverified';
     }
     final data=await json('/api/availability',body:{
-      'id':movie.id,'title':movie.title,
+      'id':movie.id,'title':movie.title,'year':movie.year,'releaseDate':movie.releaseDate,
       if(movie.id.startsWith('tmdb:'))'tmdbToken':_providerToken,
     });
     return data['status']?.toString()??'unverified';
   }
-  Future<void> start(Movie movie, {String magnet = '', int source = 0, bool fastStartup = false, bool adaptiveBuffering = false, bool refreshSourceOrder = false, String? sourceKey}) async {
-    await json('/api/play',body:{'id':movie.id,'title':movie.title,'year':movie.year,'magnet':magnet,'sourceIndex':source,if(sourceKey!=null)'sourceKey':sourceKey,if(refreshSourceOrder&&!tv)'refreshSourceOrder':true,if(fastStartup)'fastStartup':true,if(adaptiveBuffering)'adaptiveBuffering':true,if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken});
+  Future<int> start(Movie movie, {String magnet = '', int source = 0, bool fastStartup = false, bool adaptiveBuffering = false, bool refreshSourceOrder = false, String? sourceKey}) async {
+    if(magnet.isEmpty&&movie.comingSoonAt(DateTime.now()))throw StateError('Media has not been released');
+    final result=await json('/api/play',body:{'id':movie.id,'title':movie.title,'year':movie.year,'releaseDate':movie.releaseDate,'magnet':magnet,'sourceIndex':source,if(sourceKey!=null)'sourceKey':sourceKey,if(refreshSourceOrder&&!tv)'refreshSourceOrder':true,if(fastStartup)'fastStartup':true,if(adaptiveBuffering)'adaptiveBuffering':true,if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken});
+    final generation=result['generation'];
+    if(generation is! int)throw StateError('Missing playback generation');
+    return generation;
   }
   Future<void> prepareNext(Movie current,Movie next) async {
-    if(!current.isEpisode||!next.isEpisode)return;
-    await json('/api/next/prepare',body:{'currentId':current.id,'id':next.id,'title':next.title,
+    if(!current.isEpisode||!next.isEpisode||next.comingSoonAt(DateTime.now()))return;
+    await json('/api/next/prepare',body:{'currentId':current.id,'id':next.id,'title':next.title,'releaseDate':next.releaseDate,
       if(next.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken});
   }
   Future<void> cancelNext(Movie current) async {

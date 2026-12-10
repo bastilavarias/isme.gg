@@ -47,6 +47,9 @@ final class TorrentEngine {
     private String title = "";
     private String expectedYear = "";
     private String imdbId = "";
+    // Keep request ownership even when storage safety retires the read session.
+    private long statusGeneration;
+    private String statusId = "";
     private String status = "idle";
     private String message = "";
     private String error = "";
@@ -54,6 +57,7 @@ final class TorrentEngine {
     private List<MediaCatalog.Source> choices = new ArrayList<>();
     // One in-memory candidate snapshot; never persisted to disk.
     private String choiceId = "";
+    private String choiceContext = "";
     private MobileQualityPolicy choicePolicy=MobileQualityPolicy.LEGACY, activeQualityPolicy=MobileQualityPolicy.LEGACY, preparedPolicy=MobileQualityPolicy.LEGACY;
     private List<MediaCatalog.Source> choiceSnapshot = new ArrayList<>();
     // One disposable candidate-list preparation. It never starts a torrent
@@ -173,13 +177,19 @@ final class TorrentEngine {
     void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year, MobileQualityPolicy requestedPolicy) {
         start(id,name,sourceIndex,directMagnet,episodeKey,fastStart,adaptive,year,requestedPolicy,"","");
     }
-    void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year, MobileQualityPolicy requestedPolicy,String offlineKey,String offlineIdentity) {
+    long start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year, MobileQualityPolicy requestedPolicy,String offlineKey,String offlineIdentity) {
         final long token;
         final MobileQualityPolicy policy;
         final List<MediaCatalog.Source> prior;
         final FutureTask<List<MediaCatalog.Source>> warmed;
         final CacheRetirement previousCleanup;
+        final String context = id + "\n" + episodeKey + "\n" + name + "\n" + MediaFileIdentity.year(year);
         synchronized (lock) {
+            if(!context.equals(choiceContext)){
+                choiceSnapshot.clear();
+                choiceId="";
+                choiceContext=context;
+            }
             // Reuse the exact candidate snapshot for retries of the same title.
             policy=requestedPolicy!=null?requestedPolicy:id.equals(choiceId)?choicePolicy:MobileQualityPolicy.LEGACY;
             prior = id.equals(choiceId) && policy==choicePolicy && (directMagnet == null || directMagnet.isEmpty())
@@ -196,6 +206,8 @@ final class TorrentEngine {
             }else{discardPreparationLocked();warmed=null;}
             stopLocked();
             token = ++sequence;
+            statusGeneration = token;
+            statusId = id;
             previousCleanup = cleanup;
             fastStartup = fastStart;
             adaptiveBuffering = adaptive;
@@ -239,8 +251,14 @@ final class TorrentEngine {
                     }
                     synchronized(lock){if(token!=sequence)return;}
                     if(found.isEmpty())found=MediaCatalog.resolve(imdb,name,policy,playbackRanking);
+                    if(!imdb.contains(":")){
+                        found=MediaCatalog.eligibleMovieSources(found,name,year);
+                        if(found.isEmpty())throw new IOException("Movie identity unverified");
+                    }
                 }
                 if (found.isEmpty()) throw new IOException("No matching torrent sources found");
+                if(sourceIndex!=0&&offlineKey.isEmpty()&&offlineIdentity.isEmpty())
+                    throw new IOException("Playback source selection unavailable");
                 int selection = MediaCatalog.offlineSelection(found,sourceIndex,offlineKey,offlineIdentity);
                 MediaCatalog.Source chosen = found.get(selection);
                 // A prior decoder may have released its UI while libtorrent
@@ -284,6 +302,7 @@ final class TorrentEngine {
                 }
             }
         }, "isme-torrent-start").start();
+        return token;
     }
 
     JSONObject state() throws Exception {
@@ -311,7 +330,8 @@ final class TorrentEngine {
                     message = "Ready to stream from peers";
                 }
             }
-            JSONObject data = new JSONObject().put("id", currentId).put("title", title)
+            JSONObject data = new JSONObject().put("id", "error".equals(status) ? statusId : currentId)
+                .put("generation", "error".equals(status) ? statusGeneration : sequence).put("title", title)
                 .put("status", status).put("message", message)
                 .put("selectedSource", selectedSource)
                 .put("qualityPolicy",activeQualityPolicy.name().toLowerCase(Locale.ROOT))
@@ -329,6 +349,7 @@ final class TorrentEngine {
             JSONArray list = new JSONArray();
             for (MediaCatalog.Source source : choices) list.put(source.publicJson());
             data.put("sources", list);
+            if (!imdbId.isEmpty()) data.put("imdbId", imdbId);
             if (handle != null && handle.isValid()) {
                 try {
                     TorrentStatus st = handle.status();
@@ -377,6 +398,9 @@ final class TorrentEngine {
         if(!episodic&&!imdbId.isEmpty()&&(MediaFileIdentity.conflictingYear(files.fileName(picked),title,expectedYear)||
             MediaFileIdentity.conflictingYear(choices.get(selectedSource).name,title,expectedYear)))
             throw new IOException("Movie release year mismatch");
+        if(!episodic&&!imdbId.isEmpty()&&
+                !MediaFileIdentity.movieEvidence(files.fileName(picked),title,expectedYear))
+            throw new IOException("Movie file identity unverified");
         inspectedVideoBytes = longest;
         if (longest > MediaCatalog.MAX_BYTES || longest <= 0)
             throw new IOException("Video exceeds 7 GiB device cache limit");

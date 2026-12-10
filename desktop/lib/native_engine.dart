@@ -67,7 +67,7 @@ class DesktopNativeEngine {
   }
 
   /// Metadata-only child process. No torrent session, cache directory or decoder.
-  static Future<String> checkAvailability(String id, String title, {String episode = ''}) async {
+  static Future<String> checkAvailability(String id, String title, {String episode = '',String year=''}) async {
     if (!RegExp(r'^imdb:tt[0-9]{7,10}$').hasMatch(id) || title.length > 512) {
       return 'unverified';
     }
@@ -91,7 +91,7 @@ class DesktopNativeEngine {
         '-Xms8m',
         '-Xmx64m',
         '-cp', '$classes${Platform.isWindows ? ';' : ':'}${dir.path}${sep}dependency${sep}*',
-        'gg.isme.desktop.AvailabilityCheck', episode.isEmpty ? imdb : episode, title,
+        'gg.isme.desktop.AvailabilityCheck', episode.isEmpty ? imdb : episode, title, year,
       ]);
       final result = await Future.wait<Object>([
         process.exitCode,

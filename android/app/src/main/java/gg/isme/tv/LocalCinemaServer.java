@@ -233,8 +233,13 @@ final class LocalCinemaServer {
                 JSONObject body=new JSONObject(new String(data,StandardCharsets.UTF_8));
                 JSONArray sources=new JSONArray();
                 String id=offlineLookupKey(body);
-                for(MediaCatalog.Source source:MediaCatalog.resolve(id,body.optString("title","")))
-                    sources.put(source.publicJson());
+                if(MediaFileIdentity.comingSoon(body.optString("year"),body.optString("releaseDate"),id.contains(":"))){
+                    sendJson(out,422,new JSONObject().put("error","Media has not been released"));return;
+                }
+                String title=body.optString("title","");
+                java.util.List<MediaCatalog.Source> rows=MediaCatalog.resolve(id,title);
+                if(!id.contains(":"))rows=MediaCatalog.eligibleMovieSources(rows,title,body.optString("year"));
+                for(MediaCatalog.Source source:rows)sources.put(source.publicJson());
                 sendJson(out,200,new JSONObject().put("sources",sources));return;
             }
             if (path.equals("/api/status") && method.equals("GET")) {
@@ -259,6 +264,9 @@ final class LocalCinemaServer {
                     (a.group(2).equals(b.group(2))&&Integer.parseInt(b.group(3))<=Integer.parseInt(a.group(3)))){
                     sendJson(out,422,new JSONObject().put("error","Invalid next episode"));return;
                 }
+                if(MediaFileIdentity.comingSoon("",body.optString("releaseDate"),true)){
+                    sendJson(out,422,new JSONObject().put("error","Episode has not aired"));return;
+                }
                 final String parent=b.group(1),suffix=":"+b.group(2)+":"+b.group(3);
                 final String access=body.optString("tmdbToken",""),name=body.optString("title",next);
                 final MobileQualityPolicy policy=mobileQualityPolicy();
@@ -281,16 +289,19 @@ final class LocalCinemaServer {
                 }else if (!id.matches("imdb:tt[0-9]{7,10}") && magnet.isEmpty()) {
                     sendJson(out, 422, new JSONObject().put("error", "Unsupported media ID")); return;
                 }
+                if(magnet.isEmpty()&&MediaFileIdentity.comingSoon(body.optString("year"),body.optString("releaseDate"),episode.matches())){
+                    sendJson(out,422,new JSONObject().put("error","Media has not been released"));return;
+                }
                 String sourceKey=body.optString("sourceKey","");
                 if(!sourceKey.isEmpty()&&(!magnet.isEmpty()||!sourceKey.matches("[a-f0-9]{40}:(?:-1|[0-9]{1,10})"))){
                     sendJson(out,422,new JSONObject().put("error","Invalid playback source key"));return;
                 }
                 subtitles.reset();
-                torrents.start(id, body.optString("title", id), body.optInt("sourceIndex", 0), magnet,episodeKey,
+                long generation = torrents.start(id, body.optString("title", id), body.optInt("sourceIndex", 0), magnet,episodeKey,
                     body.optBoolean("fastStartup", false),
                     body.optBoolean("adaptiveBuffering", false),body.optString("year",""),
                     body.optBoolean("refreshSourceOrder",false)&&magnet.isEmpty()?mobileQualityPolicy():null,sourceKey,"");
-                sendJson(out, 202, new JSONObject().put("status", "loading")); return;
+                sendJson(out, 202, new JSONObject().put("status", "loading").put("generation", generation)); return;
             }
             if (path.equals("/api/stop") && method.equals("POST")) {
                 torrents.stop();
@@ -427,6 +438,8 @@ final class LocalCinemaServer {
         if(directPlayback||OfflineDownloadService.isTelevision(context))throw new IllegalStateException("Not an offline worker");
         String id=body.optString("id","");
         String lookup=offlineLookupKey(body),episodeKey=lookup.contains(":")?lookup:"";
+        if(MediaFileIdentity.comingSoon(body.optString("year"),body.optString("releaseDate"),!episodeKey.isEmpty()))
+            throw new IllegalArgumentException("Media has not been released");
         String key=body.optString("offlineKey",""),identity=body.optString("offlineIdentity","");
         if((!key.isEmpty()&&!key.matches("[a-f0-9]{40}:(?:-1|[0-9]{1,10})"))||
             (!identity.isEmpty()&&!identity.matches("[a-fA-F0-9]{40}:[0-9]+:[0-9]+")))
@@ -442,6 +455,8 @@ final class LocalCinemaServer {
             String access = body.optString("tmdbToken");
             if (title.length() > 512) return "unverified";
             java.util.regex.Matcher episode = EPISODE_ID.matcher(id);
+            if(MediaFileIdentity.comingSoon(body.optString("year"),body.optString("releaseDate"),episode.matches()))
+                return "comingSoon";
             String key;
             if (episode.matches()) {
                 key = series.imdbId(episode.group(1), access, deadline)
@@ -453,7 +468,7 @@ final class LocalCinemaServer {
             } else {
                 return "unverified";
             }
-            return MediaCatalog.availability(key, title, deadline);
+            return MediaCatalog.availability(key, title, body.optString("year"), deadline);
         } catch (Exception ignored) {
             return "unverified";
         }

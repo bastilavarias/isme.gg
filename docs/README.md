@@ -41,6 +41,8 @@ Use this index to find engineering documentation. Keep guides and test evidence 
 
 ## Roadmaps and historical evidence
 
+- [Global release implementation handoff](GLOBAL_RELEASE_PLAN.md) — P0 in progress; wrong-media fixes first.
+
 - [v0.4.0 roadmap](V0_4_0_ROADMAP.md)
 - [v0.4.0 QA report](V0_4_0_QA_REPORT.md)
 - [v0.4.0 QA progress](V0_4_0_QA_PROGRESS.md)

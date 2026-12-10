@@ -106,6 +106,14 @@ class LocalTorrentIntegrationTest {
         }
     }
 
+    @Test void rejectsWrongRemakeAndInsufficientMovieEvidence() {
+        assertTrue(MediaFileIdentity.conflictingYear("[FixtureGroup] The Example.1997.1080p.mp4", "The Example", "2026"));
+        assertTrue(MediaFileIdentity.movieEvidence("The Example.2026.1080p.mp4", "The Example", "2026"));
+        assertFalse(MediaFileIdentity.movieEvidence("The Example.1080p.mp4", "The Example", "2026"));
+        assertFalse(MediaFileIdentity.movieEvidence("The Example Returns.2026.mp4", "The Example", "2026"));
+        assertFalse(MediaFileIdentity.movieEvidence("Unrelated.2026.mp4", "The Example", "2026"));
+    }
+
     @Test void recognizesExplicitMediaTagsWithoutGuessingUnknownOnes() {
         assertTrue(MediaFileIdentity.conflictingEpisode("Localized.2x03.mp4", "tt1234567:2:4"));
         assertFalse(MediaFileIdentity.conflictingEpisode("Localized.2x03.mp4", "tt1234567:2:3"));
@@ -123,12 +131,13 @@ class LocalTorrentIntegrationTest {
         int split = PIECE * 2;
         Path seed = Files.createDirectory(root.resolve("pack-seed"));
         Path pack = Files.createDirectory(seed.resolve("pack"));
-        Files.write(pack.resolve("first.mp4"), Arrays.copyOfRange(data, 0, split));
+        String older="Fixture.1997.mp4", wanted="Fixture.2020.mp4";
+        Files.write(pack.resolve(older), Arrays.copyOfRange(data, 0, split));
         byte[] selected = Arrays.copyOfRange(data, split, data.length);
-        Files.write(pack.resolve("second.mp4"), selected);
+        Files.write(pack.resolve(wanted), selected);
         ByteArrayOutputStream manifest = new ByteArrayOutputStream();
-        ascii(manifest, "d4:infod5:filesld6:lengthi" + split + "e4:pathl9:first.mp4eed6:lengthi"
-            + selected.length + "e4:pathl10:second.mp4eee4:name4:pack");
+        ascii(manifest, "d4:infod5:filesld6:lengthi" + split + "e4:pathl"+older.length()+":"+older+"eed6:lengthi"
+            + selected.length + "e4:pathl"+wanted.length()+":"+wanted+"eee4:name4:pack");
         writePieces(manifest, data);
         TorrentInfo torrent = new TorrentInfo(manifest.toByteArray());
         assertTrue(torrent.isValid());
@@ -137,8 +146,8 @@ class LocalTorrentIntegrationTest {
         TorrentEngine engine = new TorrentEngine(cache.toFile(), LoopbackSeeder.isolated(), (id, title) -> {
             String hash = torrent.infoHash().toHex();
             String magnet = "magnet:?xt=urn:btih:" + hash + "&x.pe=127.0.0.1:" + seeder.swig().listen_port();
-            return java.util.List.of(new MediaCatalog.Source("Fixture", magnet, hash, "720p", 1, 0, 0,
-                "tt1234567".equals(id) ? -1 : 1));
+            return java.util.List.of(new MediaCatalog.Source("Fixture.2020.720p", magnet, hash, "720p", 1, 0, 0,
+                "tt1234567".equals(id) ? -1 : "tt1234569".equals(id) ? 0 : 1));
         });
         DesktopServer server = new DesktopServer(engine, TOKEN);
         try {
@@ -146,11 +155,16 @@ class LocalTorrentIntegrationTest {
             seeder.download(torrent, seed.toFile());
             LoopbackSeeder.awaitReady(seeder, torrent);
             server.start();
-            var start = new JSONObject().put("id", "imdb:tt1234567").put("title", "Fixture");
+            var start = new JSONObject().put("id", "imdb:tt1234567").put("title", "Fixture").put("year","2020");
             assertEquals(200, request(server.port(), "POST", "/api/start", start.toString(), null, true).statusCode());
             JSONObject ambiguous = awaitTerminal(server.port());
             assertEquals("error", ambiguous.optString("status"));
             assertTrue(ambiguous.optString("error").contains("unambiguously"));
+            start.put("id", "imdb:tt1234569");
+            assertEquals(200, request(server.port(), "POST", "/api/start", start.toString(), null, true).statusCode());
+            JSONObject wrongYear=awaitTerminal(server.port());
+            assertEquals("error",wrongYear.optString("status"));
+            assertTrue(wrongYear.optString("error").contains("Movie release year mismatch"));
             start.put("id", "imdb:tt1234568");
             assertEquals(200, request(server.port(), "POST", "/api/start", start.toString(), null, true).statusCode());
             JSONObject ready = awaitReady(server.port());

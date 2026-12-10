@@ -62,7 +62,12 @@ class _DesktopTitlePageState extends State<DesktopTitlePage> {
     return all.isEmpty?null:all.first;
   }
   Future<void> play(String episode)async{
-    if(!widget.playbackAvailable||launching)return;
+    if(!widget.playbackAvailable||launching||widget.movie.comingSoonAt(DateTime.now()))return;
+    if(episode.isNotEmpty){
+      final rows=await episodes;
+      final selected=rows.where((e)=>e.id==episode).firstOrNull;
+      if(!mounted||launching||selected==null||!airDateHasPassed(selected.airDate,DateTime.now()))return;
+    }
     setState(()=>launching=true);
     try{await widget.onPlay(episode);}
     finally{if(mounted)setState(()=>launching=false);}
@@ -121,7 +126,8 @@ class _DesktopTitlePageState extends State<DesktopTitlePage> {
     final isSeries=m.episodic;
     final history=progress(selected?.id??'');
     final continuing=isSeries&&selected!=null&&selected.id==lastEpisode;
-    final canPlay=widget.playbackAvailable&&!launching;
+    final canPlay=widget.playbackAvailable&&!launching&&!m.comingSoonAt(DateTime.now())&&
+        (selected==null||airDateHasPassed(selected.airDate,DateTime.now()));
     final catalog=widget.catalog;
     final logo=catalog is CinemetaDesktopCatalog?catalog.logoFor(m):'';
     final actionLabel=isSeries

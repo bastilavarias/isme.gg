@@ -29,6 +29,23 @@ void main() {
     expect(m.backdrop, isNotEmpty);
     expect(MediaIdentity.artwork(m.id, 'https://images.metahub.space/poster/small/tt1234567/img'), isNotEmpty);
   });
+  test('known future dates block movies and individual episodes, not unknown dates',(){
+    final now=DateTime(2026,12,10);
+    const upcoming=Movie(id:'imdb:tt1234567',title:'Fixture',releaseDate:'2026-12-11');
+    const episode=Movie(id:'imdb:tt1234567:s1:e2',title:'Fixture',type:'Series',releaseDate:'2026-12-11');
+    const unknown=Movie(id:'imdb:tt1234567:s1:e2',title:'Fixture',type:'Series',year:'2099');
+    expect(upcoming.comingSoonAt(now),isTrue);
+    expect(episode.comingSoonAt(now),isTrue);
+    expect(unknown.comingSoonAt(now),isFalse);
+  });
+  test('same media but stale native generation is not a valid status', () {
+    final state = <String,dynamic>{'status':'ready','id':'imdb:tt1234567',
+      'imdbId':'tt1234567','generation':12};
+    expect(MediaIdentity.sessionFor(state,'imdb:tt1234567',12),isTrue);
+    expect(MediaIdentity.sessionFor(state,'imdb:tt1234567',13),isFalse);
+    expect(MediaIdentity.sessionFor({...state,'generation':null},'imdb:tt1234567',12),isFalse);
+    expect(MediaIdentity.sessionFor({...state,'id':'imdb:tt7654321'},'imdb:tt1234567',12),isFalse);
+  });
   test('stale sessions and incorrect episodes cannot be adopted', () {
     final state = <String,dynamic>{'status':'ready','id':'imdb:tt1234567:s1:e2','imdbId':'tt1234567:1:2'};
     expect(MediaIdentity.readyFor(state,'imdb:tt1234567:s1:e2'), isTrue);
