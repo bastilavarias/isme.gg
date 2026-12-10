@@ -1,7 +1,7 @@
 # isme.gg — Global release implementation handoff
 
 Date: 2026-12-10 (Asia/Manila)
-Status: Owner accepted P0 preview 39f2035 as the frozen engine baseline; remaining regression coverage is deferred to final QA. P1-A independent LAN staging service authorized. No public release authorized.
+Status: Owner accepted AOT preview b14d217 as the frozen playback baseline. P1-A LAN staging continues; final QA, catalog parity and public release are not approved yet.
 Audience: next implementation agent, reviewer, and release owner.
 
 ## 0. Mandate and boundaries
@@ -204,6 +204,11 @@ Owner reported another wrong-version incident (expected about 180 minutes, obser
 - The observed 63.388 s includes 33.587 s in rejected attempts, about 1.01 s in explicit inter-attempt delay and 28.791 s in the final attempt. The adaptive startup hold was zero; the later 7.999 s rebuffer was dominated by missing-piece wait, not disk I/O. The aggregate resolvedMs also includes the serialized cache retirement barrier, so it cannot isolate resolver latency.
 - Remove Android's fixed 500 ms transition pause only after a deterministic decoder rejection, which already awaits disposal; retain delay for other fault classes. Native stop/delete ownership barrier, decoder validation, existing attempt limits, scheduler, buffers and source selection are unchanged. The direct known savings are 500 ms per such transition; the test's two transitions imply about 1 s saved under identical conditions, not a measured benchmark.
 - Both native engines expose separate candidateResolvedMs and retirementWaitMs per generation; existing resolvedMs meaning is preserved. Android logs totalStartupMs on first observed frame spanning all attempts in the load operation, and the debug panel displays it. Windows debug panel exposes native timing breakdown; no claim of a measured Windows latency improvement. Added pure transition-delay test and timing-contract assertions in the generated local decoder fixture. Local Python suite 22/22 and diff check passed; CI and device benchmark pending. No persistent source cache or provider changes.
+
+### P0.1 — Performance parity preview
+Owner authorized a separate performance preview from 39f2035. The official v0.5.4 release and prior debug APKs are not build-equivalent: release AOT versus debug, and only production signing environment has TMDB credentials. New Android-only isolated AOT preview application ID gg.isme.tv.flutter.preview, separate debug test signer, no release updater or public version/release changes. Protected production signing environment remains untouched; preview has no embedded credential. For matching metadata configuration use separately approved preview credential through existing local settings; verify rankings and cache state before comparisons. Numeric preview diagnostics are opt-in. Supplementary bounded movie runtime lookup may execute while independent native preparation is underway, but the result is awaited after same-session ready validation and before decoder initialization/adoption. Errors are retained, not treated as missing metadata; existing unknown-runtime policy, runtime tolerance, identity gates, quality selection and recovery are unchanged. No native scheduler, transport, source discovery, cache retirement or buffering changes. Test with synthetic/authorized fixtures and compare median startup on the same device, including metadata gate, first frame and failure cases. Local Python checks passed; actual AOT build and device validation must be confirmed separately. No production credentials, signer or published release accessed. The P1 metadata branch and server deployment are independent.
+
+Owner accepted `b14d217` (`isme-aot-preview-b14d217.apk`) as the frozen playback baseline after the successful Windows-runner AOT build and favorable Android device observations. Device comparison was not controlled and catalog configuration remains incomplete. No further playback changes in the global catalog phases; full QA remains outstanding.
 
 ## 11. P1-A LAN staging checkpoint
 

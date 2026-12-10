@@ -15,6 +15,8 @@ def releaseAlias = System.getenv("ISME_KEY_ALIAS") ?: releaseKeys.getProperty("k
 def releaseKeyPassword = System.getenv("ISME_KEY_PASSWORD") ?: releaseKeys.getProperty("keyPassword")
 def releaseSigningReady = [releaseStore, releaseStorePassword, releaseAlias, releaseKeyPassword].every { it }
 def releaseAbis = ["arm64-v8a", "armeabi-v7a"]
+// Explicit, isolated AOT test package; never use the production signer/updater.
+def privatePreview = System.getenv("ISME_PRIVATE_PREVIEW") == "1"
 
 // Local build configuration is ignored by Git; CI supplies a repository secret.
 // A credential compiled into a public APK is extractable.
@@ -40,6 +42,7 @@ android {
         targetSdk 35
         versionCode flutter.versionCode
         versionName flutter.versionName
+        manifestPlaceholders = [ismeAppLabel: "isme.gg"]
         buildConfigField "String", "RELEASE_REPO", '""'
         buildConfigField "String", "TMDB_CREDENTIAL", '"' + metadataCredential + '"'
     }
@@ -62,8 +65,15 @@ android {
         release {
             proguardFiles "proguard-rules.pro"
             ndk { abiFilters.addAll(releaseAbis) }
-            buildConfigField "String", "RELEASE_REPO", '"bastilavarias/isme.gg"'
-            if (releaseSigningReady) signingConfig signingConfigs.release
+            if (privatePreview) {
+                applicationIdSuffix ".preview"
+                manifestPlaceholders.ismeAppLabel = "isme.gg Preview"
+                buildConfigField "String", "RELEASE_REPO", '""'
+                signingConfig signingConfigs.debug
+            } else {
+                buildConfigField "String", "RELEASE_REPO", '"bastilavarias/isme.gg"'
+                if (releaseSigningReady) signingConfig signingConfigs.release
+            }
         }
     }
     compileOptions {
@@ -81,7 +91,7 @@ kotlin {
 gradle.taskGraph.whenReady { graph ->
     if (graph.allTasks.any { it.project == project && it.name.toLowerCase(java.util.Locale.ROOT).contains("release") &&
         (it.name.startsWith("assemble") || it.name.startsWith("bundle") || it.name.startsWith("package")) }) {
-        if (!releaseSigningReady || !rootProject.file(releaseStore).isFile()) {
+        if (!privatePreview && (!releaseSigningReady || !rootProject.file(releaseStore).isFile())) {
             throw new GradleException("Release signing is required. Configure android/key.properties or ISME_KEYSTORE_* / ISME_KEY_* environment variables.")
         }
     }

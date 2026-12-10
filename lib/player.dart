@@ -6,6 +6,7 @@ import 'playback_core.dart';
 import 'subtitle_policy.dart';
 import 'playback_device_profile.dart';
 import 'media_identity.dart';
+import 'runtime_lookup.dart';
 import 'cinema_decoder.dart';
 import 'decoder_policy.dart';
 import 'playback_screen_guard.dart';
@@ -27,6 +28,8 @@ import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'design.dart';
 import 'engine.dart';
+
+const _performanceDiagnostics=kDebugMode||bool.fromEnvironment('ISME_PERFORMANCE_PREVIEW');
 
 class CinemaPlayer extends StatefulWidget {
   final Movie movie;
@@ -549,7 +552,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       adaptiveBuffering=DecoderPolicy.adaptiveBufferingFor(transport);
       bufferUrgent=false;rebufferSince=null;rebufferCount=0;startupBufferTargetMs=startupBufferHoldMs=0;
       continuity.reset();sourceHealthRecorded=false;
-      if(kDebugMode)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup adaptiveBuffering=$adaptiveBuffering stage=start attempt=${recovery.total} sourceIndex=$candidate');
+      if(_performanceDiagnostics)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup adaptiveBuffering=$adaptiveBuffering stage=start attempt=${recovery.total} sourceIndex=$candidate');
       nativeReadyMs=probeMs=initializedMs=playRequestedMs=firstAdvanceMs=firstFrameMs=null;
       decoderMetrics={};lastMemorySample=null;
       deviceProfile=PlaybackDeviceProfile.choose(tv:widget.engine.tv,lowRam:widget.engine.lowRam,
@@ -570,7 +573,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
               availableBytes:(storage['availableBytes'] as num?)?.toInt()??0,
               quality:requestedQuality,preserveQuality:preserveSourceQuality,manualSource:manualSelection):nextSource(fault))
           :null;
-        if(fault==PlaybackFault.rejectedCandidate&&kDebugMode){
+        if(fault==PlaybackFault.rejectedCandidate&&_performanceDiagnostics){
           debugPrint('IsmePlayback: identity-recovery rejectedIndex=$source nextIndex=${next??-1} candidates=${playbackCore.rank(sources,quality:requestedQuality,preserveQuality:preserveSourceQuality).length} attempts=${recovery.total}');
         }
         if(next==null){
@@ -591,12 +594,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   }
   Future<void> attempt(int n,int index,Completer<void> cancel,DateTime overall) async {
     if(!active(n))return;
-    if(widget.magnet.isEmpty&&!_movie.episodic&&_runtimeLookupId!=_movie.id){
-      final expected=await cancellable(widget.engine.movieRuntime(_movie),cancel);
-      if(!active(n))return;
-      _expectedMovieRuntime=expected;
-      _runtimeLookupId=_movie.id;
-    }
+    final requestedMovie=_movie;
     final deadline=DateTime.now().add(const Duration(seconds:65));
     final key=widget.magnet.isEmpty?sourceKey(sources,index):null;
     if(widget.magnet.isEmpty&&playbackCore.identityRejected(sources,index)){
@@ -605,6 +603,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     if(widget.magnet.isEmpty&&(sources.isNotEmpty||index!=0)&&key==null){
       throw const PlaybackFailure(PlaybackFault.internal,'Playback source selection unavailable');
     }
+    // Identity mapping and date/key guards remain mandatory. Only the bounded
+    // supplementary runtime lookup overlaps preparation; never adopt a decoder
+    // before its result and the existing runtime check have been evaluated.
+    final pendingRuntime=widget.magnet.isEmpty&&!requestedMovie.episodic&&_runtimeLookupId!=requestedMovie.id
+        ?RuntimeLookup.start(()=>widget.engine.movieRuntime(requestedMovie)):null;
     final nativeGeneration=await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering,
       sourceKey:key,
       refreshSourceOrder:!widget.engine.tv&&widget.magnet.isEmpty&&sources.isEmpty&&recovery.total==1&&index==0);
@@ -629,11 +632,21 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           throw const PlaybackFailure(PlaybackFault.internal,'Playback identity mismatch');
         }
         nativeReadyMs=startupClock.elapsedMilliseconds;
-        if(kDebugMode){
+        if(_performanceDiagnostics){
           final timing=state['timing'];
           if(timing is Map)debugPrint('IsmePlayback: nativeTiming resolvedMs=${timing['resolvedMs']} candidateResolvedMs=${timing['candidateResolvedMs']} retirementWaitMs=${timing['retirementWaitMs']} metadataMs=${timing['metadataMs']} readyMs=${timing['readyMs']}');
         }
         setState(()=>phase='Validating stream');
+        if(pendingRuntime!=null){
+          final clock=Stopwatch()..start();
+          final expected=await cancellable(pendingRuntime.wait(),cancel);
+          if(!active(n)||_movie.id!=requestedMovie.id)return;
+          _expectedMovieRuntime=expected;
+          _runtimeLookupId=requestedMovie.id;
+          if(_performanceDiagnostics){
+            debugPrint('IsmePlayback: runtimeGateWaitMs=${clock.elapsedMilliseconds} runtimeAvailable=${expected!=null}');
+          }
+        }
         final path=state['streamUrl'] as String?;
         if(path==null||!path.startsWith('/stream/video'))throw const PlaybackFailure(PlaybackFault.internal,'Invalid media endpoint');
         final directUri=Uri.tryParse(state['directUri']?.toString()??'');
@@ -657,7 +670,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           await cancellable(c.initialize().timeout(PlaybackCore.decoderOpenTimeout),cancel);
           if(!active(n))return;
           initializedMs=startupClock.elapsedMilliseconds;
-          if(kDebugMode){
+          if(_performanceDiagnostics){
             // A native ready session has passed its label checks, not content
             // authentication. Never emit titles, file names, IDs or hashes.
             final mode=widget.magnet.isNotEmpty?'manual':_movie.episodic?'episode':'movie';
@@ -667,7 +680,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           }
           if(widget.magnet.isEmpty&&!_movie.episodic){
             final rejection=MediaIdentity.runtimeRejection(_expectedMovieRuntime,c.value.duration);
-            if(kDebugMode)debugPrint('IsmePlayback: runtime-check expectedMs=${_expectedMovieRuntime?.inMilliseconds??-1} actualMs=${c.value.duration.inMilliseconds} result=${rejection??(_expectedMovieRuntime==null?'unverified':'match')}');
+            if(_performanceDiagnostics)debugPrint('IsmePlayback: runtime-check expectedMs=${_expectedMovieRuntime?.inMilliseconds??-1} actualMs=${c.value.duration.inMilliseconds} result=${rejection??(_expectedMovieRuntime==null?'unverified':'match')}');
             if(rejection!=null){
               if(rejection=='Movie runtime mismatch'){
                 final rejected=state['selectedSource'];
@@ -747,7 +760,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       firstFrameMs=startupClock.elapsedMilliseconds;
       overallFirstFrameMs=overallStartupClock.elapsedMilliseconds;
       overallStartupClock.stop();
-      if(kDebugMode)debugPrint('IsmePlayback: decoder=exo firstFrameObservedMs=$firstFrameMs totalStartupMs=$overallFirstFrameMs attempts=${recovery.total}');
+      if(_performanceDiagnostics)debugPrint('IsmePlayback: decoder=exo firstFrameObservedMs=$firstFrameMs totalStartupMs=$overallFirstFrameMs attempts=${recovery.total}');
       if(firstAdvanceMs!=null)startupClock.stop();
     }
     playbackCore.progress.observe(v.position,playing:wantsPlayback);
@@ -763,7 +776,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         firstAdvanceMs=startupClock.elapsedMilliseconds;
         if(firstFrameMs!=null)startupClock.stop();
         if(fastStartup&&adaptiveBuffering)unawaited(finishPriority(c));
-        if(kDebugMode)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup adaptiveBuffering=$adaptiveBuffering result=playing attempt=${recovery.total} readyMs=$nativeReadyMs probeMs=$probeMs initializedMs=$initializedMs playMs=$playRequestedMs firstAdvanceMs=$firstAdvanceMs startupBufferTargetMs=$startupBufferTargetMs startupBufferHoldMs=$startupBufferHoldMs');
+        if(_performanceDiagnostics)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup adaptiveBuffering=$adaptiveBuffering result=playing attempt=${recovery.total} readyMs=$nativeReadyMs probeMs=$probeMs initializedMs=$initializedMs playMs=$playRequestedMs firstAdvanceMs=$firstAdvanceMs startupBufferTargetMs=$startupBufferTargetMs startupBufferHoldMs=$startupBufferHoldMs');
       }
       lastPosition=v.position;resume=v.position;lastAdvance=DateTime.now();
     }

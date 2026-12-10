@@ -22,6 +22,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
+    if: github.ref != 'refs/heads/feature/playback-parity'
     runs-on: windows-latest
     timeout-minutes: 35
     steps:
@@ -194,5 +195,104 @@ jobs:
         with:
           name: reviewed-dependency-lockfile
           path: pubspec.lock
+          if-no-files-found: error
+          retention-days: 7
+  performance-preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/playback-parity'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read shared toolchain
+        id: toolchain
+        run: python tools/check_toolchain.py --github-output
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ steps.toolchain.outputs.java }}
+      - name: Ensure Flutter SDK extraction tools are available
+        shell: pwsh
+        run: |
+          $gitTools = Join-Path $env:ProgramFiles 'Git\usr\bin'
+          if (Test-Path (Join-Path $gitTools 'unzip.exe')) {
+            $env:PATH = "$gitTools;$env:PATH"
+            $gitTools >> $env:GITHUB_PATH
+          }
+          bash -c 'command -v unzip'
+          if ($LASTEXITCODE -ne 0) {
+            choco install unzip --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'unzip installation failed.' }
+            $chocoBin = Join-Path $env:ChocolateyInstall 'bin'
+            $env:PATH = "$chocoBin;$env:PATH"
+            $chocoBin >> $env:GITHUB_PATH
+          }
+          bash -c 'command -v unzip && unzip -v'
+          if ($LASTEXITCODE -ne 0) { throw 'Git Bash cannot locate unzip.' }
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.toolchain.outputs.flutter }}
+          channel: stable
+          pub-cache-path: '${{ runner.temp }}/pub-cache'
+      - name: Prepare build
+        shell: pwsh
+        run: |
+          python tools/check_toolchain.py --check-flutter
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter config --jdk-dir="$env:JAVA_HOME"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-${{ steps.toolchain.outputs.androidSdk }}" "build-tools;${{ steps.toolchain.outputs.androidBuildTools }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\tools\prepare-windows.ps1
+          dart tools/prepare_fonts.dart
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $trackedLock = @(git ls-files -- pubspec.lock)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($trackedLock.Count -gt 0) { flutter pub get --enforce-lockfile } else { flutter pub get }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Regression tests
+        shell: pwsh
+        run: |
+          flutter analyze --no-pub --no-fatal-infos
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          flutter test --no-pub
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s tools -p 'test_*.py'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          javac -d "$env:RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/MediaFileIdentity.java tools/MediaFileIdentityTest.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java -cp "$env:RUNNER_TEMP" gg.isme.tv.MediaFileIdentityTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/check_toolchain.py --clean
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build isolated ARM release-mode APK
+        shell: pwsh
+        env:
+          ISME_PRIVATE_PREVIEW: '1'
+        run: |
+          flutter build apk --release --no-pub --target-platform android-arm,android-arm64 --dart-define=ISME_PERFORMANCE_PREVIEW=true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $apk = 'build/app/outputs/flutter-apk/app-release.apk'
+          $tools = "$env:ANDROID_HOME\build-tools\${{ steps.toolchain.outputs.androidBuildTools }}"
+          $analyzer = "$env:ANDROID_HOME\cmdline-tools\latest\bin\apkanalyzer.bat"
+          $appId = (& $analyzer manifest application-id $apk | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $appId -ne 'gg.isme.tv.flutter.preview') { throw 'Unexpected preview application ID.' }
+          $debuggable = (& $analyzer manifest debuggable $apk | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $debuggable -ne 'false') { throw 'Preview must be non-debuggable.' }
+          & "$tools\apksigner.bat" verify $apk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $callback = 'SwigDirector_alert_notify_callback_on_alert(Lorg/libtorrent4j/swig/alert_notify_callback;)V'
+          $dex = & $analyzer dex code --class org.libtorrent4j.swig.libtorrent_jni --method $callback $apk
+          if ($LASTEXITCODE -ne 0 -or -not (($dex | Out-String).Contains($callback))) { throw 'Missing native callback.' }
+          New-Item -ItemType Directory -Force -Path build/performance-preview | Out-Null
+          Copy-Item $apk "build/performance-preview/isme-aot-preview-$($env:GITHUB_SHA.Substring(0,7)).apk"
+          python tools/check_toolchain.py --clean
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ismegg-android-performance-preview
+          path: build/performance-preview/
           if-no-files-found: error
           retention-days: 7
