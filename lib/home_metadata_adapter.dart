@@ -64,13 +64,18 @@ class HomeRegionSelector extends StatelessWidget{
   final VoidCallback onChanged;
   final FocusNode? focusNode;
   const HomeRegionSelector({super.key,required this.prefs,required this.onChanged,this.focusNode});
-  @override Widget build(BuildContext context)=>Align(alignment:Alignment.centerRight,child:Row(mainAxisSize:MainAxisSize.min,children:[
-    const Text('Content region'),const SizedBox(width:8),DropdownButton<String>(
-    focusNode:focusNode,value:CatalogRegion.current(prefs),
-    items:[for(final e in CatalogRegion.labels.entries)DropdownMenuItem(value:e.key,child:Text(e.value))],
-    onChanged:(value)async{
-      if(value==null||value==CatalogRegion.current(prefs))return;
-      try{await CatalogRegion.choose(prefs,value);if(context.mounted)onChanged();}catch(_){}
-    },
-  )]));
+  @override Widget build(BuildContext context)=>Align(alignment:Alignment.centerRight,
+    child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:360),child:Row(children:[
+      const Expanded(flex:2,child:Text('Content region')),
+      const SizedBox(width:8),
+      Expanded(flex:3,child:DropdownButton<String>(
+        isExpanded:true,focusNode:focusNode,value:CatalogRegion.current(prefs),
+        items:[for(final e in CatalogRegion.labels.entries)DropdownMenuItem(
+          value:e.key,child:Text(e.value,maxLines:1,overflow:TextOverflow.ellipsis))],
+        onChanged:(value)async{
+          if(value==null||value==CatalogRegion.current(prefs))return;
+          try{await CatalogRegion.choose(prefs,value);if(context.mounted)onChanged();}catch(_){}
+        },
+      )),
+    ])));
 }

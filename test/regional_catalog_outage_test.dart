@@ -25,6 +25,29 @@ void main(){
     expect(find.byType(ListView),findsNothing);
     expect(find.textContaining('unavailable'),findsNothing);
   });
+  testWidgets('region selector fits narrow phones with long region labels',(tester)async{
+    tester.view.physicalSize=const Size(320,640);
+    tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({'isme-catalog-region-v1':'GB'});
+    final prefs=await SharedPreferences.getInstance();
+    var changes=0;
+    await tester.pumpWidget(MaterialApp(home:Scaffold(body:Padding(
+      padding:const EdgeInsets.symmetric(horizontal:16),
+      child:HomeRegionSelector(prefs:prefs,onChanged:()=>changes++),
+    ))));
+    await tester.pumpAndSettle();
+    expect(find.text('United Kingdom'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+    await tester.tap(find.byType(DropdownButton<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Philippines').last);
+    await tester.pumpAndSettle();
+    expect(prefs.getString('isme-catalog-region-v1'),'PH');
+    expect(changes,1);
+    expect(tester.takeException(),isNull);
+  });
   test('metadata adapts to existing ranked shelf key, model, art and order',(){
     final snapshots=HomeMetadataAdapter.snapshots(MetadataHome.parse(home('GLOBAL'),expectedRegion:'GLOBAL'));
     expect(snapshots.keys,['weekly_movies']);
