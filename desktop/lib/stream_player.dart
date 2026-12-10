@@ -271,6 +271,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       if(widget.movie.comingSoonAt(DateTime.now())||
           !airDateHasPassed(episodeDate,DateTime.now()))throw StateError('Media has not been released');
       final key=sourceKey(sources,index);
+      if(playbackCore.identityRejected(sources,index))throw const PlaybackFailure(PlaybackFault.internal,'Movie runtime mismatch');
       if((sources.isNotEmpty||index!=0)&&key==null)throw StateError('Playback source selection unavailable');
       final startedSession=await current.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,'year':widget.movie.year,'releaseDate':activeEpisode.isEmpty?widget.movie.releaseDate:episodeDate,
         'source':index,'episode':activeEpisode,
@@ -345,7 +346,13 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
             }
             final rejection=MediaIdentity.runtimeRejection(expected,actual);
             debugPrint('IsmePlayback: runtime-check expectedMs=${expected?.inMilliseconds??-1} actualMs=${actual.inMilliseconds} result=${rejection??(expected==null?'unverified':'match')}');
-            if(rejection!=null)throw PlaybackFailure(PlaybackFault.internal,rejection);
+            if(rejection!=null){
+              if(rejection=='Movie runtime mismatch'){
+                final rejected=state['selectedSource'];
+                if(rejected is int)playbackCore.rejectIdentity(sources,rejected);
+              }
+              throw PlaybackFailure(PlaybackFault.internal,rejection);
+            }
           }
           audio.start(AppPreferences.audio(widget.prefs));
           final language=DesktopPlaybackPreferences.language(widget.prefs);
@@ -462,7 +469,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     finally{settingsOpen=false;}
     if(!mounted||gen!=generation||choice==null)return;
     final selected=choice.indexIn(sources);
-    if(selected==null){
+    if(selected==null||playbackCore.identityRejected(sources,selected)){
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('The selected source is no longer available.')));
       return;
     }
@@ -577,7 +584,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
         ],
         if(status=='error')...[
           const SizedBox(height:16),
-          FilledButton(onPressed:opening?null:()=>unawaited(begin(source,manual:explicitSource)),child:const Text('Retry')),
+          FilledButton(onPressed:opening||playbackCore.identityRejected(sources,source)?null:()=>unawaited(begin(source,manual:explicitSource)),child:const Text('Retry')),
           if(sources.length>1)TextButton(onPressed:opening?null:()=>unawaited(chooseQuality()),child:const Text('Choose quality or source')),
         ],
         TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Back to library')),

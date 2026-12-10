@@ -8,6 +8,19 @@ void main(){
     {'index':1,'downloadKey':'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:0','quality':'720p','seeders':20,'bytes':500},
     {'index':2,'downloadKey':'cccccccccccccccccccccccccccccccccccccccc:0','quality':'1080p','seeders':10,'bytes':800},
   ];
+  test('identity rejection is scoped to the immutable source key in one player',(){
+    final core=PlaybackCore();
+    core.rejectIdentity(rows,0);
+    expect(core.identityRejected(rows,0),isTrue);
+    expect(core.rank(rows).map((r)=>r['index']),isNot(contains(0)));
+    final reordered=[{...rows[0],'index':7},{...rows[1],'index':0}];
+    expect(core.identityRejected(reordered,7),isTrue);
+    expect(core.identityRejected(reordered,0),isFalse);
+    expect(core.rank(reordered).map((r)=>r['index']),[0]);
+    core.recovery.reset();
+    expect(core.identityRejected(rows,0),isTrue);
+    expect(PlaybackCore().identityRejected(rows,0),isFalse);
+  });
   test('common progress clock resets on pause and records first forward advance',(){
     final clock=PlaybackProgress();final start=DateTime(2026);
     clock.reset(Duration.zero,now:start);

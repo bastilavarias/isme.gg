@@ -592,6 +592,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     }
     final deadline=DateTime.now().add(const Duration(seconds:65));
     final key=widget.magnet.isEmpty?sourceKey(sources,index):null;
+    if(widget.magnet.isEmpty&&playbackCore.identityRejected(sources,index)){
+      throw const PlaybackFailure(PlaybackFault.internal,'Movie runtime mismatch');
+    }
     if(widget.magnet.isEmpty&&(sources.isNotEmpty||index!=0)&&key==null){
       throw const PlaybackFailure(PlaybackFault.internal,'Playback source selection unavailable');
     }
@@ -658,7 +661,13 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           if(widget.magnet.isEmpty&&!_movie.episodic){
             final rejection=MediaIdentity.runtimeRejection(_expectedMovieRuntime,c.value.duration);
             if(kDebugMode)debugPrint('IsmePlayback: runtime-check expectedMs=${_expectedMovieRuntime?.inMilliseconds??-1} actualMs=${c.value.duration.inMilliseconds} result=${rejection??(_expectedMovieRuntime==null?'unverified':'match')}');
-            if(rejection!=null)throw PlaybackFailure(PlaybackFault.internal,rejection);
+            if(rejection!=null){
+              if(rejection=='Movie runtime mismatch'){
+                final rejected=state['selectedSource'];
+                if(rejected is int)playbackCore.rejectIdentity(sources,rejected);
+              }
+              throw PlaybackFailure(PlaybackFault.internal,rejection);
+            }
           }
           // Unsupported optional controls must not make an otherwise
           // playable source fail when the Media3 decoder is adopted.
@@ -1177,7 +1186,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       details:current!=null&&c!=null?current.details(c.value.size.width,c.value.size.height):''));
     if(!active(n)||leaving||choice==null||qualitySwitching)return;
     final selected=choice.indexIn(sources);
-    if(selected==null){notice('The selected source is no longer available.');return;}
+    if(selected==null||playbackCore.identityRejected(sources,selected)){notice('The selected source is no longer available.');return;}
     final oldQuality=requestedQuality;
     final changed=requestedQuality!=choice.quality||explicitSource!=choice.exact;
     requestedQuality=choice.quality;
@@ -1514,7 +1523,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         if(busy||leaving)loadingView(caption:loadingCaption,pose:mascotPose,percentage:mascotProgress,showPeers:true),
         if(error!=null&&!leaving)Center(child:Padding(padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
           PlaybackMascot(pose:IsmePlaybackPose.failed,size:(MediaQuery.sizeOf(context).height*.22).clamp(48.0,120.0).toDouble()),
-          Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:()=>start(index:source,manual:explicitSource),child:const Text('Retry')),
+          Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:playbackCore.identityRejected(sources,source)?null:()=>start(index:source,manual:explicitSource),child:const Text('Retry')),
           if(sources.length>1)TextButton(focusNode:otherSourceFocus,onPressed:chooseSource,child:const Text('Other source'))
         ]))),
         if(c!=null&&!leaving&&!_inPip)ValueListenableBuilder<VideoPlayerValue>(valueListenable:c,builder:(_,v,__){

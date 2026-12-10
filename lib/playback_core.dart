@@ -13,8 +13,20 @@ class PlaybackCore {
   static const decoderOpenTimeout=Duration(seconds:45);
   static const stallTimeout=Duration(seconds:40);
 
+  // Identity failures are not transient network failures. Keep them out of
+  // this player's selectable candidates without altering native snapshot indices.
+  final _rejectedIdentityKeys=<String>{};
+  void rejectIdentity(Iterable<dynamic> rows,int index){
+    final key=sourceKey(rows,index);
+    if(key!=null)_rejectedIdentityKeys.add(key);
+  }
+  bool identityRejected(Iterable<dynamic> rows,int index){
+    final key=sourceKey(rows,index);
+    return key!=null&&_rejectedIdentityKeys.contains(key);
+  }
   List<Map<String,dynamic>> rank(Iterable<dynamic> rows,{String? quality,bool preserveQuality=false}) =>
-    health.rank(qualityCandidates(rows,quality),preserveQuality:preserveQuality);
+    health.rank(qualityCandidates(rows,quality).where((row)=>
+      !identityRejected(rows,row['index'] as int)).toList(),preserveQuality:preserveQuality);
   void record(Iterable<dynamic> rows,int source,{required bool successful}) =>
     health.record(sourceKey(rows,source),successful:successful);
   int? next({required Iterable<dynamic> rows,required int current,required PlaybackFault fault,
