@@ -22,6 +22,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
+    if: github.ref != 'refs/heads/feature/playback-parity'
     runs-on: windows-latest
     timeout-minutes: 35
     steps:
@@ -194,5 +195,71 @@ jobs:
         with:
           name: reviewed-dependency-lockfile
           path: pubspec.lock
+          if-no-files-found: error
+          retention-days: 7
+  performance-preview:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/feature/playback-parity'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read shared toolchain
+        id: toolchain
+        run: python3 tools/check_toolchain.py --github-output
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ steps.toolchain.outputs.java }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.toolchain.outputs.flutter }}
+          channel: stable
+      - name: Prepare build
+        run: |
+          set -euo pipefail
+          python3 tools/check_toolchain.py --check-flutter
+          flutter config --jdk-dir="$JAVA_HOME"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-${{ steps.toolchain.outputs.androidSdk }}" "build-tools;${{ steps.toolchain.outputs.androidBuildTools }}"
+          scaffold="$(mktemp -d)"
+          trap 'rm -rf "$scaffold"' EXIT
+          flutter create --no-pub --platforms=android --project-name ismegg --org gg.isme "$scaffold"
+          cp "$scaffold/android/gradlew" android/
+          cp "$scaffold/android/gradle/wrapper/gradle-wrapper.jar" android/gradle/wrapper/
+          chmod +x android/gradlew
+          dart tools/prepare_fonts.dart
+          if git ls-files --error-unmatch pubspec.lock >/dev/null 2>&1; then flutter pub get --enforce-lockfile; else flutter pub get; fi
+      - name: Regression tests
+        run: |
+          set -euo pipefail
+          flutter analyze --no-pub --no-fatal-infos
+          flutter test --no-pub
+          python3 -B -m unittest discover -s tools -p 'test_*.py'
+          javac -d "$RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/MediaFileIdentity.java tools/MediaFileIdentityTest.java
+          java -cp "$RUNNER_TEMP" gg.isme.tv.MediaFileIdentityTest
+          python3 tools/check_toolchain.py --clean
+      - name: Build isolated ARM release-mode APK
+        env:
+          ISME_PRIVATE_PREVIEW: '1'
+        run: |
+          set -euo pipefail
+          flutter build apk --release --no-pub --target-platform android-arm,android-arm64 --dart-define=ISME_PERFORMANCE_PREVIEW=true
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          tools="$ANDROID_HOME/build-tools/${{ steps.toolchain.outputs.androidBuildTools }}"
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          test "$("$analyzer" manifest application-id "$apk")" = "gg.isme.tv.flutter.preview"
+          test "$("$analyzer" manifest debuggable "$apk")" = "false"
+          "$tools/apksigner" verify "$apk"
+          callback='SwigDirector_alert_notify_callback_on_alert(Lorg/libtorrent4j/swig/alert_notify_callback;)V'
+          "$analyzer" dex code --class org.libtorrent4j.swig.libtorrent_jni --method "$callback" "$apk" | grep -F "$callback" >/dev/null
+          mkdir -p build/performance-preview
+          cp "$apk" "build/performance-preview/isme-aot-preview-${GITHUB_SHA:0:7}.apk"
+          python3 tools/check_toolchain.py --clean
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ismegg-android-performance-preview
+          path: build/performance-preview/
           if-no-files-found: error
           retention-days: 7
