@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show FontFeature;
 import 'package:flutter/foundation.dart';
 import 'playback_recovery.dart';
 import 'playback_core.dart';
@@ -11,7 +10,7 @@ import 'cinema_decoder.dart';
 import 'decoder_policy.dart';
 import 'playback_screen_guard.dart';
 import 'playback_mascot.dart';
-import 'playback_loading_caption.dart';
+import 'minimal_playback_loading.dart';
 import 'adaptive_buffering.dart';
 import 'player_preferences.dart';
 import 'subtitle_session.dart';
@@ -1381,29 +1380,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         offset:visible?Offset.zero:Offset(0,top?-.12:.12),
         child:AnimatedOpacity(duration:motion,curve:Curves.easeOutCubic,opacity:visible?1:0,child:child))));
   }
-  IsmePlaybackPose get mascotPose=>playbackPose(phase:phase,nativeStatus:nativeState['status'],
-    leaving:leaving,failed:error!=null,attempts:recovery.total);
-  String? get mascotProgress=>!leaving&&phase=='Preparing media'&&nativeState['status']=='buffering'&&
-    nativeState['progress'] is num?'$progress%':null;
-  Widget loadingView({required String caption,required IsmePlaybackPose pose,String? percentage,bool showPeers=false}){
-    final peerLabel=showPeers?playbackPeerLabel(nativeState,leaving:leaving):null;
-    return IgnorePointer(child:Center(child:LayoutBuilder(builder:(context,limits){
-      final size=(limits.maxHeight*.36).clamp(72.0,widget.engine.tv?180.0:144.0).toDouble();
-      return Column(mainAxisSize:MainAxisSize.min,children:[
-        PlaybackMascot(pose:pose,size:size),
-        if(percentage!=null)Text(percentage,style:const TextStyle(fontSize:22,fontWeight:FontWeight.w600)),
-        const SizedBox(height:8),
-        PlaybackLoadingCaption(caption:caption,style:TextStyle(fontSize:widget.engine.tv?16:14,color:CinemaColors.muted)),
-        const SizedBox(height:12),
-        PlaybackLoadingBar(progress:percentage==null?null:progress/100),
-        if(peerLabel!=null)...[
-          const SizedBox(height:8),
-          Text(peerLabel,textAlign:TextAlign.center,style:TextStyle(
-            fontSize:widget.engine.tv?14:12,color:CinemaColors.muted,fontFeatures:const [FontFeature.tabularFigures()])),
-        ],
-      ]);
-    })));
-  }
+  Widget loadingView({required String caption,bool peersUnavailable=false})=>MinimalPlaybackLoading(
+    caption:caption,large:widget.engine.tv,
+    peerCaption:connectedPeerCaption(nativeState,unavailable:peersUnavailable||leaving||
+      phase=='Stopping'||phase=='Opening next episode'));
   Widget nextEpisodeOverlay(){
     final next=_next!;
     final tv=widget.engine.tv;
@@ -1546,7 +1526,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
               child:SizedBox(width:width,height:height,child:c.surface(subtitleFontSize:
                 captionFontSizeFor(subtitleSize,tv:widget.engine.tv,renderScale:scale))))));
           }):Center(child:AspectRatio(aspectRatio:c.value.aspectRatio,child:c.surface(subtitleFontSize:captionFontSize)))),
-        if(busy||leaving)loadingView(caption:loadingCaption,pose:mascotPose,percentage:mascotProgress,showPeers:true),
+        if(busy||leaving)loadingView(caption:loadingCaption),
         if(error!=null&&!leaving)Center(child:Padding(padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
           PlaybackMascot(pose:IsmePlaybackPose.failed,size:(MediaQuery.sizeOf(context).height*.22).clamp(48.0,120.0).toDouble()),
           Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:playbackCore.identityRejected(sources,source)?null:()=>start(index:source,manual:explicitSource),child:const Text('Retry')),
@@ -1556,10 +1536,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           final caption=captionId!=null?subtitleSession.textAt(v.position):c.embeddedCaptionText;
           final bitmap=captionId==null?c.embeddedCaptionBitmap:null;
           return Stack(children:[
-          if(v.hasError)loadingView(caption:'Checking playback…',pose:IsmePlaybackPose.retrying),
+          if(v.hasError)Positioned.fill(child:loadingView(caption:'Checking playback…',peersUnavailable:true)),
           if(!busy)Positioned.fill(child:PlayerBufferingIndicator(key:ObjectKey(c),value:v,initialPosition:playerStartupPosition,
             wantsPlayback:wantsPlayback,foreground:_foreground,frameRendered:firstFrameMs!=null,
             waitingForFrame:waitingForPlayerFrame,clockStalled:playerClockStalled,
+            loadingContent:loadingView(caption:firstFrameMs==null?'Starting playback…':'Buffering playback…'),
             alignment:!widget.engine.tv&&controls&&!_touchLocked?const Alignment(0,-.48):Alignment.center)),
           if(bitmap!=null)Align(alignment:const Alignment(0,.76),child:ConstrainedBox(
             constraints:BoxConstraints(maxWidth:MediaQuery.sizeOf(context).width*.85,maxHeight:MediaQuery.sizeOf(context).height*.32),

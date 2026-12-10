@@ -7,7 +7,7 @@ import 'package:ismegg/engine.dart';
 import 'package:ismegg/media_identity.dart';
 import 'package:ismegg/next_episode.dart';
 import 'package:ismegg/playback_mascot.dart';
-import 'package:ismegg/playback_loading_caption.dart';
+import 'package:ismegg/minimal_playback_loading.dart';
 import 'package:ismegg/playback_selection.dart';
 import 'package:ismegg/player_quality.dart';
 import 'package:ismegg/playback_recovery.dart';
@@ -559,17 +559,15 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       ],if(sources.isNotEmpty||ready)IconButton(tooltip:'Player settings',
         onPressed:opening?null:()=>unawaited(showSettings()),icon:const Icon(Icons.settings))]),
     body:ready?Video(controller:video,fit:fillPicture?BoxFit.cover:BoxFit.contain,wakelock:DesktopPlaybackPreferences.awake(widget.prefs),
-      subtitleViewConfiguration:DesktopPlaybackPreferences.subtitles(widget.prefs)):Center(child:SingleChildScrollView(child:Padding(
+      subtitleViewConfiguration:DesktopPlaybackPreferences.subtitles(widget.prefs)):
+      status!='error'&&status!='completed'?MinimalPlaybackLoading(
+        caption:status=='ready'&&message!='Recovering playback…'?'Starting playback…':message,
+        peerCaption:connectedPeerCaption(latestMetrics,unavailable:status=='recovering'||status=='resolving'),
+        large:true):Center(child:SingleChildScrollView(child:Padding(
       padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
         PlaybackMascot(pose:pose,size:160),
         const SizedBox(height:20),
-        if(status=='error'||status=='completed')
-          Text(message,textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge)
-        else PlaybackLoadingCaption(caption:message,style:Theme.of(context).textTheme.titleLarge),
-        if(status!='error'&&status!='completed')...[
-          const SizedBox(height:12),PlaybackLoadingBar(progress:percent>0?percent/100:null),
-          const SizedBox(height:12),Text('$peers peers',style:const TextStyle(color:CinemaColors.muted)),
-        ],
+        Text(message,textAlign:TextAlign.center,style:Theme.of(context).textTheme.titleLarge),
         if(status=='completed')...[
           const SizedBox(height:16),
           if(nextEpisode!=null)...[

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ismegg/player_buffering.dart';
+import 'package:ismegg/minimal_playback_loading.dart';
 import 'package:video_player/video_player.dart';
 
 VideoPlayerValue sample({int position=0,bool playing=true,bool buffering=false,bool completed=false,String? error})=>
@@ -52,6 +53,26 @@ void main(){
     expect(show(sample(completed:true)),isFalse);
     expect(show(sample(error:'decoder error')),isFalse);
     expect(show(sample()),isTrue);
+  });
+  testWidgets('custom loader follows the unchanged startup and buffering gate',(tester)async{
+    Future<void> render(VideoPlayerValue value,{bool wants=true,bool foreground=true})async{
+      await tester.pumpWidget(MaterialApp(home:MediaQuery(
+        data:const MediaQueryData(disableAnimations:true),child:Scaffold(body:
+          PlayerBufferingIndicator(value:value,initialPosition:Duration.zero,
+            wantsPlayback:wants,foreground:foreground,frameRendered:true,waitingForFrame:false,
+            loadingContent:const MinimalPlaybackLoading(caption:'Buffering playback…',peerCaption:'1 peer connected'))))));
+      await tester.pumpAndSettle();
+    }
+    await render(sample());
+    expect(find.byType(MinimalPlaybackLoading),findsOneWidget);
+    await render(sample(position:200));
+    expect(find.byType(MinimalPlaybackLoading),findsNothing);
+    await render(sample(position:200,buffering:true));
+    expect(find.text('1 peer connected'),findsOneWidget);
+    await render(sample(position:200,buffering:true),foreground:false);
+    expect(find.byType(MinimalPlaybackLoading),findsNothing);
+    await render(sample(position:200,buffering:true),wants:false);
+    expect(find.byType(MinimalPlaybackLoading),findsNothing);
   });
   testWidgets('player spinner is independent, nonblocking, and resets on decoder replacement',(tester)async{
     Future<void> render(VideoPlayerValue value,{Key key=const ValueKey(1),bool frame=false,bool wants=true})async{

@@ -35,10 +35,11 @@ class PlayerBufferingIndicator extends StatefulWidget {
   final Duration initialPosition;
   final bool wantsPlayback,foreground,frameRendered,waitingForFrame,clockStalled;
   final Alignment alignment;
+  final Widget? loadingContent;
   const PlayerBufferingIndicator({super.key,required this.value,
     required this.initialPosition,required this.wantsPlayback,required this.foreground,
     required this.frameRendered,required this.waitingForFrame,
-    this.clockStalled=false,this.alignment=Alignment.center});
+    this.clockStalled=false,this.alignment=Alignment.center,this.loadingContent});
   @override State<PlayerBufferingIndicator> createState()=>_PlayerBufferingIndicatorState();
 }
 class _PlayerBufferingIndicatorState extends State<PlayerBufferingIndicator>{
@@ -48,6 +49,7 @@ class _PlayerBufferingIndicatorState extends State<PlayerBufferingIndicator>{
       foreground:widget.foreground,frameRendered:widget.frameRendered,
       waitingForFrame:widget.waitingForFrame,clockStalled:widget.clockStalled);
     if(!visible)return const SizedBox.shrink();
+    if(widget.loadingContent!=null)return widget.loadingContent!;
     return IgnorePointer(child:Align(alignment:widget.alignment,child:
       Semantics(label:'Buffering video',liveRegion:true,child:const SizedBox(
         width:36,height:36,child:CircularProgressIndicator(strokeWidth:3,color:Colors.white)))));
