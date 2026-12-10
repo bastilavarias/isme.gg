@@ -567,6 +567,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
               availableBytes:(storage['availableBytes'] as num?)?.toInt()??0,
               quality:requestedQuality,preserveQuality:preserveSourceQuality,manualSource:manualSelection):nextSource(fault))
           :null;
+        if(fault==PlaybackFault.rejectedCandidate&&kDebugMode){
+          debugPrint('IsmePlayback: identity-recovery rejectedIndex=$source nextIndex=${next??-1} candidates=${playbackCore.rank(sources,quality:requestedQuality,preserveQuality:preserveSourceQuality).length} attempts=${recovery.total}');
+        }
         if(next==null){
           try{await widget.engine.stop();}catch(_){}
           if(active(n)){
@@ -664,7 +667,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             if(rejection!=null){
               if(rejection=='Movie runtime mismatch'){
                 final rejected=state['selectedSource'];
-                if(rejected is int)playbackCore.rejectIdentity(sources,rejected);
+                if(rejected is int&&rejected==source&&playbackCore.rejectIdentity(sources,rejected)){
+                  throw PlaybackFailure(PlaybackFault.rejectedCandidate,rejection);
+                }
               }
               throw PlaybackFailure(PlaybackFault.internal,rejection);
             }

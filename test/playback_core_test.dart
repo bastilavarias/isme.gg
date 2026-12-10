@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ismegg/playback_core.dart';
 import 'package:ismegg/playback_recovery.dart';
+import 'package:ismegg/media_identity.dart';
 
 void main(){
   final rows=<Map<String,dynamic>>[
@@ -20,6 +21,36 @@ void main(){
     core.recovery.reset();
     expect(core.identityRejected(rows,0),isTrue);
     expect(PlaybackCore().identityRejected(rows,0),isFalse);
+  });
+  test('known duration rejection can recover once per eligible candidate, without accepting wrong media',(){
+    final core=PlaybackCore();
+    const expected=Duration(minutes:173);
+    final decoded={0:const Duration(minutes:86),1:const Duration(minutes:173)};
+    core.recovery.record(0);
+    expect(MediaIdentity.runtimeRejection(expected,decoded[0]!),isNotNull);
+    expect(core.next(rows:rows,current:0,fault:PlaybackFault.rejectedCandidate,manualSource:false),isNull);
+    expect(core.rejectIdentity(rows,0),isTrue);
+    expect(core.next(rows:rows,current:0,fault:PlaybackFault.internal,manualSource:false),isNull);
+    expect(core.next(rows:rows,current:0,fault:PlaybackFault.rejectedCandidate,manualSource:true),isNull);
+    final next=core.next(rows:rows,current:0,fault:PlaybackFault.rejectedCandidate,manualSource:false);
+    expect(next,1);
+    core.recovery.record(next!);
+    expect(MediaIdentity.runtimeRejection(expected,decoded[next]!),isNull);
+    expect(core.identityRejected(rows,0),isTrue);
+  });
+  test('rejected candidate recovery stops at budget and refuses ambiguous keys',(){
+    final core=PlaybackCore();
+    core.recovery.record(0);
+    expect(core.rejectIdentity(rows,0),isTrue);
+    expect(core.next(rows:[rows[0]],current:0,fault:PlaybackFault.rejectedCandidate,manualSource:false),isNull);
+    final duplicate=[rows[0],rows[1],{...rows[1],'index':2}];
+    expect(core.rejectIdentity(duplicate,1),isFalse);
+    expect(core.next(rows:duplicate,current:0,fault:PlaybackFault.rejectedCandidate,manualSource:false),isNull);
+    core.recovery.record(1);
+    core.rejectIdentity(rows,1);
+    core.recovery.record(2);
+    core.rejectIdentity(rows,2);
+    expect(core.next(rows:rows,current:2,fault:PlaybackFault.rejectedCandidate,manualSource:false),isNull);
   });
   test('common progress clock resets on pause and records first forward advance',(){
     final clock=PlaybackProgress();final start=DateTime(2026);

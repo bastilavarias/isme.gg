@@ -1,5 +1,5 @@
 /// Bounded recovery policy. No network/provider discovery is performed here.
-enum PlaybackFault { transient, incompatible, internal, unknown }
+enum PlaybackFault { transient, incompatible, internal, unknown, rejectedCandidate }
 
 class PlaybackFailure implements Exception {
   final PlaybackFault kind;
@@ -52,6 +52,9 @@ PlaybackFault classifyPlaybackError(Object error) {
 
 String? runtimeFailureMessage(Object error) {
   final text=error.toString().toLowerCase();
+  if(error is PlaybackFailure&&error.kind==PlaybackFault.rejectedCandidate){
+    return 'No duration-compatible video could be opened within the current playback attempts. The incorrect-duration video was blocked.';
+  }
   if(text.contains('movie runtime mismatch'))return 'This video does not match the expected movie duration. Choose another source.';
   if(text.contains('video duration unavailable'))return 'Unable to verify the video duration. Choose another source.';
   return null;
@@ -132,7 +135,8 @@ class RecoveryBudget {
       required Iterable<int> candidates, required bool manualSource}) {
     if (exhausted || fault == PlaybackFault.internal) return null;
     // Prefer an untried eligible candidate over spending the budget on the same failure.
-    // Explicitly selected media never switches automatically.
+    // Explicitly selected media never switches automatically. A verified
+    // rejectedCandidate is eligible only for a different, untried candidate.
     if (!manualSource) {
       for (final candidate in candidates) {
         if (candidate >= 0 && candidate != current && !_attempts.containsKey(candidate)) return candidate;

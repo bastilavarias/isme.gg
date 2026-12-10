@@ -209,6 +209,9 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     if(fault==PlaybackFault.transient)playbackCore.record(sources,source,successful:false);
     final next=!qualitySwitching&&fault!=null&&withinRecoveryDeadline?playbackCore.next(rows:sources,current:source,
       fault:fault,quality:requestedQuality,manualSource:explicitSource):null;
+    if(fault==PlaybackFault.rejectedCandidate){
+      debugPrint('IsmePlayback: identity-recovery rejectedIndex=$source nextIndex=${next??-1} candidates=${playbackCore.rank(sources,quality:requestedQuality).length} attempts=${recovery.total}');
+    }
     var cleaned=false;
     setState((){ready=false;activePlaybackSource=null;opening=true;status=next==null?'error':'recovering';
       message=next==null?reason:'Recovering playback…';});
@@ -349,7 +352,9 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
             if(rejection!=null){
               if(rejection=='Movie runtime mismatch'){
                 final rejected=state['selectedSource'];
-                if(rejected is int)playbackCore.rejectIdentity(sources,rejected);
+                if(rejected is int&&rejected==source&&playbackCore.rejectIdentity(sources,rejected)){
+                  throw PlaybackFailure(PlaybackFault.rejectedCandidate,rejection);
+                }
               }
               throw PlaybackFailure(PlaybackFault.internal,rejection);
             }

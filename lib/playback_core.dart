@@ -16,9 +16,11 @@ class PlaybackCore {
   // Identity failures are not transient network failures. Keep them out of
   // this player's selectable candidates without altering native snapshot indices.
   final _rejectedIdentityKeys=<String>{};
-  void rejectIdentity(Iterable<dynamic> rows,int index){
+  bool rejectIdentity(Iterable<dynamic> rows,int index){
     final key=sourceKey(rows,index);
-    if(key!=null)_rejectedIdentityKeys.add(key);
+    if(key==null||QualityChoice(null,index,key:key).indexIn(rows)!=index)return false;
+    _rejectedIdentityKeys.add(key);
+    return true;
   }
   bool identityRejected(Iterable<dynamic> rows,int index){
     final key=sourceKey(rows,index);
@@ -30,10 +32,17 @@ class PlaybackCore {
   void record(Iterable<dynamic> rows,int source,{required bool successful}) =>
     health.record(sourceKey(rows,source),successful:successful);
   int? next({required Iterable<dynamic> rows,required int current,required PlaybackFault fault,
-    required bool manualSource,String? quality,bool preserveQuality=false}) =>
-    recovery.next(current:current,fault:fault,manualSource:manualSource,
-      candidates:rank(rows,quality:quality,preserveQuality:preserveQuality)
-        .map((row)=>row['index']).whereType<int>());
+    required bool manualSource,String? quality,bool preserveQuality=false}) {
+    // Only an actual decoder mismatch tied to a quarantined candidate may
+    // recover. Never reinterpret an ambiguous index or a session/ID failure.
+    if(fault==PlaybackFault.rejectedCandidate&&!identityRejected(rows,current))return null;
+    final candidates=rank(rows,quality:quality,preserveQuality:preserveQuality)
+        .map((row)=>row['index']).whereType<int>().where((index){
+          final key=sourceKey(rows,index);
+          return key!=null&&QualityChoice(null,index,key:key).indexIn(rows)==index;
+        });
+    return recovery.next(current:current,fault:fault,manualSource:manualSource,candidates:candidates);
+  }
   int? nextForStorage({required Iterable<dynamic> rows,required int current,required int availableBytes,
     required bool manualSource,String? quality,bool preserveQuality=false}) =>
     recovery.nextForStorage(current:current,availableBytes:availableBytes,manualSource:manualSource,
