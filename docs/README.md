@@ -16,6 +16,7 @@ Use this index to find engineering documentation. Keep guides and test evidence 
 ## Architecture and design
 
 - [Design system](DESIGN.md)
+- [Offline DiceBear avatar assets](AVATAR_ASSETS.md)
 - [Playback engine v2](PLAYBACK_ENGINE_V2.md)
 - [Android playback v2](ANDROID_PLAYBACK_V2.md)
 - [Native Direct benchmarks](NATIVE_DIRECT_BENCHMARK.md)

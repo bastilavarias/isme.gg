@@ -32,6 +32,24 @@ jobs:
         run: |
           $pin = Get-Content toolchain.json -Raw | ConvertFrom-Json
           "flutter=$($pin.flutter)" >> $env:GITHUB_OUTPUT
+      - name: Ensure Flutter SDK extraction tools are available
+        shell: pwsh
+        run: |
+          $gitTools = Join-Path $env:ProgramFiles 'Git\usr\bin'
+          if (Test-Path (Join-Path $gitTools 'unzip.exe')) {
+            $env:PATH = "$gitTools;$env:PATH"
+            $gitTools >> $env:GITHUB_PATH
+          }
+          bash -c 'command -v unzip'
+          if ($LASTEXITCODE -ne 0) {
+            choco install unzip --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw 'unzip installation failed.' }
+            $chocoBin = Join-Path $env:ChocolateyInstall 'bin'
+            $env:PATH = "$chocoBin;$env:PATH"
+            $chocoBin >> $env:GITHUB_PATH
+          }
+          bash -c 'command -v unzip && unzip -v'
+          if ($LASTEXITCODE -ne 0) { throw 'Git Bash cannot locate unzip.' }
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ steps.sdk.outputs.flutter }}

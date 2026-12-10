@@ -11,7 +11,18 @@ class LocalProfile {
   static Future<void> markPending(SharedPreferences prefs)async{
     if(read(prefs)==null&&!await prefs.setBool(pendingKey,true))throw StateError('Unable to save setup state');
   }
-  static const avatars={'isme':'Isme','latte':'Latte','mocha':'Mocha','milo':'Milo'};
+  static const avatars={
+    'isme':'Isme','latte':'Latte','mocha':'Mocha','milo':'Milo',
+    'cat-1':'Cleo','cat-2':'Luna','cat-3':'Pepper','cat-4':'Mochi',
+    'pixel-1':'Nova','pixel-2':'Kai','pixel-3':'Rin','pixel-4':'Alex',
+  };
+  static const avatarGroups={
+    'Dogs':['isme','latte','mocha','milo'],
+    'Cats':['cat-1','cat-2','cat-3','cat-4'],
+    'Pixel Art':['pixel-1','pixel-2','pixel-3','pixel-4'],
+  };
+  static String groupFor(String id)=>avatarGroups.entries.firstWhere(
+    (entry)=>entry.value.contains(id),orElse:()=>avatarGroups.entries.first).key;
   final String id,name,avatar;
   const LocalProfile({required this.id,required this.name,required this.avatar});
   static String cleanName(String value){

@@ -43,6 +43,7 @@ class _ProfileSetupState extends State<ProfileSetup>{
   late final initial=LocalProfile.draft(widget.prefs);
   late final name=TextEditingController(text:initial.name=='Guest'?'':initial.name);
   late String avatar=initial.avatar;
+  late String avatarGroup=LocalProfile.groupFor(avatar);
   late String region=CatalogRegion.current(widget.prefs,localeCountry:WidgetsBinding.instance.platformDispatcher.locale.countryCode);
   final nameFocus=FocusNode(debugLabel:'Profile name');
   int step=0;
@@ -80,9 +81,15 @@ class _ProfileSetupState extends State<ProfileSetup>{
       decoration:const InputDecoration(labelText:'Your name (optional)',hintText:'Guest',border:OutlineInputBorder())),
     const SizedBox(height:18),
     const Text('Choose an avatar',style:TextStyle(fontWeight:FontWeight.w600)),
+    const SizedBox(height:8),
+    Wrap(spacing:8,runSpacing:4,alignment:WrapAlignment.center,children:[
+      for(final group in LocalProfile.avatarGroups.keys)
+        ChoiceChip(label:Text(group),selected:avatarGroup==group,
+          onSelected:saving?null:(_)=>setState(()=>avatarGroup=group)),
+    ]),
     const SizedBox(height:12),
     Wrap(alignment:WrapAlignment.center,spacing:8,runSpacing:8,children:[
-      for(final item in LocalProfile.avatars.entries)
+      for(final item in LocalProfile.avatars.entries.where((item)=>LocalProfile.avatarGroups[avatarGroup]!.contains(item.key)))
         OutlinedButton(key:ValueKey('avatar-${item.key}'),
           style:OutlinedButton.styleFrom(padding:const EdgeInsets.all(10),
             side:BorderSide(color:avatar==item.key?Theme.of(context).colorScheme.primary:Theme.of(context).dividerColor,width:avatar==item.key?2:1)),
@@ -140,7 +147,7 @@ class _TvNameDialogState extends State<_TvNameDialog>{
   @override void dispose(){controller.dispose();for(final key in keys)key.dispose();cancel.dispose();super.dispose();}
   void append(String ch){if(controller.text.runes.length+ch.runes.length<=24)controller.text+=ch;}
   void erase(){final runes=controller.text.runes.toList();if(runes.isNotEmpty)controller.text=String.fromCharCodes(runes.take(runes.length-1));}
-  void activate(int i){
+  void activateKey(int i){
     if(i<36)append(TvKeyboardGrid.letters[i]);
     else if(i==36)append(' ');
     else if(i==37)erase();
@@ -163,7 +170,7 @@ class _TvNameDialogState extends State<_TvNameDialog>{
   @override Widget build(BuildContext context)=>Shortcuts(shortcuts:_remoteShortcuts,child:AlertDialog(
     title:const Text('Your name'),
     content:SizedBox(width:350,height:(MediaQuery.sizeOf(context).height-180).clamp(240.0,400.0).toDouble(),
-      child:TvKeyboardGrid(controller:controller,keys:keys,onFocused:(_){},onPressed:activate,onKeyEvent:navigate,
+      child:TvKeyboardGrid(controller:controller,keys:keys,onFocused:(_){},onPressed:activateKey,onKeyEvent:navigate,
         placeholder:'Guest',fieldIcon:Icons.person_outline,actionLabel:'Done',actionIcon:Icons.check,keyPrefix:'profile-key')),
     actions:[
       TextButton(focusNode:cancel,onPressed:()=>Navigator.pop(context),child:const Text('Cancel')),

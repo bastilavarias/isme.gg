@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:ismegg/dicebear_avatar_assets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,6 +11,19 @@ import 'package:ismegg/profile_setup.dart';
 import 'package:ismegg/tv_keyboard.dart';
 
 void main(){
+  test('all avatar IDs map to small offline DiceBear PNGs',(){
+    expect(LocalProfile.avatars.keys.toSet(),diceBearAvatarPng.keys.toSet());
+    expect(LocalProfile.avatarGroups.values.expand((ids)=>ids).toSet(),LocalProfile.avatars.keys.toSet());
+    expect(diceBearAvatarPng.length,12);
+    for(final encoded in diceBearAvatarPng.values){
+      final bytes=base64Decode(encoded);
+      expect(bytes.take(8),[137,80,78,71,13,10,26,10]);
+      final header=ByteData.sublistView(bytes);
+      expect(header.getUint32(16),96);
+      expect(header.getUint32(20),96);
+      expect(bytes.length,lessThan(30000));
+    }
+  });
   test('profile persists, edits preserve ID and library, setup pending is cleared',()async{
     SharedPreferences.setMockInitialValues({'bookmarks-v1':'retained','isme-provider-country':'PH'});
     final prefs=await SharedPreferences.getInstance();
