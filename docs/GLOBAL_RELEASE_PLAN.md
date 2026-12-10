@@ -107,12 +107,12 @@ Acceptance gate P2-A: fresh install, skip/default, offline, persist across resta
 
 Owner reference: supplied Netflix_LoadTime.gif in conversation (visual behavior reference, not an asset to copy). Create an original lightweight tapered circular rotation in existing isme.gg brand orange; do not use Netflix red or proprietary assets.
 
-- [ ] Full-bleed pure black playback startup screen; centered orange animated tapered circular spinner and ONLY live connected peer count below it (e.g. 12 peers connected). No white box, border, card, frame, outline, shadow, container decoration, mascot, horizontal spinner/bar or descriptive phase/loading text.
+- [ ] Owner revision (2026-12-10): full-bleed pure black playback loading screen with exactly three centered elements in vertical order: (1) original lightweight orange animated tapered circular spinner, (2) concise description of the current playback phase, reusing the existing Android loadingCaption and Windows status messages where appropriate, (3) actual connected peer count (e.g. 12 peers connected). Keep existing descriptions for finding media, establishing a connection, preparing, checking, starting, buffering, retrying and closing. No white box, border, card, frame, outline, shadow, mascot, horizontal progress bar or percentage. Use readable restrained typography, with peer count visually secondary.
 - [ ] Read actual connected peer telemetry (not advertised seeds or invented counts); neutral unavailable state if not reported. Keep number synchronized with the active generation, reset stale counts and avoid excessive UI rebuilds.
 - [ ] Android phone, Android TV and Windows parity; cover slow startup and rebuffering as appropriate while preserving player interaction and existing full-screen/background/PiP behavior. Do not hide actionable error/retry/cancel states; normal loading is the minimal screen, errors are separate states.
 - [ ] Use lightweight animation, lifecycle disposal, reduced-motion fallback, accessibility announcement without excessive chatter. No media engine/scheduler changes needed for visual feature. Retain actual timings/diagnostics internally.
 
-Acceptance gate P2-B: visual screenshots/videos from all three platforms; no white container, mascot or descriptive copy; accurate live peer count; low-end TV animation performance; slow start, recovery, exit/back, error, rebuffer, background and lifecycle smoke tests.
+Acceptance gate P2-B: visual screenshots/videos from all three platforms; spinner, current status description and actual connected peer count in that order; no white container, mascot, progress bar or percentage; accurate active-generation peer telemetry (singular/plural and unavailable state); low-end TV animation performance; slow start, recovery, exit/back, error, rebuffer, background and lifecycle smoke tests. UI only, preserve accepted b14d217 playback behavior.
 
 ## 6. P3 — Cross-platform QA and global release
 
