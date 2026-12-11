@@ -75,6 +75,11 @@ void main(){
         'Movie file index unavailable','Movie file could not be identified unambiguously']){
         expect(reject(PlaybackCore(),{...state(),'error':reason}),isNotNull);
       }
+      // A raw reason is fatal until a validated, typed candidate is quarantined.
+      for(final reason in ['Movie file identity unverified','Movie release year mismatch',
+        'Movie file index unavailable','Movie file could not be identified unambiguously']){
+        expect(classifyPlaybackError(reason),PlaybackFault.internal);
+      }
       for(final reason in ['Unsafe torrent file path','Playback session mismatch','Episode identity mismatch',
         'Not enough free device storage for playback','Movie file identity unverified extra text']){
         expect(reject(PlaybackCore(),{...state(),'error':reason}),isNull);

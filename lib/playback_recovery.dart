@@ -22,6 +22,8 @@ PlaybackFault classifyPlaybackError(Object error) {
       text.contains('playback session mismatch') || text.contains('playback candidate identity mismatch') ||
       text.contains('playback source selection unavailable') || text.contains('media has not been released') ||
       text.contains('movie release year mismatch') || text.contains('movie identity unverified') ||
+      text.contains('movie file index unavailable') || text.contains('movie file could not be identified unambiguously') ||
+      text.contains('missing playback generation') || text.contains('invalid playback source key') ||
       text.contains('movie file identity unverified') || text.contains('movie metadata identity mismatch') ||
       text.contains('movie runtime mismatch') || text.contains('video duration unavailable') ||
       text.contains('media range response invalid') || text.contains('media range response too long') ||
