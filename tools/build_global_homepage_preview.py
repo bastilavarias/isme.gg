@@ -119,7 +119,7 @@ def make_html(sizes):
     def feature(key, label):
         return f'<figure class="feature-visual has-capture" data-capture="{key}"><a href="{src(key)}" aria-label="View {html.escape(label, quote=True)} screenshot">{img(key,label)}</a><figcaption>{html.escape(label)}</figcaption></figure>'
     page = replace_once(page, '<meta name="robots" content="index,follow">', '<meta name="robots" content="noindex,nofollow,noarchive">')
-    page = replace_once(page, '</head>', '<link rel="stylesheet" href="assets/global-preview.css?v=5">\n</head>')
+    page = replace_once(page, '</head>', '<link rel="stylesheet" href="assets/global-preview.css?v=8">\n</head>')
     page = replace_pattern(page, r'<div class="cinema-wall" aria-hidden="true">.*?</div>', '')
     page = replace_pattern(page, r'<div class="free-kicker">.*?</div>', '')
     page = replace_once(page, '<p>Discover stories from around the world. Make it yours with personal profiles, enjoy your favorite screen and take your library offline.</p>', '<p>A free, ad-free media player for Android, Android TV and Windows.</p>')
@@ -154,7 +154,15 @@ def make_html(sizes):
     page = page.replace('assets/isme-p2p-preview.jpg?v=2','assets/isme-global-preview.jpg?v=1').replace('isme.gg ad-free decentralized streaming and privacy by design, alongside the Android TV catalog','isme.gg across Android, Android TV and Windows')
     page = page.replace('assets/screenshots/tv-home.png?v=3',src("tv-home"))
     page = page.replace('<!-- Private concept derived from Hayase website (BUSL-1.1). Temporary artwork and simulated UI; no availability or affiliation implied. -->','<!-- Private global release screenshot review; no availability or affiliation implied. -->')
-    return simplify_sections(page, sizes)
+    page = simplify_sections(page, sizes)
+    page = replace_once(page, '<script defer src="assets/hero.js"></script>',
+        '<script defer src="assets/global-preview-motion.js?v=2"></script>')
+    page = replace_once(page, '</body>', """<dialog id="capture-inspector" aria-labelledby="capture-inspector-title">
+<div class="inspector-inner"><div class="inspector-header"><h2 id="capture-inspector-title">Screenshot</h2>
+<button class="inspector-close" type="button" aria-label="Close screenshot" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+<img alt=""></div></dialog>
+</body>""")
+    return page
 
 def build():
     manifest = json.loads((MEDIA / "capture-manifest.json").read_text(encoding="utf-8-sig"))
@@ -165,7 +173,8 @@ def build():
         shutil.copytree(ROOT / "web", staging)
         sizes = prepare_images(staging, manifest["captures"])
         (staging / "index.html").write_text(make_html(sizes), encoding="utf-8")
-        (staging / "assets/global-preview.css").write_text(CSS + SECTION_CSS, encoding="utf-8")
+        (staging / "assets/global-preview.css").write_text(CSS + SECTION_CSS + (ROOT / "tools/global_preview_motion.css").read_text(encoding="utf-8"), encoding="utf-8")
+        shutil.copyfile(ROOT / "tools/global_preview_motion.js", staging / "assets/global-preview-motion.js")
         shutil.copyfile(MEDIA / "facebook/link-preview.jpg", staging / "assets/isme-global-preview.jpg")
         (staging / "robots.txt").write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
         subprocess.run(["python3", str(ROOT / "tools/website_releases.py"), "--output", str(staging / "assets/releases.json")], check=True, timeout=180)

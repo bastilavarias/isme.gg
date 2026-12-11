@@ -27,7 +27,8 @@ class HeroPreviewTest(unittest.TestCase):
         sources = [attrs.get('data-src', '') for tag, attrs in parser.tags if tag == 'source']
         self.assertTrue(any('tv-hero.webm' in src for src in sources))
         self.assertTrue(any('tv-hero.mp4' in src for src in sources))
-        self.assertIn('src="assets/hero.js"', page)
+        self.assertIn('src="assets/global-preview-motion.js?v=2"', page)
+        self.assertNotIn('src="assets/hero.js"', page)
         self.assertIn('id="hero-motion"', page)
         self.assertNotIn('global-device-grid', page + CSS)
         for section in ('devices', 'android-tv', 'windows'):
@@ -60,6 +61,11 @@ class HeroPreviewTest(unittest.TestCase):
         self.assertEqual(page.count('class="catalog-more"'), 1)
         self.assertNotIn('class="feature-eyebrow"', page)
         self.assertNotIn('class="feature-chips"', page)
+        self.assertIn('<dialog id="capture-inspector" aria-labelledby="capture-inspector-title">', page)
+        self.assertIn('aria-label="Close screenshot"', page)
+        links = [attrs for tag, attrs in parser.tags if tag == 'a' and attrs.get('class') == 'capture-screen']
+        self.assertEqual(len(links), 14)
+        self.assertTrue(all(a.get('href', '').endswith('.webp') for a in links))
 
 
 if __name__ == '__main__':

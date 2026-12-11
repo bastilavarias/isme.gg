@@ -1,0 +1,30 @@
+/* Motion budget: one cinematic recording, brief input feedback, selective media entrances. */
+main a.capture-screen{cursor:zoom-in}
+main a.capture-screen img{transition:transform 240ms cubic-bezier(.16,1,.3,1)}
+@media(hover:hover) and (pointer:fine){
+  main a.capture-screen:hover img{transform:scale(1.025)}
+  .faq-list summary:hover,.catalog-more summary:hover,.download-details summary:hover{color:var(--fg)}
+}
+main a.capture-screen:active img{transform:scale(.99)}
+.faq-list summary,.catalog-more summary,.download-details summary{transition:color 150ms ease}
+.faq-list summary{min-height:24px}
+.catalog-more summary::before,.download-details summary::before{content:"";display:inline-block;width:8px;height:8px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin-right:9px;transition:transform 160ms ease}
+.catalog-more[open]>summary::before,.download-details[open]>summary::before{transform:rotate(45deg)}
+.inspector-open{overflow:hidden}
+#capture-inspector{padding:0;border:0;background:transparent;color:var(--fg);width:min(1100px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);overflow:auto;margin:auto}
+#capture-inspector::backdrop{background:rgba(0,0,0,.86)}
+#capture-inspector[open]::backdrop{animation:inspector-dim 220ms ease-out both}
+@keyframes inspector-dim{from{opacity:0}to{opacity:1}}
+.inspector-inner{display:flex;flex-direction:column;align-items:center;gap:12px;background:var(--bg);padding:16px;border-radius:12px}
+.inspector-header{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+.inspector-header h2{font-size:clamp(14px,2vw,18px);line-height:1.4;letter-spacing:0;margin:0}
+.inspector-close{min-width:44px;min-height:44px;border:1px solid var(--rule);border-radius:8px;background:var(--surface);color:var(--fg);display:grid;place-items:center;cursor:pointer}
+.inspector-close svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.inspector-close:focus-visible{outline:2px solid var(--ring);outline-offset:3px}
+.inspector-close:hover{border-color:var(--brand-accent)}
+#capture-inspector img{display:block;max-width:100%;max-height:calc(100dvh - 144px);width:auto;height:auto;object-fit:contain;border-radius:6px}
+@media(prefers-reduced-motion:reduce){
+  #capture-inspector[open]::backdrop{animation:none}
+  main a.capture-screen img,main a.capture-screen:hover img,main a.capture-screen:active img{transform:none;transition:none}
+  .catalog-more summary::before,.download-details summary::before{transition:none}
+}
