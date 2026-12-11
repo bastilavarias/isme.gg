@@ -37,7 +37,8 @@ void main() {
     expect(await engine.providerFor(movie),'Disney+');
     expect(engine.calls.length,2);
     expect(engine.calls.last['country'],'PH');
-    expect(engine.calls.last['token'],'example-token');
+    // Home provider badges are cache-only, even with a configured token.
+    expect(engine.calls.last['token'],'');
     expect(engine.calls.last['tmdbId'],123);
   });
   test('no platform data produces no pill',() async {
