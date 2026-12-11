@@ -31,6 +31,18 @@ void main(){
     await prefs.setString(AppPreferences.subtitleLanguageKey,'fil');
     expect(AppPreferences.subtitles(prefs),'fil');
   });
+  test('platform availability defaults to US and preserves explicit region choices',()async{
+    SharedPreferences.setMockInitialValues({});
+    final prefs=await SharedPreferences.getInstance();
+    final engine=NativeEngine();
+    addTearDown(engine.dispose);
+    expect(AppPreferences.region(prefs),'US');
+    expect(engine.providerCountry,'US');
+    await prefs.setString(AppPreferences.regionKey,'PH');
+    expect(AppPreferences.region(prefs),'PH');
+    await prefs.setString(AppPreferences.regionKey,'JP');
+    expect(AppPreferences.region(prefs),'JP');
+  });
   test('clear history leaves saved titles intact after restart',()async{
     SharedPreferences.setMockInitialValues({});
     final prefs=await SharedPreferences.getInstance();
@@ -55,7 +67,7 @@ void main(){
     await tester.pumpWidget(MaterialApp(theme:cinemaTheme(),home:SettingsPage(engine:engine,history:history)));
     final right=tester.getRect(find.byType(Switch).first).right;
     expect(right,greaterThan(360));
-    for(final value in ['English','Medium','Philippines']){
+    for(final value in ['English','Medium','United States']){
       await tester.scrollUntilVisible(find.text(value),100,scrollable:find.byType(Scrollable).first);
       await tester.ensureVisible(find.text(value));
       await tester.pumpAndSettle();

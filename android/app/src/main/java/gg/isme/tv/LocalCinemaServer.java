@@ -199,11 +199,11 @@ final class LocalCinemaServer {
             }
             if(path.equals("/api/platforms")&&method.equals("POST")){
                 JSONObject body=new JSONObject(new String(data,StandardCharsets.UTF_8));
-                sendJson(out,200,platforms.directory(body.optString("country","PH"),body.optString("token",""),body.optString("mode","normal")));return;
+                sendJson(out,200,platforms.directory(body.optString("country","US"),body.optString("token",""),body.optString("mode","normal")));return;
             }
             if(path.equals("/api/platform/catalog")&&method.equals("POST")){
                 JSONObject body=new JSONObject(new String(data,StandardCharsets.UTF_8));
-                sendJson(out,200,platforms.discover(body.optString("country","PH"),body.optString("ids",""),
+                sendJson(out,200,platforms.discover(body.optString("country","US"),body.optString("ids",""),
                     body.optString("kind","movie"),body.optString("row","popular"),body.optString("mode","normal"),body.optString("token","")));return;
             }
             if(path.equals("/api/platform/movie-id")&&method.equals("POST")){
