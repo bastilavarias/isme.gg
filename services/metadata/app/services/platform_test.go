@@ -20,7 +20,7 @@ func TestPlatformDirectoryAndCatalog(t *testing.T) {
 			if q.Get("watch_region") != "JP" {
 				t.Errorf("wrong directory region: %s", q.Get("watch_region"))
 			}
-			fmt.Fprint(w, `{"results":[{"provider_id":8,"provider_name":"Netflix","logo_path":"/netflix.png"},{"provider_id":99,"provider_name":"Unrelated"}]}`)
+			fmt.Fprint(w, `{"results":[{"provider_id":8,"provider_name":"Netflix","logo_path":"/netflix.png"},{"provider_id":99,"provider_name":"Unrelated"},{"provider_id":511,"provider_name":"iWant"},{"provider_id":158,"provider_name":"Viu"}]}`)
 		case "/discover/movie":
 			discoverCalls.Add(1)
 			if q.Get("watch_region") != "JP" || q.Get("with_watch_providers") != "8" || q.Get("with_watch_monetization_types") != "flatrate|free|ads" {
@@ -28,7 +28,7 @@ func TestPlatformDirectoryAndCatalog(t *testing.T) {
 			}
 			fmt.Fprint(w, `{"results":[{"id":123,"title":"Fixture title","release_date":"2024-01-01"},{"id":123,"title":"Duplicate"}]}`)
 		case "/movie/123/watch/providers":
-			fmt.Fprint(w, `{"id":123,"results":{"JP":{"rent":[{"provider_name":"Disney Plus"}],"flatrate":[{"provider_name":"Netflix"}]},"PH":{"flatrate":[{"provider_name":"Disney Plus"}]}}}`)
+			fmt.Fprint(w, `{"id":123,"results":{"JP":{"rent":[{"provider_name":"Disney Plus"}],"flatrate":[{"provider_name":"Netflix"},{"provider_name":"iWant"},{"provider_name":"Viu Premium"}]},"PH":{"flatrate":[{"provider_name":"Disney Plus"}]}}}`)
 		default:
 			t.Errorf("unexpected upstream %s", r.URL.Path)
 			w.WriteHeader(404)

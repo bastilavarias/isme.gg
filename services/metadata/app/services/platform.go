@@ -22,7 +22,7 @@ var platformAliases = map[string][]string{
 	"crunchyroll": {"crunchyroll"}, "hulu": {"hulu"},
 	"paramount": {"paramount plus", "paramount+", "paramount plus essential", "paramount plus premium", "paramount plus with showtime"},
 	"peacock":   {"peacock", "peacock premium", "peacock premium plus"},
-	"iwant":     {"iwant", "iwanttfc", "iwant tfc"}, "viu": {"viu", "viu premium"}, "iqiyi": {"iqiyi"},
+	"iqiyi":     {"iqiyi"},
 }
 
 func platformBrand(name string) string {
@@ -113,7 +113,7 @@ func providerID(v any) int {
 func (s *Service) directory(ctx context.Context, region string) (platformDirectory, error) {
 	// Shared cache across all platform shelves for this region, including
 	// concurrent cold fills. No per-shelf provider-directory fan-out.
-	key := "provider-directory-v1:" + s.mode + ":" + region
+	key := "provider-directory-v2:" + s.mode + ":" + region
 	decode := func(b []byte) (platformDirectory, error) {
 		var d platformDirectory
 		e := json.Unmarshal(b, &d)

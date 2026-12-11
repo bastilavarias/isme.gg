@@ -21,8 +21,6 @@ class PlatformBrand {
     PlatformBrand('hulu','Hulu',Color(0xFF10291E),['hulu']),
     PlatformBrand('paramount','Paramount+',Color(0xFF163B87),['paramount plus','paramount+','paramount plus essential','paramount plus premium','paramount plus with showtime']),
     PlatformBrand('peacock','Peacock',Color(0xFF242424),['peacock','peacock premium','peacock premium plus']),
-    PlatformBrand('iwant','iWant',Color(0xFF292340),['iwant','iwanttfc','iwant tfc']),
-    PlatformBrand('viu','Viu',Color(0xFF30291A),['viu','viu premium']),
     PlatformBrand('iqiyi','iQIYI',Color(0xFF142D21),['iqiyi']),
   ];
   List<WatchProvider> matches(List<WatchProvider> providers)=>providers.where((p)=>aliases.contains(p.name.trim().toLowerCase())).toList();
@@ -74,8 +72,23 @@ class PlatformRailState extends State<PlatformRail>{
     if(!mounted)return;
     cursor=i.clamp(0,nodes.length-1).toInt();
     nodes[cursor].requestFocus();
-    final ctx=nodes[cursor].context;
-    if(ctx!=null)Scrollable.ensureVisible(ctx,duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:220),alignmentPolicy:ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+    if(!widget.tv){
+      final ctx=nodes[cursor].context;
+      if(ctx!=null)Scrollable.ensureVisible(ctx,duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:220),alignmentPolicy:ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+    }
+  }
+  void _tileFocused(int i){
+    cursor=i;
+    if(!widget.tv)return;
+    final duration=MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:220);
+    // Reveal the rail vertically, independently of its horizontal viewport.
+    Scrollable.ensureVisible(context,duration:duration,alignmentPolicy:ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+    if(filtered&&i==0||!scroll.hasClients)return;
+    final object=nodes[i].context?.findRenderObject();
+    if(object==null||!object.attached)return;
+    // Explicit alignment works in both directions; keepVisibleAtEnd only
+    // advances right and leaves previously visited tiles clipped on the left.
+    scroll.position.ensureVisible(object,alignment:.5,duration:duration,curve:Curves.easeOutCubic);
   }
   KeyEventResult keys(FocusNode node,KeyEvent event){
     if(!widget.tv||event is! KeyDownEvent&&event is! KeyRepeatEvent)return KeyEventResult.ignored;
@@ -91,7 +104,7 @@ class PlatformRailState extends State<PlatformRail>{
     return Padding(padding:const EdgeInsets.only(right:10),
       child:SizedBox(width:i==0&&filtered?(tv?104:84):(tv?146:118),height:tv?88:74,
         child:RemoteTile(key:ValueKey('platform-${brand.key}'),focusNode:nodes[i],label:brand.name,animateFocus:true,
-          onFocused:(){cursor=i;},onPressed:()=>widget.onSelected(brand),
+          revealOnFocus:!tv,onFocused:()=>_tileFocused(i),onPressed:()=>widget.onSelected(brand),
           child:_BrandCard(brand:brand,logo:brand.logo(widget.providers),selected:widget.selected.key==brand.key))));
   }
   @override Widget build(BuildContext context){
@@ -114,7 +127,7 @@ class PlatformRailState extends State<PlatformRail>{
 class _BrandCard extends StatelessWidget{
   final PlatformBrand brand;final String logo;final bool selected;
   const _BrandCard({required this.brand,required this.logo,required this.selected});
-  static const _wordmarks={'netflix','disney','prime','crunchyroll','hulu','viu'};
+  static const _wordmarks={'netflix','disney','prime','crunchyroll','hulu'};
   @override Widget build(BuildContext context){
     final bytes=bundledPlatformLogo(brand.key);
     final wide=_wordmarks.contains(brand.key);

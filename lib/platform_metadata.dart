@@ -85,7 +85,7 @@ class PlatformMetadata {
     if(data['kind']!=query['kind'])throw const FormatException('Platform type mismatch');
     if(path=='/v1/platform/availability'){
       if(data['id']!=int.tryParse(query['id']??'')||data['brands'] is! List||
-          (data['brands'] as List).any((b)=>!PlatformBrand.brands.skip(1).any((brand)=>brand.key==b))){
+          (data['brands'] as List).any((b)=>!const {'iwant','viu'}.contains(b)&&!PlatformBrand.brands.skip(1).any((brand)=>brand.key==b))){
         throw const FormatException('Availability identity mismatch');
       }
       return;
