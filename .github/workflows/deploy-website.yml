@@ -24,8 +24,30 @@ concurrency:
   group: isme-website
   cancel-in-progress: false
 jobs:
-  build:
+  release-gate:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.check.outputs.published }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Keep existing website until the app version is public
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(python3 -c 'import re; print(re.search(r"^version: ([0-9.]+)\+",open("pubspec.yaml").read(),re.M).group(1))')"
+          if gh release view "v$version" --json isDraft,isPrerelease --jq 'if .isDraft or .isPrerelease then "false" else "true" end' | grep -qx true; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "Keeping existing public website until v$version is published."
+          fi
+  build:
+    needs: release-gate
+    if: needs.release-gate.outputs.published == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

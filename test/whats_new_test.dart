@@ -8,6 +8,25 @@ import 'package:ismegg/design.dart';
 import 'package:ismegg/whats_new/whats_new_controller.dart';
 
 void main(){
+  for(final size in [const Size(390,844),const Size(960,540)]){
+    testWidgets('v0.6.0 global release notice and acknowledgement at $size',(t)async{
+      final p=await open(t,version:'0.6.0',code:41,size:size,saved:{
+        WhatsNewController.acknowledgedKey:40,AppPreferences.nativeDirectKey:false,
+      });
+      expect(find.text('Your cinema. Your world.'),findsOneWidget);
+      expect(find.text('Important upgrade notice'),findsOneWidget);
+      final button=find.text('Continue to isme.gg');
+      expect(button.hitTestable(),findsOneWidget);
+      if(size.width>600){await t.sendKeyEvent(LogicalKeyboardKey.select);}
+      else{await t.tap(button);}
+      await t.pumpAndSettle();
+      expect(p.getInt(WhatsNewController.acknowledgedKey),41);
+      expect(AppPreferences.nativeDirect(p),isFalse);
+      expect(find.byType(AlertDialog),findsNothing);
+      await t.tap(find.text('Open release'));await t.pumpAndSettle();
+      expect(find.byType(AlertDialog),findsNothing);
+    });
+  }
   test('only registered, unacknowledged builds are eligible',()async{
     SharedPreferences.setMockInitialValues({});
     final p=await SharedPreferences.getInstance();

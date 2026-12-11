@@ -96,6 +96,7 @@ jobs:
           SIGNER_SHA256: ${{ vars.ISME_SIGNER_SHA256 }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          ISME_METADATA_BASE_URL: ${{ vars.ISME_METADATA_BASE_URL }}
           PUBLISH_RELEASE: ${{ inputs.publish }}
           VERSION: ${{ inputs.version }}
           CODE: ${{ inputs.version_code }}
@@ -111,7 +112,8 @@ jobs:
           test -n "$KEYSTORE_BASE64"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ISME_KEYSTORE_PATH"
           unset KEYSTORE_BASE64
-          flutter build apk --release --no-pub --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$CODE"
+          test -n "$ISME_METADATA_BASE_URL"
+          flutter build apk --release --no-pub --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$CODE" --dart-define="ISME_METADATA_BASE_URL=$ISME_METADATA_BASE_URL"
           python3 tools/check_toolchain.py --clean
           apk=build/app/outputs/flutter-apk/app-release.apk
           python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert not any(n.endswith("/libmpv.so") for n in z.namelist()), "Retired libmpv decoder bundled in Android release"' "$apk"
