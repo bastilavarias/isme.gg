@@ -1,6 +1,6 @@
 # isme.gg
 
-> A free, ad-free media app for Android, Android TV and Windows. Browse movies, Filipino cinema, TV series, anime and K-drama, and play media you have permission to watch. Watch history and playback settings stay on your device.
+> A free, ad-free media app for Android, Android TV and Windows. Browse movies, Filipino cinema, TV series, anime and K-drama, and play media you have permission to watch. Watch history, profiles and playback settings stay on your device. Discover global and regional catalogs, filter by platform, and play completed authorized downloads offline on Android mobile and Windows (not Android TV).
 
 ## Information
 - [Website](https://bastilavarias.github.io/isme.gg/): product features, supported device targets and category overview.

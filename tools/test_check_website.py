@@ -99,6 +99,17 @@ class WebsiteValidationTest(unittest.TestCase):
         workflow = (web.parent / ".github/workflows/deploy-website.yml").read_text(encoding="utf-8")
         self.assertIn("consumer.css", workflow)
 
+    def test_global_release_features_have_truthful_platform_scope(self):
+        web = Path(__file__).resolve().parents[1] / "web"
+        html = (web / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<html lang="en"', html)
+        self.assertIn('Your cinema.', html)
+        for section in ('offline', 'profiles', 'regions'):
+            self.assertIn(f'id="{section}"', html)
+        self.assertIn('Offline downloads are not supported on Android TV.', html)
+        self.assertIn('No cloud account required.', html)
+        self.assertIn('Availability varies by title and region.', html)
+
     def test_public_pages_share_navigation_and_layout(self):
         web = Path(__file__).resolve().parents[1] / "web"
         base = "https://bastilavarias.github.io/isme.gg/"

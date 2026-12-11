@@ -29,6 +29,38 @@
 .release-changelog>summary{font-weight:800;cursor:pointer}
 .release-changelog[open]>summary{margin-bottom:18px}
 .sticky-download{display:none}
+/* Global-release refresh. These feature illustrations are editorial graphics,
+   not simulated app UI. Replace them with verified captures when supplied. */
+.hero.hero-download{overflow:hidden;isolation:isolate}
+.cinema-wall{position:absolute;z-index:-2;inset:-25% -7% -22%;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;transform:rotate(-8deg) scale(1.08);opacity:.25;pointer-events:none}
+.cinema-wall img{width:100%;height:100%;object-fit:cover;border-radius:12px;min-width:0}
+.hero.hero-download::before{display:block;z-index:-1;background:linear-gradient(180deg,color-mix(in srgb,var(--bg) 45%,transparent),var(--bg) 93%),radial-gradient(ellipse at center,var(--bg) 5%,transparent 100%)}
+.hero.hero-download h1{font-size:clamp(48px,7.5vw,96px);line-height:1.02;letter-spacing:-.055em}
+.feature-eyebrow{color:var(--brand-accent);font-weight:900;font-size:12px;letter-spacing:.09em;text-transform:uppercase;margin-bottom:14px}
+.release-features .section-head .feature-eyebrow{margin-top:0}
+.feature-story{padding:40px 0;border-top:1px solid var(--rule)}
+.feature-story:last-child{padding-bottom:0}
+.feature-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.feature-chips span{border:1px solid var(--rule);border-radius:100px;padding:6px 11px;color:var(--muted);font-size:13px;font-weight:700}
+.feature-visual{min-height:300px;min-width:0;border-radius:16px;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:16px;padding:28px;background:#191b1e;color:#f6f3ef;border:1px solid #ffffff20;text-align:center}
+.offline-art{background:radial-gradient(ellipse at 50% 28%,#5b3223,#1b191a 67%)}
+.profiles-art{background:radial-gradient(ellipse at 50% 28%,#4d394b,#1b191e 67%)}
+.regions-art{background:radial-gradient(ellipse at 50% 28%,#244b4b,#151c1e 67%)}
+.feature-visual>svg{width:100px;height:100px;fill:none;stroke:#ffa46b;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;background:#ef70371c;border:1px solid #ef703755;border-radius:24px;padding:10px}
+.feature-visual strong{font-size:clamp(21px,3vw,31px);line-height:1.15;letter-spacing:-.035em}
+.feature-visual figcaption{color:#c3bfc0;font-size:13px}
+.profile-motif,.region-motif{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.profile-motif span{width:clamp(58px,8vw,88px);aspect-ratio:1;display:grid;place-items:center;border-radius:16px;background:#845347;color:#f9d8a9}
+.profile-motif span:nth-child(2){background:#416971;color:#c0f0e3}.profile-motif span:nth-child(3){background:#70558c;color:#ead6fb}
+.profile-motif svg{width:75%;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;fill:none}
+.region-motif{max-width:420px;gap:8px}
+.region-motif span{font-size:11px;font-weight:800;letter-spacing:.08em;padding:9px 13px;border:1px solid #ffffff35;border-radius:100px;color:#e5f2f1;background:#ffffff0b}
+.region-motif span:first-child{background:#ffa46b;color:#241914;border-color:#ffa46b}
+.feature-visual.has-capture{padding:12px;justify-content:flex-start;gap:12px;min-height:0;background:var(--screen)}
+.feature-visual.has-capture img{display:block;width:100%;max-height:520px;object-fit:contain;border-radius:8px}
+@media(max-width:900px){.feature-story{padding:30px 0}.feature-visual{min-height:260px}.cinema-wall{grid-template-columns:repeat(5,minmax(0,1fr));inset:-10% -38% -10%}}
+@media(max-width:600px){.hero.hero-download h1{font-size:clamp(43px,10vw,62px)}.cinema-wall{opacity:.21;inset:-8% -70% 0}.feature-story{gap:20px}.feature-visual{min-height:230px;padding:22px 16px}.feature-visual>svg{width:76px;height:76px}}
+
 @media(max-width:600px){
  .hero.hero-download{padding:36px 18px 26px}
  .hero-downloads .actions{display:grid;grid-template-columns:minmax(0,1fr);max-width:400px;margin-inline:auto}
