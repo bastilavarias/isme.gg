@@ -44,6 +44,23 @@ class HeroPreviewTest(unittest.TestCase):
             self.assertEqual(page.count(f'id="{key}"'), 1)
         self.assertIn('Private global release preview', page)
 
+    def test_distilled_sections_preserve_capture_and_navigation(self):
+        page = make_html({key: (1080, 1920) for key in SHOTS})
+        parser = PreviewParser()
+        parser.feed(page)
+        for tag, attrs in parser.tags:
+            if tag == 'section':
+                self.assertNotIn('rule', attrs.get('class', '').split())
+        for key in (*SHOTS, 'player', 'offline'):
+            self.assertIn(f'assets/screenshots/global/{key}.webp', page)
+        self.assertIn('Attack on Titan season 3 episode 7', page)
+        self.assertNotIn('src="assets/screenshots/player-showcase.png', page)
+        self.assertIn('Publication rights remain pending', page)
+        self.assertIn('Download confirmation', page)
+        self.assertEqual(page.count('class="catalog-more"'), 1)
+        self.assertNotIn('class="feature-eyebrow"', page)
+        self.assertNotIn('class="feature-chips"', page)
+
 
 if __name__ == '__main__':
     unittest.main()

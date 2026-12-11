@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 from check_website import check_site
+from global_homepage_sections import SECTION_CSS, simplify_sections, REVIEW_SHOTS
 
 ROOT = Path(__file__).resolve().parents[1]
 MEDIA = ROOT / "release-media"
@@ -95,6 +96,14 @@ def prepare_images(site, captures):
         run("convert", str(src), "-strip", "-resize", "1920x1920>", "-quality", "82", str(dest))
         sizes[key] = tuple(map(int, run("identify", "-format", "%w %h", str(dest)).split()))
         print(f"{key}: {sizes[key][0]}x{sizes[key][1]}, {dest.stat().st_size:,} bytes")
+    # Owner-supplied supplemental review captures are not registered originals.
+    # Keep them private and do not change the capture manifest or rights status.
+    for key, filename in REVIEW_SHOTS.items():
+        src = MEDIA / "diagnostics" / filename
+        dest = folder / f"{key}.webp"
+        run("convert", str(src), "-strip", "-resize", "1920x1920>", "-quality", "82", str(dest))
+        sizes[key] = tuple(map(int, run("identify", "-format", "%w %h", str(dest)).split()))
+        print(f"{key}: supplemental review, {sizes[key]}, {dest.stat().st_size:,} bytes")
     return sizes
 
 def make_html(sizes):
@@ -110,7 +119,7 @@ def make_html(sizes):
     def feature(key, label):
         return f'<figure class="feature-visual has-capture" data-capture="{key}"><a href="{src(key)}" aria-label="View {html.escape(label, quote=True)} screenshot">{img(key,label)}</a><figcaption>{html.escape(label)}</figcaption></figure>'
     page = replace_once(page, '<meta name="robots" content="index,follow">', '<meta name="robots" content="noindex,nofollow,noarchive">')
-    page = replace_once(page, '</head>', '<link rel="stylesheet" href="assets/global-preview.css?v=3">\n</head>')
+    page = replace_once(page, '</head>', '<link rel="stylesheet" href="assets/global-preview.css?v=5">\n</head>')
     page = replace_pattern(page, r'<div class="cinema-wall" aria-hidden="true">.*?</div>', '')
     page = replace_pattern(page, r'<div class="free-kicker">.*?</div>', '')
     page = replace_once(page, '<p>Discover stories from around the world. Make it yours with personal profiles, enjoy your favorite screen and take your library offline.</p>', '<p>A free, ad-free media player for Android, Android TV and Windows.</p>')
@@ -145,7 +154,7 @@ def make_html(sizes):
     page = page.replace('assets/isme-p2p-preview.jpg?v=2','assets/isme-global-preview.jpg?v=1').replace('isme.gg ad-free decentralized streaming and privacy by design, alongside the Android TV catalog','isme.gg across Android, Android TV and Windows')
     page = page.replace('assets/screenshots/tv-home.png?v=3',src("tv-home"))
     page = page.replace('<!-- Private concept derived from Hayase website (BUSL-1.1). Temporary artwork and simulated UI; no availability or affiliation implied. -->','<!-- Private global release screenshot review; no availability or affiliation implied. -->')
-    return page
+    return simplify_sections(page, sizes)
 
 def build():
     manifest = json.loads((MEDIA / "capture-manifest.json").read_text(encoding="utf-8-sig"))
@@ -156,7 +165,7 @@ def build():
         shutil.copytree(ROOT / "web", staging)
         sizes = prepare_images(staging, manifest["captures"])
         (staging / "index.html").write_text(make_html(sizes), encoding="utf-8")
-        (staging / "assets/global-preview.css").write_text(CSS, encoding="utf-8")
+        (staging / "assets/global-preview.css").write_text(CSS + SECTION_CSS, encoding="utf-8")
         shutil.copyfile(MEDIA / "facebook/link-preview.jpg", staging / "assets/isme-global-preview.jpg")
         (staging / "robots.txt").write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
         subprocess.run(["python3", str(ROOT / "tools/website_releases.py"), "--output", str(staging / "assets/releases.json")], check=True, timeout=180)
