@@ -504,7 +504,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     final nativeType=identifier(nativeState['failureType']);
     final type=nativeType=='unknown'?identifier(e.runtimeType.toString()):nativeType;
     lastFailureDetail='$detail; stage=$stage; type=$type; selectedBytes=${number(storage is Map?storage['selectedBytes']:null)}; freeBytes=${number(storage is Map?storage['usableBytes']:null)}; reserveBytes=${number(storage is Map?storage['reserveBytes']:null)}; metadataMs=${number(timings is Map?timings['metadataMs']:null)}';
-    if(kDebugMode)debugPrint('IsmePlayback: transport=$transport fastStartup=$fastStartup phase=$phase category=$lastFault attempt=${recovery.total} elapsedMs=${startupClock.elapsedMilliseconds} $lastFailureDetail');
+    if(_performanceDiagnostics)debugPrint('IsmePlayback: failure transport=$transport fastStartup=$fastStartup phase=$phase category=$lastFault attempt=${recovery.total} elapsedMs=${startupClock.elapsedMilliseconds} $lastFailureDetail');
   }
   Future<void> start({int index=0,bool resetBudget=true,bool manual=false}) async {
     if(closed||!mounted)return;
@@ -572,6 +572,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
               availableBytes:(storage['availableBytes'] as num?)?.toInt()??0,
               quality:requestedQuality,preserveQuality:preserveSourceQuality,manualSource:manualSelection):nextSource(fault))
           :null;
+        if(_performanceDiagnostics){
+          debugPrint('IsmePlayback: recovery category=${fault.name} currentIndex=$source nextIndex=${next??-1} candidates=${sources.length} manual=$manualSelection qualitySwitching=$qualitySwitching budgetExhausted=${recovery.exhausted} deadlineReached=${!DateTime.now().isBefore(overall)}');
+        }
         if(fault==PlaybackFault.rejectedCandidate&&_performanceDiagnostics){
           debugPrint('IsmePlayback: identity-recovery rejectedIndex=$source nextIndex=${next??-1} candidates=${playbackCore.rank(sources,quality:requestedQuality,preserveQuality:preserveSourceQuality).length} attempts=${recovery.total}');
         }
@@ -615,6 +618,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       final state=await cancellable<Map<String,dynamic>>(widget.engine.status(),cancel);
       if(!active(n))return;
       if(!MediaIdentity.sessionFor(state,_movie.id,nativeGeneration)){
+        if(_performanceDiagnostics)debugPrint('IsmePlayback: session-check idMatches=${state['id']==_movie.id} generationMatches=${state['generation']==nativeGeneration}');
         throw const PlaybackFailure(PlaybackFault.internal,'Playback session mismatch');
       }
       nativeState=state;
@@ -1529,7 +1533,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         if(busy||leaving)loadingView(caption:loadingCaption),
         if(error!=null&&!leaving)Center(child:Padding(padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
           PlaybackMascot(pose:IsmePlaybackPose.failed,size:(MediaQuery.sizeOf(context).height*.22).clamp(48.0,120.0).toDouble()),
-          Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:playbackCore.identityRejected(sources,source)?null:()=>start(index:source,manual:explicitSource),child:const Text('Retry')),
+          Text(error!,textAlign:TextAlign.center),
+          if(_performanceDiagnostics&&lastFailureDetail!=null)Padding(padding:const EdgeInsets.only(top:8),
+            child:Text(lastFailureDetail!.split(';').take(3).join(';'),textAlign:TextAlign.center,style:const TextStyle(fontSize:12,color:Colors.white70))),
+          const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:playbackCore.identityRejected(sources,source)?null:()=>start(index:source,manual:explicitSource),child:const Text('Retry')),
           if(sources.length>1)TextButton(focusNode:otherSourceFocus,onPressed:chooseSource,child:const Text('Other source'))
         ]))),
         if(c!=null&&!leaving&&!_inPip)ValueListenableBuilder<VideoPlayerValue>(valueListenable:c,builder:(_,v,__){

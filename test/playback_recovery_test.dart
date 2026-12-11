@@ -71,6 +71,11 @@ void main() {
     expect(safePlaybackDetail('HTTP 403 https://example.com/private?token=secret'),'HTTP 403');
     expect(safePlaybackDetail('unknown https://example.com/private?token=secret'),
       'Unrecognized error (details withheld)');
+    expect(safePlaybackDetail('Previous playback cache cleanup failed /private/path'),
+      'previous playback cache cleanup failed');
+    expect(safePlaybackDetail('Missing playback generation https://example.com/private?token=secret'),
+      'missing playback generation');
+    expect(safePlaybackDetail('Unsupported media ID imdb:tt1234567'), 'unsupported media id');
   });
   test('only recent native timeout evidence clarifies unknown errors', () {
     expect(classifyWithNativeTimeout('Source error', 500), PlaybackFault.transient);
