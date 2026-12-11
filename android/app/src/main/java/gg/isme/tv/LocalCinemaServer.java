@@ -286,11 +286,11 @@ final class LocalCinemaServer {
                     sendJson(out,422,new JSONObject().put("error","Invalid playback source key"));return;
                 }
                 subtitles.reset();
-                torrents.start(id, body.optString("title", id), body.optInt("sourceIndex", 0), magnet,episodeKey,
+                long generation = torrents.start(id, body.optString("title", id), body.optInt("sourceIndex", 0), magnet,episodeKey,
                     body.optBoolean("fastStartup", false),
                     body.optBoolean("adaptiveBuffering", false),body.optString("year",""),
                     body.optBoolean("refreshSourceOrder",false)&&magnet.isEmpty()?mobileQualityPolicy():null,sourceKey,"");
-                sendJson(out, 202, new JSONObject().put("status", "loading")); return;
+                sendJson(out, 202, new JSONObject().put("status", "loading").put("generation", generation)); return;
             }
             if (path.equals("/api/stop") && method.equals("POST")) {
                 torrents.stop();

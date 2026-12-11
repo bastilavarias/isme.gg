@@ -263,16 +263,30 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       }
       if(!mounted||gen!=generation)return;
       final current=engine!;
-      await current.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,'year':widget.movie.year,
+      final key=sourceKey(sources,index);
+      if(playbackCore.identityRejected(sources,index))throw const PlaybackFailure(PlaybackFault.internal,'Movie file identity unverified');
+      if((sources.isNotEmpty||index!=0)&&key==null)throw const PlaybackFailure(PlaybackFault.internal,'Playback source selection unavailable');
+      final startedSession=await current.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,'year':widget.movie.year,
         'source':index,'episode':activeEpisode,
-        if(sourceKey(sources,index) case final String key)'offlineKey':key});
+        if(key!=null)'offlineKey':key});
       if(!mounted||gen!=generation)return;
+      final nativeGeneration=startedSession['generation'];
+      if(nativeGeneration is! int)throw StateError('Missing playback generation');
       final started=Stopwatch()..start();
       // One request at a time; no overlapping Timer callbacks during source changes.
       while(mounted&&gen==generation){
         final state=await current.request('/api/state');
         if(!mounted||gen!=generation)return;
+        if(!MediaIdentity.sessionFor(state,widget.movie.id,nativeGeneration)){
+          await fail(gen,'Playback session mismatch. Retry this title.');
+          return;
+        }
         final phase=state['status']?.toString()??'loading';
+        if(phase!='error'&&state['sources'] is List&&(state['sources'] as List).isNotEmpty&&
+            !MediaIdentity.resolvedFor(state,widget.movie.id,expectedEpisode:activeEpisode)){
+          await fail(gen,'Playback candidate identity mismatch. Retry this title.');
+          return;
+        }
         setState((){
           latestMetrics=state;
           status=phase;message=resetBudget?(state['message']?.toString()??'Preparing playback'):'Recovering playback…';
@@ -281,7 +295,11 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           percent=((state['progress'] as num?)?.toInt()??0).clamp(0,100).toInt();
         });
         if(phase=='error'||phase=='idle'){
-          await fail(gen,'Source stopped. Retry or choose another.',cause:phase=='error'?state['error']?.toString():null);
+          final rejected=phase=='error'&&activeEpisode.isEmpty
+              ?playbackCore.rejectMetadataCandidate(state,mediaId:widget.movie.id,
+                generation:nativeGeneration,index:index,requestedKey:key,manualMagnet:false):null;
+          await fail(gen,rejected==null?'Source stopped. Retry or choose another.':runtimeFailureMessage(rejected)!,
+            cause:rejected??(phase=='error'?state['error']?.toString():null));
           return;
         }
         if(started.elapsed>const Duration(minutes:2)||!withinRecoveryDeadline){
@@ -410,9 +428,11 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       details:activePlaybackSource?.details(player.state.width,player.state.height)??''));}
     finally{settingsOpen=false;}
     if(!mounted||gen!=generation||choice==null)return;
+    final selected=choice.indexIn(sources);
+    if(selected==null||playbackCore.identityRejected(sources,selected))return;
     final changed=requestedQuality!=choice.quality||explicitSource!=choice.exact;
     requestedQuality=choice.quality;
-    if(changed||!ready||choice.index!=activePlaybackSource?.index)await begin(choice.index,manual:choice.exact);
+    if(changed||!ready||selected!=activePlaybackSource?.index)await begin(selected,manual:choice.exact);
   }
   Future<void> showSettings()async{
     if(opening||settingsOpen)return;
@@ -505,7 +525,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
         ],
         if(status=='error')...[
           const SizedBox(height:16),
-          FilledButton(onPressed:opening?null:()=>unawaited(begin(source,manual:explicitSource)),child:const Text('Retry')),
+          FilledButton(onPressed:opening||playbackCore.identityRejected(sources,source)?null:()=>unawaited(begin(source,manual:explicitSource)),child:const Text('Retry')),
           if(sources.length>1)TextButton(onPressed:opening?null:()=>unawaited(chooseQuality()),child:const Text('Choose quality or source')),
         ],
         TextButton(onPressed:()=>Navigator.pop(context),child:const Text('Back to library')),

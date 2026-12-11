@@ -8,6 +8,10 @@ import java.util.regex.Pattern;
 /** Reject only explicit, contradictory release-year evidence. A filename
  * is not an authoritative media ID; unknown years are not invented. */
 final class MediaFileIdentity {
+    /** Explicit, candidate-local rejection; never used for session or path failures. */
+    static final class CandidateIdentityFailure extends java.io.IOException {
+        CandidateIdentityFailure(String reason) { super(reason); }
+    }
     private static final Pattern EPISODE_TAG = Pattern.compile(
         "(?i)(?<![a-z0-9])(?:s([0-9]{1,5})[ ._-]*e([0-9]{1,5})|([0-9]{1,5})x([0-9]{1,5}))(?![a-z0-9])");
     private static final Pattern EPISODE_SPAN = Pattern.compile(

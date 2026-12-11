@@ -34,9 +34,17 @@ class MediaIdentity {
     return left == null || right == null || left == right;
   }
 
+  /// Bind native results to the exact start request, including error results.
+  static bool sessionFor(Map<String,dynamic> state,String expectedId,int generation)=>
+      state['id']==expectedId&&state['generation']==generation;
+
   static bool readyFor(Map<String, dynamic> state, String expectedId,
-      {String expectedEpisode = '', bool manual = false}) {
-    if (state['status'] != 'ready' || state['id'] != expectedId) return false;
+      {String expectedEpisode = '', bool manual = false}) =>
+      state['status']=='ready'&&resolvedFor(state,expectedId,expectedEpisode:expectedEpisode,manual:manual);
+
+  static bool resolvedFor(Map<String,dynamic> state,String expectedId,
+      {String expectedEpisode='',bool manual=false}) {
+    if(state['id']!=expectedId)return false;
     if (manual) return true;
     final expected = expectedEpisode.isNotEmpty ? expectedEpisode : imdb(expectedId);
     if (expected == null) {

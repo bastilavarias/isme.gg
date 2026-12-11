@@ -44,6 +44,8 @@ final class TorrentEngine {
     private long fileOffset;
     private long movieLength;
     private String currentId = "";
+    private long statusGeneration;
+    private String statusId = "";
     private String title = "";
     private String expectedYear = "";
     private String imdbId = "";
@@ -163,7 +165,7 @@ final class TorrentEngine {
     void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year) {
         start(id,name,sourceIndex,directMagnet,episodeKey,fastStart,adaptive,year,"","");
     }
-    void start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year,String offlineKey,String offlineIdentity) {
+    long start(String id, String name, int sourceIndex, String directMagnet, String episodeKey, boolean fastStart, boolean adaptive, String year,String offlineKey,String offlineIdentity) {
         final long token;
         final String lookupKey = episodeKey.isEmpty() ? id : episodeKey;
         final List<MediaCatalog.Source> prior;
@@ -182,6 +184,8 @@ final class TorrentEngine {
             }else{discardPreparationLocked();warmed=null;}
             stopLocked();
             token = ++sequence;
+            statusGeneration = token;
+            statusId = id;
             fastStartup = fastStart;
             adaptiveBuffering = adaptive;
             directReadMaxWaitMs = 0;
@@ -260,6 +264,7 @@ final class TorrentEngine {
                 }
             }
         }, "isme-torrent-start").start();
+        return token;
     }
 
     JSONObject state() throws Exception {
@@ -287,7 +292,8 @@ final class TorrentEngine {
                     message = "Ready to stream from peers";
                 }
             }
-            JSONObject data = new JSONObject().put("id", currentId).put("title", title)
+            JSONObject data = new JSONObject().put("id", "error".equals(status) ? statusId : currentId)
+                .put("generation", "error".equals(status) ? statusGeneration : sequence).put("title", title)
                 .put("status", status).put("message", message)
                 .put("selectedSource", selectedSource)
                 .put("directReadMaxWaitMs", directReadMaxWaitMs)
@@ -332,7 +338,10 @@ final class TorrentEngine {
         int playable=0;
         boolean episodic=imdbId.contains(":");
         int exactIndex=choices.get(selectedSource).fileIndex;
-        if(exactIndex>=files.numFiles())throw new IOException(episodic?"Episode file index unavailable":"Movie file index unavailable");
+        if(exactIndex>=files.numFiles()){
+            if(episodic)throw new IOException("Episode file index unavailable");
+            throw new MediaFileIdentity.CandidateIdentityFailure("Movie file index unavailable");
+        }
         for (int i = 0; i < files.numFiles(); i++) {
             String filename = files.fileName(i).toLowerCase(Locale.ROOT);
             if (!filename.matches(".*\\.(mp4|m4v|webm|mkv|mov)$")) continue;
@@ -343,14 +352,16 @@ final class TorrentEngine {
                 picked = i;
             }
         }
-        if(exactIndex<0&&playable!=1)
-            throw new IOException(episodic?"Episode file could not be identified unambiguously":"Movie file could not be identified unambiguously");
+        if(exactIndex<0&&playable!=1){
+            if(episodic)throw new IOException("Episode file could not be identified unambiguously");
+            throw new MediaFileIdentity.CandidateIdentityFailure("Movie file could not be identified unambiguously");
+        }
         if (picked < 0) throw new IOException("No playable video file found");
         if (episodic && MediaFileIdentity.conflictingEpisode(files.fileName(picked), imdbId))
             throw new IOException("Episode identity mismatch");
         if(!episodic&&!imdbId.isEmpty()&&(MediaFileIdentity.conflictingYear(files.fileName(picked),title,expectedYear)||
             MediaFileIdentity.conflictingYear(choices.get(selectedSource).name,title,expectedYear)))
-            throw new IOException("Movie release year mismatch");
+            throw new MediaFileIdentity.CandidateIdentityFailure("Movie release year mismatch");
         inspectedVideoBytes = longest;
         if (longest > MediaCatalog.MAX_BYTES || longest <= 0)
             throw new IOException("Video exceeds 7 GiB device cache limit");

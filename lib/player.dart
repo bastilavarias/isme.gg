@@ -570,30 +570,51 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           if(active(n)){
             syncPlaybackScreen(false);
             if(_mediaLease){unawaited(_mediaCall('abandonFocus'));unawaited(_updateMediaSession());}
-            setState((){error=storageFailureMessage(e)??'Unable to play this media after ${recovery.total} attempt(s). Retry or choose another source.';busy=false;phase='Stopped';});
+            setState((){error=storageFailureMessage(e)??runtimeFailureMessage(e)??'Unable to play this media after ${recovery.total} attempt(s). Retry or choose another source.';busy=false;phase='Stopped';});
           }
           return;
         }
         candidate=next;
         setState(()=>phase='Recovering playback');
-        await Future<void>.delayed(const Duration(milliseconds:500));
+        final transition=RecoveryBudget.transitionDelay(fault);
+        if(transition>Duration.zero)await Future<void>.delayed(transition);
       }
     }
   }
   Future<void> attempt(int n,int index,Completer<void> cancel,DateTime overall) async {
     final deadline=DateTime.now().add(const Duration(seconds:65));
     if(!active(n))return;
-    await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering,
-      sourceKey:widget.magnet.isEmpty?sourceKey(sources,index):null,
+    final key=widget.magnet.isEmpty?sourceKey(sources,index):null;
+    if(widget.magnet.isEmpty&&playbackCore.identityRejected(sources,index)){
+      throw const PlaybackFailure(PlaybackFault.internal,'Movie file identity unverified');
+    }
+    if(widget.magnet.isEmpty&&(sources.isNotEmpty||index!=0)&&key==null){
+      throw const PlaybackFailure(PlaybackFault.internal,'Playback source selection unavailable');
+    }
+    final nativeGeneration=await widget.engine.start(_movie,magnet:widget.magnet,source:index,fastStartup:fastStartup,adaptiveBuffering:adaptiveBuffering,
+      sourceKey:key,
       refreshSourceOrder:!widget.engine.tv&&widget.magnet.isEmpty&&sources.isEmpty&&recovery.total==1&&index==0);
     while(active(n)){
       if(DateTime.now().isAfter(deadline)||DateTime.now().isAfter(overall))throw const PlaybackFailure(PlaybackFault.transient,'Media readiness deadline exceeded');
       final state=await cancellable<Map<String,dynamic>>(widget.engine.status(),cancel);
       if(!active(n))return;
+      if(!MediaIdentity.sessionFor(state,_movie.id,nativeGeneration)){
+        throw const PlaybackFailure(PlaybackFault.internal,'Playback session mismatch');
+      }
       nativeState=state;
       final status=state['status'];
-      if(state['sources'] is List && (state['sources'] as List).isNotEmpty) sources=(state['sources'] as List).whereType<Map<String,dynamic>>().toList();
-      if(status=='error')throw StateError(state['error']?.toString()??'Could not open media');
+      if(state['sources'] is List && (state['sources'] as List).isNotEmpty){
+        if(status!='error'&&!MediaIdentity.resolvedFor(state,_movie.id,manual:widget.magnet.isNotEmpty)){
+          throw const PlaybackFailure(PlaybackFault.internal,'Playback candidate identity mismatch');
+        }
+        sources=(state['sources'] as List).whereType<Map<String,dynamic>>().toList();
+      }
+      if(status=='error'){
+        final rejected=playbackCore.rejectMetadataCandidate(state,mediaId:_movie.id,
+          generation:nativeGeneration,index:index,requestedKey:key,manualMagnet:widget.magnet.isNotEmpty);
+        if(rejected!=null)throw rejected;
+        throw StateError(state['error']?.toString()??'Could not open media');
+      }
       if(status=='ready'){
         if(!MediaIdentity.readyFor(state,_movie.id,manual:widget.magnet.isNotEmpty)){
           throw const PlaybackFailure(PlaybackFault.internal,'Playback identity mismatch');
@@ -1138,9 +1159,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       rows:playbackCore.rank(sources,preserveQuality:preserveSourceQuality),current:current?.index??source,requested:requestedQuality,exact:explicitSource,
       details:current!=null&&c!=null?current.details(c.value.size.width,c.value.size.height):''));
     if(!active(n)||leaving||choice==null)return;
+    final selected=choice.indexIn(sources);
+    if(selected==null||playbackCore.identityRejected(sources,selected))return;
     final changed=requestedQuality!=choice.quality||explicitSource!=choice.exact;
     requestedQuality=choice.quality;
-    if(changed||current==null||choice.index!=current.index)await start(index:choice.index,manual:choice.exact);
+    if(changed||current==null||selected!=current.index)await start(index:selected,manual:choice.exact);
     else showControls();
   }
   Future<void> showPlayerSettings()async{
@@ -1458,8 +1481,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         if(busy||leaving)loadingView(caption:loadingCaption,pose:mascotPose,percentage:mascotProgress,showPeers:true),
         if(error!=null&&!leaving)Center(child:Padding(padding:const EdgeInsets.all(32),child:Column(mainAxisSize:MainAxisSize.min,children:[
           PlaybackMascot(pose:IsmePlaybackPose.failed,size:(MediaQuery.sizeOf(context).height*.22).clamp(48.0,120.0).toDouble()),
-          Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:()=>start(index:source,manual:explicitSource),child:const Text('Retry')),
-          if(sources.length>1)TextButton(focusNode:otherSourceFocus,onPressed:chooseSource,child:const Text('Other source'))
+          Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:playbackCore.identityRejected(sources,source)?null:()=>start(index:source,manual:explicitSource),child:const Text('Retry')),
+          if(playbackCore.rank(sources,preserveQuality:preserveSourceQuality).isNotEmpty)TextButton(focusNode:otherSourceFocus,onPressed:chooseSource,child:const Text('Other source'))
         ]))),
         if(c!=null&&!leaving&&!_inPip)ValueListenableBuilder<VideoPlayerValue>(valueListenable:c,builder:(_,v,__){
           final caption=captionId!=null?subtitleSession.textAt(v.position):c.embeddedCaptionText;

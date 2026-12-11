@@ -105,8 +105,8 @@ public final class DesktopServer {
                 if((!key.isEmpty()&&!key.matches("[a-f0-9]{40}:(?:-1|[0-9]{1,10})"))||
                     (!identity.isEmpty()&&!identity.matches("[a-fA-F0-9]{40}:[0-9]+:[0-9]+"))||
                     (!magnet.isEmpty()&&(!key.isEmpty()||!identity.isEmpty()))){empty(ex,400);return;}
-                engine.start(id,title,index,magnet,episode,true,true,body.optString("year",""),key,identity);
-                json(ex, 200, new JSONObject().put("accepted", true));
+                long generation=engine.start(id,title,index,magnet,episode,true,true,body.optString("year",""),key,identity);
+                json(ex, 200, new JSONObject().put("accepted", true).put("generation", generation));
             } else if ("POST".equals(method) && "/api/prepare-next".equals(path)) {
                 byte[] bytes = ex.getRequestBody().readNBytes(4097);
                 if (bytes.length > 4096) { empty(ex, 413); return; }

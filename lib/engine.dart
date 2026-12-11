@@ -264,8 +264,11 @@ class NativeEngine {
     });
     return data['status']?.toString()??'unverified';
   }
-  Future<void> start(Movie movie, {String magnet = '', int source = 0, bool fastStartup = false, bool adaptiveBuffering = false, bool refreshSourceOrder = false, String? sourceKey}) async {
-    await json('/api/play',body:{'id':movie.id,'title':movie.title,'year':movie.year,'magnet':magnet,'sourceIndex':source,if(sourceKey!=null)'sourceKey':sourceKey,if(refreshSourceOrder&&!tv)'refreshSourceOrder':true,if(fastStartup)'fastStartup':true,if(adaptiveBuffering)'adaptiveBuffering':true,if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken});
+  Future<int> start(Movie movie, {String magnet = '', int source = 0, bool fastStartup = false, bool adaptiveBuffering = false, bool refreshSourceOrder = false, String? sourceKey}) async {
+    final result=await json('/api/play',body:{'id':movie.id,'title':movie.title,'year':movie.year,'magnet':magnet,'sourceIndex':source,if(sourceKey!=null)'sourceKey':sourceKey,if(refreshSourceOrder&&!tv)'refreshSourceOrder':true,if(fastStartup)'fastStartup':true,if(adaptiveBuffering)'adaptiveBuffering':true,if(movie.isEpisode&&movie.id.startsWith('tmdb:tv:'))'tmdbToken':_providerToken});
+    final generation=result['generation'];
+    if(generation is! int)throw StateError('Missing playback generation');
+    return generation;
   }
   Future<void> prepareNext(Movie current,Movie next) async {
     if(!current.isEpisode||!next.isEpisode)return;
