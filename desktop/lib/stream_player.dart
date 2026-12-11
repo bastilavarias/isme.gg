@@ -274,7 +274,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       if(widget.movie.comingSoonAt(DateTime.now())||
           !airDateHasPassed(episodeDate,DateTime.now()))throw StateError('Media has not been released');
       final key=sourceKey(sources,index);
-      if(playbackCore.identityRejected(sources,index))throw const PlaybackFailure(PlaybackFault.internal,'Movie runtime mismatch');
+      if(playbackCore.identityRejected(sources,index))throw const PlaybackFailure(PlaybackFault.internal,'Movie file identity unverified');
       if((sources.isNotEmpty||index!=0)&&key==null)throw StateError('Playback source selection unavailable');
       final startedSession=await current.request('/api/start',body:{'id':widget.movie.id,'title':widget.movie.title,'year':widget.movie.year,'releaseDate':activeEpisode.isEmpty?widget.movie.releaseDate:episodeDate,
         'source':index,'episode':activeEpisode,
@@ -305,7 +305,11 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
           percent=((state['progress'] as num?)?.toInt()??0).clamp(0,100).toInt();
         });
         if(phase=='error'||phase=='idle'){
-          await fail(gen,'Source stopped. Retry or choose another.',cause:phase=='error'?state['error']?.toString():null);
+          final rejected=phase=='error'&&activeEpisode.isEmpty
+              ?playbackCore.rejectMetadataCandidate(state,mediaId:widget.movie.id,
+                generation:nativeGeneration,index:index,requestedKey:key,manualMagnet:false):null;
+          await fail(gen,rejected==null?'Source stopped. Retry or choose another.':runtimeFailureMessage(rejected)!,
+            cause:rejected??(phase=='error'?state['error']?.toString():null));
           return;
         }
         if(started.elapsed>const Duration(minutes:2)||!withinRecoveryDeadline){

@@ -600,7 +600,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     final deadline=DateTime.now().add(const Duration(seconds:65));
     final key=widget.magnet.isEmpty?sourceKey(sources,index):null;
     if(widget.magnet.isEmpty&&playbackCore.identityRejected(sources,index)){
-      throw const PlaybackFailure(PlaybackFault.internal,'Movie runtime mismatch');
+      throw const PlaybackFailure(PlaybackFault.internal,'Movie file identity unverified');
     }
     if(widget.magnet.isEmpty&&(sources.isNotEmpty||index!=0)&&key==null){
       throw const PlaybackFailure(PlaybackFault.internal,'Playback source selection unavailable');
@@ -629,7 +629,12 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         }
         sources=(state['sources'] as List).whereType<Map<String,dynamic>>().toList();
       }
-      if(status=='error')throw StateError(state['error']?.toString()??'Could not open media');
+      if(status=='error'){
+        final rejected=playbackCore.rejectMetadataCandidate(state,mediaId:_movie.id,
+          generation:nativeGeneration,index:index,requestedKey:key,manualMagnet:widget.magnet.isNotEmpty);
+        if(rejected!=null)throw rejected;
+        throw StateError(state['error']?.toString()??'Could not open media');
+      }
       if(status=='ready'){
         if(!MediaIdentity.readyFor(state,_movie.id,manual:widget.magnet.isNotEmpty)){
           throw const PlaybackFailure(PlaybackFault.internal,'Playback identity mismatch');
@@ -1537,7 +1542,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           if(_performanceDiagnostics&&lastFailureDetail!=null)Padding(padding:const EdgeInsets.only(top:8),
             child:Text(lastFailureDetail!.split(';').take(3).join(';'),textAlign:TextAlign.center,style:const TextStyle(fontSize:12,color:Colors.white70))),
           const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:playbackCore.identityRejected(sources,source)?null:()=>start(index:source,manual:explicitSource),child:const Text('Retry')),
-          if(sources.length>1)TextButton(focusNode:otherSourceFocus,onPressed:chooseSource,child:const Text('Other source'))
+          if(playbackCore.rank(sources,preserveQuality:preserveSourceQuality).isNotEmpty)TextButton(focusNode:otherSourceFocus,onPressed:chooseSource,child:const Text('Other source'))
         ]))),
         if(c!=null&&!leaving&&!_inPip)ValueListenableBuilder<VideoPlayerValue>(valueListenable:c,builder:(_,v,__){
           final caption=captionId!=null?subtitleSession.textAt(v.position):c.embeddedCaptionText;

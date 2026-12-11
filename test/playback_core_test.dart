@@ -52,6 +52,64 @@ void main(){
     core.rejectIdentity(rows,2);
     expect(core.next(rows:rows,current:2,fault:PlaybackFault.rejectedCandidate,manualSource:false),isNull);
   });
+  group('native candidate metadata rejection',(){
+    Map<String,dynamic> state()=>{'id':'imdb:tt1234567','generation':12,'imdbId':'tt1234567',
+      'status':'error','failureStage':'metadata-validation','failureType':'CandidateIdentityFailure',
+      'selectedSource':0,'error':'Movie file identity unverified','sources':rows};
+    PlaybackFailure? reject(PlaybackCore core,Map<String,dynamic> value,{String? key,bool manualMagnet=false})=>
+      core.rejectMetadataCandidate(value,mediaId:'imdb:tt1234567',generation:12,index:0,
+        requestedKey:key,manualMagnet:manualMagnet);
+    test('unverified first candidate quarantines key and recovers to another',(){
+      final core=PlaybackCore();
+      core.recovery.record(0);
+      final failure=reject(core,state())!;
+      expect(failure.kind,PlaybackFault.rejectedCandidate);
+      expect(runtimeFailureMessage(failure),contains('Unable to verify'));
+      expect(core.identityRejected(rows,0),isTrue);
+      expect(core.next(rows:rows,current:0,fault:failure.kind,manualSource:false),1);
+      expect(core.next(rows:rows,current:0,fault:failure.kind,manualSource:true),isNull);
+      expect(core.rank(rows,quality:'1080p').map((r)=>r['index']),[2]);
+    });
+    test('only explicit typed movie file rejection reasons are recoverable',(){
+      for(final reason in ['Movie file identity unverified','Movie release year mismatch',
+        'Movie file index unavailable','Movie file could not be identified unambiguously']){
+        expect(reject(PlaybackCore(),{...state(),'error':reason}),isNotNull);
+      }
+      for(final reason in ['Unsafe torrent file path','Playback session mismatch','Episode identity mismatch',
+        'Not enough free device storage for playback','Movie file identity unverified extra text']){
+        expect(reject(PlaybackCore(),{...state(),'error':reason}),isNull);
+      }
+    });
+    test('rejects stale sessions, mismatched IDs, duplicate keys and untyped errors',(){
+      for(final patch in <Map<String,dynamic>>[
+        {'id':'imdb:tt7654321'},{'imdbId':'tt7654321'},{'generation':13},
+        {'selectedSource':1},{'status':'ready'},{'failureStage':'loading'},
+        {'failureType':'IOException'},{'sources':[]},
+        {'sources':[rows[0],{...rows[0],'index':1}]},
+        {'sources':[rows[0],{...rows[1],'index':0}]},
+      ]){
+        final core=PlaybackCore();
+        expect(reject(core,{...state(),...patch}),isNull);
+        expect(core.identityRejected(rows,0),isFalse);
+      }
+      expect(reject(PlaybackCore(),state(),key:rows[1]['downloadKey'] as String),isNull);
+      expect(reject(PlaybackCore(),state(),manualMagnet:true),isNull);
+      expect(PlaybackCore().rejectMetadataCandidate(state(),mediaId:'imdb:tt1234567:s1:e2',
+        generation:12,index:0,requestedKey:null,manualMagnet:false),isNull);
+    });
+    test('three typed rejections exhaust budget without retrying rejected keys',(){
+      final core=PlaybackCore();
+      for(var i=0;i<3;i++){
+        core.recovery.record(i);
+        final failure=core.rejectMetadataCandidate({...state(),'selectedSource':i},
+          mediaId:'imdb:tt1234567',generation:12,index:i,
+          requestedKey:rows[i]['downloadKey'] as String,manualMagnet:false);
+        expect(failure?.kind,PlaybackFault.rejectedCandidate);
+      }
+      expect(core.rank(rows),isEmpty);
+      expect(core.next(rows:rows,current:2,fault:PlaybackFault.rejectedCandidate,manualSource:false),isNull);
+    });
+  });
   test('common progress clock resets on pause and records first forward advance',(){
     final clock=PlaybackProgress();final start=DateTime(2026);
     clock.reset(Duration.zero,now:start);

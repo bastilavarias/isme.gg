@@ -53,7 +53,9 @@ PlaybackFault classifyPlaybackError(Object error) {
 String? runtimeFailureMessage(Object error) {
   final text=error.toString().toLowerCase();
   if(error is PlaybackFailure&&error.kind==PlaybackFault.rejectedCandidate){
-    return 'No duration-compatible video could be opened within the current playback attempts. The incorrect-duration video was blocked.';
+    return text.contains('movie runtime mismatch')
+        ?'No duration-compatible video could be opened within the current playback attempts. The incorrect-duration video was blocked.'
+        :'Unable to verify this video. No compatible source was opened within the playback attempts. Choose another source.';
   }
   if(text.contains('movie runtime mismatch'))return 'This video does not match the expected movie duration. Choose another source.';
   if(text.contains('video duration unavailable'))return 'Unable to verify the video duration. Choose another source.';

@@ -379,7 +379,10 @@ final class TorrentEngine {
         int playable=0;
         boolean episodic=imdbId.contains(":");
         int exactIndex=choices.get(selectedSource).fileIndex;
-        if(exactIndex>=files.numFiles())throw new IOException(episodic?"Episode file index unavailable":"Movie file index unavailable");
+        if(exactIndex>=files.numFiles()){
+            if(episodic)throw new IOException("Episode file index unavailable");
+            throw new MediaFileIdentity.CandidateIdentityFailure("Movie file index unavailable");
+        }
         for (int i = 0; i < files.numFiles(); i++) {
             String filename = files.fileName(i).toLowerCase(Locale.ROOT);
             if (!filename.matches(".*\\.(mp4|m4v|webm|mkv|mov)$")) continue;
@@ -390,17 +393,19 @@ final class TorrentEngine {
                 picked = i;
             }
         }
-        if(exactIndex<0&&playable!=1)
-            throw new IOException(episodic?"Episode file could not be identified unambiguously":"Movie file could not be identified unambiguously");
+        if(exactIndex<0&&playable!=1){
+            if(episodic)throw new IOException("Episode file could not be identified unambiguously");
+            throw new MediaFileIdentity.CandidateIdentityFailure("Movie file could not be identified unambiguously");
+        }
         if (picked < 0) throw new IOException("No playable video file found");
         if (episodic && MediaFileIdentity.conflictingEpisode(files.fileName(picked), imdbId))
             throw new IOException("Episode identity mismatch");
         if(!episodic&&!imdbId.isEmpty()&&(MediaFileIdentity.conflictingYear(files.fileName(picked),title,expectedYear)||
             MediaFileIdentity.conflictingYear(choices.get(selectedSource).name,title,expectedYear)))
-            throw new IOException("Movie release year mismatch");
+            throw new MediaFileIdentity.CandidateIdentityFailure("Movie release year mismatch");
         if(!episodic&&!imdbId.isEmpty()&&
                 !MediaFileIdentity.movieEvidence(files.fileName(picked),title,expectedYear))
-            throw new IOException("Movie file identity unverified");
+            throw new MediaFileIdentity.CandidateIdentityFailure("Movie file identity unverified");
         inspectedVideoBytes = longest;
         if (longest > MediaCatalog.MAX_BYTES || longest <= 0)
             throw new IOException("Video exceeds 7 GiB device cache limit");
