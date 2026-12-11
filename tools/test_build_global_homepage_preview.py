@@ -71,6 +71,12 @@ class HeroPreviewTest(unittest.TestCase):
         self.assertIn('aria-label="Close screenshot"', page)
         links = [attrs for tag, attrs in parser.tags if tag == 'a' and attrs.get('class') == 'capture-screen']
         self.assertEqual(len(links), 14)
+        devices = page.split('id="devices">', 1)[1].split('</section>', 1)[0]
+        self.assertEqual(devices.count('class="device-media'), 3)
+        for key in ('mobile', 'tv', 'windows'):
+            self.assertIn(f'aria-labelledby="device-{key}-title"', devices)
+            self.assertIn(f'id="device-{key}-title"', devices)
+        self.assertNotIn('Phone and tablet</figcaption>', devices)
         self.assertTrue(all(a.get('href', '').endswith('.webp') for a in links))
 
 

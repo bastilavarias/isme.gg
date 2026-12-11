@@ -60,15 +60,25 @@ main .capture-screen img{display:block;width:100%;height:auto;object-fit:contain
 .platform-editorial .capture-screen{width:max-content;max-width:100%;margin:auto}
 .platform-editorial .capture-screen img{height:340px;width:auto;max-width:100%}
 .platform-editorial figure .editorial-caption{text-align:center}
-.device-editorial{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.65fr);gap:32px 44px;align-items:start}
-.device-editorial article{min-width:0}
-.device-editorial #android-mobile{grid-row:span 2;align-self:center}
-.device-editorial h3{font-size:23px;margin-bottom:8px}
-.device-editorial p{font-size:15px;max-width:65ch;margin-bottom:12px}
-.device-editorial #android-mobile .capture-screen{width:max-content;max-width:100%;margin:auto}
-.device-editorial #android-mobile img{width:auto;height:430px;max-width:100%}
+/* A single product lineup: actual screen proportions, shared bottom edge,
+   aligned titles, no card chrome. The portrait is not forced into 16:9. */
+.device-editorial{display:grid;grid-template-columns:minmax(0,.64fr) repeat(2,minmax(0,1fr));gap:28px;align-items:start}
+.device-editorial article{min-width:0;text-align:center}
+.device-editorial .device-media{height:clamp(240px,27vw,328px);display:flex;align-items:flex-end;justify-content:center;margin:0 0 20px}
+.device-editorial .device-media .capture-screen{width:100%;max-width:100%;margin:0 auto}
+.device-editorial #android-mobile .capture-screen{width:max-content}
+.device-editorial #android-mobile img{height:clamp(240px,27vw,328px);width:auto;max-width:100%;object-fit:contain}
 .device-editorial .wide-shot img{width:100%;height:auto}
-.device-editorial .editorial-caption{margin-top:8px}
+.device-editorial h3{font-size:23px;margin:0 0 6px}
+.device-editorial p{font-size:15px;max-width:40ch;margin:0 auto}
+@media(min-width:601px) and (max-width:860px){
+.device-editorial{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.device-editorial #android-mobile{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:24px;text-align:left;max-width:560px;width:100%;margin:0 auto 8px}
+.device-editorial #android-mobile .device-media{height:280px;margin:0}
+.device-editorial #android-mobile img{height:280px}
+.device-editorial #android-mobile p{margin:0}
+.device-editorial .wide-shot{height:auto;aspect-ratio:16/9;margin-bottom:16px}
+}
 .player-editorial{max-width:980px}
 .player-editorial .capture-screen{margin:auto}
 .player-editorial .editorial-caption{text-align:center}
@@ -94,8 +104,7 @@ main .capture-screen img{display:block;width:100%;height:auto;object-fit:contain
 .catalog-media.portrait-pair img{height:clamp(120px,21vw,190px)}
 .catalog-media .capture-screen img{max-height:190px}
 .feature-editorial{gap:20px}
-.device-editorial{gap:24px}
-.device-editorial #android-mobile img{height:360px}
+.device-editorial{gap:20px}
 }
 @media(max-width:600px){
 main .section:not(.hero){padding-block:32px}
@@ -122,9 +131,12 @@ main .section-head{margin-bottom:20px}
 .platform-editorial .capture-screen img{height:270px}
 .platform-logos{gap:14px 6px}
 .platform-logo img{width:40px;height:40px}
-.device-editorial{grid-template-columns:1fr;gap:24px}
-.device-editorial #android-mobile{grid-row:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.8fr);gap:14px;align-items:center}
+.device-editorial{grid-template-columns:1fr;gap:32px}
+.device-editorial #android-mobile{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr);gap:20px;align-items:center;text-align:left}
+.device-editorial .device-media{height:auto;margin:0 0 14px}
+.device-editorial #android-mobile .device-media{margin:0}
 .device-editorial #android-mobile img{height:auto;width:100%;max-height:290px}
+.device-editorial #android-mobile p{margin:0}
 .device-editorial h3{font-size:21px}
 .device-editorial p{font-size:14px}
 }
@@ -186,9 +198,9 @@ def simplify_sections(page, sizes):
     devices = f"""<section class="wrap section editorial-section" id="devices">
 <div class="section-head"><h2>Every screen. Your cinema.</h2></div>
 <div class="device-editorial">
-<article id="android-mobile"><div><h3>Android</h3><p>Touch-friendly browsing, search and portrait or landscape playback.</p></div>{fig("mobile-home","Android Home","Phone and tablet")}</article>
-<article id="android-tv"><h3>Android TV</h3><p>Remote-first navigation and a spacious cinematic catalog.</p><div class="wide-shot">{shot("tv-home","Android TV Home")}</div></article>
-<article id="windows"><h3>Windows</h3><p>Desktop sidebar, mouse and keyboard browsing, and fullscreen playback. No API key setup required.</p><div class="wide-shot">{shot("windows-home","Windows Home")}</div></article>
+<article id="android-mobile" aria-labelledby="device-mobile-title"><div class="device-media">{shot("mobile-home","Android phone and tablet Home")}</div><div><h3 id="device-mobile-title">Android</h3><p>Touch-friendly browsing, search and portrait or landscape playback.</p></div></article>
+<article id="android-tv" aria-labelledby="device-tv-title"><div class="device-media wide-shot">{shot("tv-home","Android TV Home")}</div><div><h3 id="device-tv-title">Android TV</h3><p>Remote-first navigation and a spacious cinematic catalog.</p></div></article>
+<article id="windows" aria-labelledby="device-windows-title"><div class="device-media wide-shot">{shot("windows-home","Windows Home")}</div><div><h3 id="device-windows-title">Windows</h3><p>Desktop sidebar, mouse and keyboard browsing, and fullscreen playback. No API key setup required.</p></div></article>
 </div></section>"""
     page, n = re.subn(r'<section class="wrap section split rule" id="devices">.*?</section>\s*<section class="wrap section split reverse rule" id="android-tv">.*?</section>\s*<section class="wrap section windows-showcase rule" id="windows"[^>]*>.*?</section>',lambda _:devices,page,flags=re.S)
     if n != 1:

@@ -119,7 +119,7 @@ def make_html(sizes):
     def feature(key, label):
         return f'<figure class="feature-visual has-capture" data-capture="{key}"><a href="{src(key)}" aria-label="View {html.escape(label, quote=True)} screenshot">{img(key,label)}</a><figcaption>{html.escape(label)}</figcaption></figure>'
     page = replace_once(page, '<meta name="robots" content="index,follow">', '<meta name="robots" content="noindex,nofollow,noarchive">')
-    page = replace_once(page, '</head>', '<link rel="stylesheet" href="assets/global-preview.css?v=10">\n</head>')
+    page = replace_once(page, '</head>', '<link rel="stylesheet" href="assets/global-preview.css?v=11">\n</head>')
     page = replace_pattern(page, r'<div class="cinema-wall" aria-hidden="true">.*?</div>', '')
     page = replace_pattern(page, r'<div class="free-kicker">.*?</div>', '')
     page = replace_once(page, '<p>Discover stories from around the world. Make it yours with personal profiles, enjoy your favorite screen and take your library offline.</p>', '<p>A free, ad-free media player for Android, Android TV and Windows.</p>')
