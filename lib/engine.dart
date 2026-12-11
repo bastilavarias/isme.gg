@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'media_identity.dart';
 import 'source_health.dart';
+import 'app_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -105,7 +106,7 @@ class NativeEngine {
   String appVersion='';
   int appVersionCode=0;
   bool isUpgrade=false;
-  String providerCountry='PH';
+  String providerCountry=AppPreferences.defaultProviderRegion;
   String _providerToken='';
   final providerRevision=ValueNotifier<int>(0);
   final _providerMemo=<String,({Future<String?> value,DateTime until})>{};

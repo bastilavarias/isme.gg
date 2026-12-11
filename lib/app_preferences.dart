@@ -38,5 +38,6 @@ class AppPreferences {
   static bool sounds(SharedPreferences p)=>p.getBool(soundKey)??false;
   static String subtitles(SharedPreferences p)=>language(p.getString(subtitleLanguageKey));
   static int size(SharedPreferences p)=>(p.getInt(subtitleSizeKey)??1).clamp(0,3).toInt();
-  static String region(SharedPreferences p)=>p.getString(regionKey)??'PH';
+  static const defaultProviderRegion='US';
+  static String region(SharedPreferences p)=>p.getString(regionKey)??defaultProviderRegion;
 }
