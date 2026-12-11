@@ -74,6 +74,11 @@ main .capture-screen img{display:block;width:100%;height:auto;object-fit:contain
 .player-editorial .editorial-caption{text-align:center}
 .faq-list details{padding:14px 0}
 .footer-note{max-width:60ch}
+.footer-disclosures{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:start;margin-top:24px}
+.footer-disclosures>div{min-width:0}
+.footer-disclosures .footer-note,.footer-disclosures .review-label{margin:0;max-width:60ch}
+.footer-disclosures .footer-note+.footer-note,.footer-disclosures .review-label{margin-top:16px}
+@media(max-width:600px){.footer-disclosures{grid-template-columns:1fr;gap:20px;margin-top:20px}}
 .release-section{padding-block:12px 28px!important}
 @media(max-width:900px){
 .catalog-editorial{gap:20px}
@@ -199,4 +204,14 @@ def simplify_sections(page, sizes):
     page, n = re.subn(r'<p class="footer-note">The player screenshot features .*?</p>', '<p class="footer-note">New player and offline screenshots are private review captures. Publication rights remain pending.</p>', page, flags=re.S)
     if n != 1:
         raise ValueError("Player attribution drift")
+    # Two balanced disclosure columns under the existing brand/navigation row.
+    pattern = (r'(<p class="footer-note">Streaming platforms.*?</p>)\s*'
+               r'(<p class="footer-note tmdb-credit">.*?</p>)\s*'
+               r'(<p class="footer-note">New player and offline.*?</p>)\s*'
+               r'(<p class="review-label">.*?</p>)')
+    page, n = re.subn(pattern, lambda m:
+        '<div class="footer-disclosures"><div>' + m[1] + m[2] +
+        '</div><div>' + m[3] + m[4] + '</div></div>', page, flags=re.S)
+    if n != 1:
+        raise ValueError("Footer disclosure drift")
     return page
