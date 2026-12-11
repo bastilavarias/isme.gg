@@ -74,11 +74,19 @@ main .capture-screen img{display:block;width:100%;height:auto;object-fit:contain
 .player-editorial .editorial-caption{text-align:center}
 .faq-list details{padding:14px 0}
 .footer-note{max-width:60ch}
-.footer-disclosures{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,72px);align-items:start;margin-top:24px}
+.footer .footer-main,.footer-disclosures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(24px,5vw,72px);align-items:start}
+.footer .footer-main .brand{width:max-content;max-width:100%;margin:0}
+.footer .footer-links{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;min-height:36px}
+.footer .footer-links a{font-size:14px;color:var(--muted);padding-block:6px}
+.footer .footer-links a:hover{color:var(--fg)}
+.footer-disclosures{margin-top:20px}
 .footer-disclosures>div{min-width:0}
-.footer-disclosures .footer-note,.footer-disclosures .review-label{margin:0;max-width:60ch}
-.footer-disclosures .footer-note+.footer-note,.footer-disclosures .review-label{margin-top:16px}
-@media(max-width:600px){.footer-disclosures{grid-template-columns:1fr;gap:20px;margin-top:20px}}
+.footer-disclosures .footer-note,.footer-disclosures .review-label{margin:0;max-width:65ch}
+.footer-disclosures .review-label{margin-top:12px;line-height:1.65}
+.footer-disclosures .tmdb-credit{display:flex;align-items:center;gap:10px}
+.footer-disclosures .tmdb-credit a{flex:none}
+@media(max-width:600px){.footer .footer-main,.footer-disclosures{grid-template-columns:1fr;row-gap:16px}.footer-disclosures{margin-top:16px}.footer .footer-links{gap:4px 18px}}
+@media(max-width:600px){body.has-sticky-download .footer{padding-bottom:76px}}
 .release-section{padding-block:12px 28px!important}
 @media(max-width:900px){
 .catalog-editorial{gap:20px}
@@ -204,14 +212,23 @@ def simplify_sections(page, sizes):
     page, n = re.subn(r'<p class="footer-note">The player screenshot features .*?</p>', '<p class="footer-note">New player and offline screenshots are private review captures. Publication rights remain pending.</p>', page, flags=re.S)
     if n != 1:
         raise ValueError("Player attribution drift")
-    # Two balanced disclosure columns under the existing brand/navigation row.
+    # Align navigation and disclosures to the same grid. Move TMDB attribution
+    # to the right, and consolidate duplicate private-review notices.
+    page, n = re.subn(
+        r'(<div class="footer-main">.*?</a>)(<a href="#features">.*?</div>)',
+        lambda m: m[1] + '<div class="footer-links" role="navigation" aria-label="Footer navigation">' + m[2][:-6] + '</div></div>',
+        page, flags=re.S)
+    if n != 1:
+        raise ValueError("Footer navigation drift")
     pattern = (r'(<p class="footer-note">Streaming platforms.*?</p>)\s*'
                r'(<p class="footer-note tmdb-credit">.*?</p>)\s*'
                r'(<p class="footer-note">New player and offline.*?</p>)\s*'
                r'(<p class="review-label">.*?</p>)')
     page, n = re.subn(pattern, lambda m:
-        '<div class="footer-disclosures"><div>' + m[1] + m[2] +
-        '</div><div>' + m[3] + m[4] + '</div></div>', page, flags=re.S)
+        '<div class="footer-disclosures"><div>' + m[1] +
+        '</div><div>' + m[2] +
+        '<p class="review-label">Private global release preview. Publication rights remain pending.</p>'
+        '</div></div>', page, flags=re.S)
     if n != 1:
         raise ValueError("Footer disclosure drift")
     return page
