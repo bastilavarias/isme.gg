@@ -21,8 +21,6 @@ class PlatformBrand {
     PlatformBrand('hulu','Hulu',Color(0xFF10291E),['hulu']),
     PlatformBrand('paramount','Paramount+',Color(0xFF163B87),['paramount plus','paramount+','paramount plus essential','paramount plus premium','paramount plus with showtime']),
     PlatformBrand('peacock','Peacock',Color(0xFF242424),['peacock','peacock premium','peacock premium plus']),
-    PlatformBrand('iwant','iWant',Color(0xFF292340),['iwant','iwanttfc','iwant tfc']),
-    PlatformBrand('viu','Viu',Color(0xFF30291A),['viu','viu premium']),
     PlatformBrand('iqiyi','iQIYI',Color(0xFF142D21),['iqiyi']),
   ];
   List<WatchProvider> matches(List<WatchProvider> providers)=>providers.where((p)=>aliases.contains(p.name.trim().toLowerCase())).toList();
@@ -129,7 +127,7 @@ class PlatformRailState extends State<PlatformRail>{
 class _BrandCard extends StatelessWidget{
   final PlatformBrand brand;final String logo;final bool selected;
   const _BrandCard({required this.brand,required this.logo,required this.selected});
-  static const _wordmarks={'netflix','disney','prime','crunchyroll','hulu','viu'};
+  static const _wordmarks={'netflix','disney','prime','crunchyroll','hulu'};
   @override Widget build(BuildContext context){
     final bytes=bundledPlatformLogo(brand.key);
     final wide=_wordmarks.contains(brand.key);

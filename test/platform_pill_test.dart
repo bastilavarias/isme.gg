@@ -16,8 +16,13 @@ void main(){
     expect(platformBrandForProvider('Paramount Plus Amazon Channel'),isNull);
     expect(platformBrandForProvider('All'),isNull);
     expect(platformBrandForProvider('Unknown service'),isNull);
+    for(final name in ['iWant','iWantTFC','iWant TFC','Viu','Viu Premium']){
+      expect(platformBrandForProvider(name),isNull);
+    }
+    expect(bundledPlatformBadgeIcon('iwant'),isNull);
+    expect(bundledPlatformBadgeIcon('viu'),isNull);
   });
-  testWidgets('all twelve badge icons decode as squares',(tester)async{
+  testWidgets('all ten badge icons decode as squares',(tester)async{
     await tester.runAsync(()async{
       for(final brand in PlatformBrand.brands.skip(1)){
         final bytes=bundledPlatformBadgeIcon(brand.key);
@@ -42,6 +47,13 @@ void main(){
         expect(find.text(brand.name),findsNothing);
         expect(tester.takeException(),isNull);
       }
+    }
+  });
+  testWidgets('removed providers do not render legacy text badges',(tester)async{
+    for(final name in ['iWant','iWantTFC','iWant TFC','Viu','Viu Premium']){
+      await tester.pumpWidget(MaterialApp(home:Center(child:ProviderLogoPill(provider:name,country:'PH',tv:false))));
+      expect(find.text(name),findsNothing);
+      expect(find.byType(Image),findsNothing);
     }
   });
   testWidgets('unknown provider retains text fallback',(tester)async{

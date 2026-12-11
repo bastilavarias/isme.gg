@@ -36,6 +36,8 @@ class ProviderLogoPill extends StatelessWidget {
   final bool tv;
   const ProviderLogoPill({super.key,required this.provider,required this.country,required this.tv});
   @override Widget build(BuildContext context){
+    // Suppress removed brands even when legacy provider caches return them.
+    if(const {'iwant','iwanttfc','iwant tfc','viu','viu premium'}.contains(provider.trim().toLowerCase()))return const SizedBox.shrink();
     final brand=platformBrandForProvider(provider);
     final bytes=brand==null?null:bundledPlatformBadgeIcon(brand.key);
     final size=tv?22.0:19.0;

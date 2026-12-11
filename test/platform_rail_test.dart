@@ -8,7 +8,7 @@ import 'package:ismegg/platform_logos.dart';
 import 'package:ismegg/design.dart';
 
 void main(){
-  testWidgets('all twelve bundled logos decode without metadata credentials',(tester)async{
+  testWidgets('all ten bundled logos decode without metadata credentials',(tester)async{
     await tester.runAsync(()async{
       for(final brand in PlatformBrand.brands.skip(1)){
         final bytes=bundledPlatformLogo(brand.key);
@@ -21,6 +21,11 @@ void main(){
       }
     });
     expect(bundledPlatformLogo('all'),isNull);
+    expect(PlatformBrand.brands.skip(1).length,10);
+    for(final key in ['iwant','viu']){
+      expect(PlatformBrand.brands.any((brand)=>brand.key==key),isFalse);
+      expect(bundledPlatformLogo(key),isNull);
+    }
   });
   test('platform aliases use exact provider names, not unrelated channels',(){
     final prime=PlatformBrand.brands.firstWhere((b)=>b.key=='prime');
