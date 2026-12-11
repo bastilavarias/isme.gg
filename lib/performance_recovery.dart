@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'source_availability.dart';
 import 'profile_store.dart';
+import 'wordmark.dart';
 
 /// Only disposable caches belong here. Never call the full application reset.
 Future<void> clearPerformanceCaches(Future<void> Function() clearPlatformCaches) async {
@@ -97,5 +98,5 @@ class _PerformanceRecoveryGateState extends State<PerformanceRecoveryGate>{
     });
   }
   @override Widget build(BuildContext context)=>ready?widget.child:const Scaffold(
-    body:Center(child:Text('isme.gg',style:TextStyle(fontSize:36,fontWeight:FontWeight.w800))));
+    body:Center(child:Wordmark(size:36)));
 }

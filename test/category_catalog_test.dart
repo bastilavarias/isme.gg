@@ -44,7 +44,7 @@ class CategoryTestEngine extends NativeEngine {
 void main(){
   test('all category definitions are distinct, ordered, and contain editorial rows',(){
     final pages=[for(final name in categoryNames.skip(1))categorySections(name,weeklySectionKeys)];
-    expect(pages.map((p)=>p.keys.first),orderedEquals(['weekly_movies','weekly_series','weekly_anime','page_pinoy_movies']));
+    expect(pages.map((p)=>p.keys.first),orderedEquals(['weekly_movies','weekly_series','weekly_anime']));
     for(final page in pages){
       expect(page.length,greaterThanOrEqualTo(8));
       expect(page.keys.every(editorialCollection),isTrue);
@@ -53,7 +53,8 @@ void main(){
     expect(categorySections('Series',weeklySectionKeys),categorySections('TV Series',weeklySectionKeys));
     expect(categorySections('Anime',{})['weekly_anime'],'Popular anime');
     expect(isRankedSection(categorySections('Anime',weeklySectionKeys)['weekly_anime']!),isTrue);
-    expect(categorySections('Pinoy',{})['page_pinoy_movies'],'Popular Pinoy Movies');
+    expect(categoryNames, isNot(contains('Pinoy')));
+    expect(categorySections('Home',{},region:'PH').containsKey('pinoy_home'),isTrue);
     expect(editorialFallback.containsKey('page_pinoy_indie'),isFalse);
     expect(editorialFallback.containsKey('page_anime_airing'),isFalse);
   });
@@ -68,14 +69,12 @@ void main(){
     expect(restored.pinoy,isTrue);
     expect(EpisodeIdentity.parse(restored)!.parent(restored).pinoy,isTrue);
     expect(belongsToCategory(restored,'TV Series',[]),isTrue);
-    expect(belongsToCategory(restored,'Pinoy',[]),isTrue);
     expect(belongsToCategory(restored,'Anime',[]),isFalse);
     expect(resumeTitle(episode),episode.title);
     const legacy=Movie(id:'imdb:tt1234567',title:'Legacy',tmdbId:11);
     expect(belongsToCategory(legacy,'Anime',[anime]),isTrue);
     const otherType=Movie(id:'tmdb:tv:11',title:'Unrelated',tmdbId:11,type:'Series');
     expect(belongsToCategory(otherType,'Anime',[anime]),isFalse);
-    expect(belongsToCategory(legacy,'Pinoy',[]),isFalse);
     expect(editorialFallbackMovies('page_pinoy_classics',[
       const Movie(id:'1',title:'Old',year:'1998'),const Movie(id:'2',title:'New',year:'2024')
     ]).map((m)=>m.id),['1']);
@@ -154,16 +153,15 @@ void main(){
     page('Series');
     await right();
     page('Anime');
+    expect(find.byKey(const ValueKey('nav-Pinoy')),findsNothing);
     await right();
-    page('Pinoy');
-    await right();
-    page('Pinoy');
+    page('Anime');
     expect(find.byType(PopupMenuItem),findsNothing);
     final menu = find.ancestor(of: find.byTooltip('Menu'), matching: find.byType(IconButton));
     expect(tester.widget<IconButton>(menu).focusNode!.hasFocus, isTrue);
     tab('Search').requestFocus();
     await tester.pumpAndSettle();
-    page('Pinoy');
+    page('Anime');
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
     expect(find.byType(CinemaSearchPage),findsOneWidget);
@@ -246,7 +244,7 @@ void main(){
       await tester.pumpAndSettle();
       expectPage('Anime');
       expect(find.text('Recently Released'),findsNothing);
-      for(final label in ['TV Series','Pinoy']){
+      for(final label in ['TV Series']){
         await select(label);
         await tester.pumpAndSettle();
         expectPage(label);

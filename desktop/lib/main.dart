@@ -15,6 +15,7 @@ import 'package:ismegg/profile_setup.dart';
 import 'package:ismegg/profile_store.dart';
 import 'package:ismegg/profile_selector.dart';
 import 'package:ismegg/profile_avatar.dart';
+import 'package:ismegg/wordmark.dart';
 import 'package:ismegg/presence.dart';
 import 'package:ismegg/system_notice.dart';
 import 'package:ismegg/performance_recovery.dart';
@@ -414,7 +415,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     DesktopPage.home:Icons.home_outlined,DesktopPage.search:Icons.search,
     DesktopPage.movies:Icons.movie_outlined,DesktopPage.series:Icons.tv_outlined,
     DesktopPage.anime:Icons.animation,DesktopPage.korean:Icons.favorite_border,
-    DesktopPage.pinoy:Icons.public,DesktopPage.saved:Icons.bookmark_outline,
+    DesktopPage.saved:Icons.bookmark_outline,
   };
 
   @override void initState(){
@@ -701,7 +702,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         if(!cold&&released.isNotEmpty)SliverToBoxAdapter(child:CinemaShelf(title:'Recently released',movies:released,poster:poster)),
         if(editorialLoading&&released.isEmpty)SliverToBoxAdapter(child:shelfSkeleton('Recently released')),
         if(displayedRegion=='PH')SliverToBoxAdapter(child:CinemaShelf(title:'Tatak Pinoy',movies:pinoy,poster:poster,
-          onMore:()=>navigate(DesktopPage.pinoy))),
+          onMore:()=>navigate(DesktopPage.search,preset:BrowseFilters(collection:homeMetadata.configured?'Pinoy':'Filipino')))),
         if(displayedRegion=='KR')SliverToBoxAdapter(child:CinemaShelf(title:'K-Drama Fever',movies:korean,poster:poster,
           onMore:()=>navigate(DesktopPage.korean))),
         if(displayedRegion=='JP')SliverToBoxAdapter(child:CinemaShelf(title:weeklyAnime.length==10?'Top 10 Anime This Week':weeklyAnime.isNotEmpty?'Weekly trending anime':'Anime Spotlight',
@@ -731,7 +732,7 @@ class _DesktopHomeState extends State<DesktopHome>{
       ...regional.where((m)=>q.isEmpty||m.title.toLowerCase().contains(q)),
       if(filters.collection!='All')...items,
     ]):switch(page){
-      DesktopPage.anime=>anime,DesktopPage.korean=>korean,DesktopPage.pinoy=>pinoy,_=>items,
+      DesktopPage.anime=>anime,DesktopPage.korean=>korean,_=>items,
     };
     final shown=page==DesktopPage.search?filters.apply(base,
       filipino:pinoy.map((m)=>m.id).toSet(),korean:korean.map((m)=>m.id).toSet(),anime:anime.map((m)=>m.id).toSet(),
@@ -814,7 +815,7 @@ class _DesktopHomeState extends State<DesktopHome>{
             const DesktopBrandMark(size:36),
             if(!compact)...[
               const SizedBox(width:10),
-              const Flexible(child:Text('isme.gg',maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontSize:20,fontWeight:FontWeight.w800,letterSpacing:-.8))),
+              const Flexible(child:Wordmark(size:20)),
               const SizedBox(width:5),
               const VersionPill(version:DesktopUpdates.version),
             ],
@@ -827,7 +828,7 @@ class _DesktopHomeState extends State<DesktopHome>{
         if(!compact)const Padding(padding:EdgeInsets.fromLTRB(28,8,12,8),
           child:Text('DISCOVER',style:TextStyle(fontSize:11,letterSpacing:1.5,fontWeight:FontWeight.w600,color:DesktopStyle.muted))),
         for(final destination in [DesktopPage.home,DesktopPage.search,DesktopPage.movies,
-          DesktopPage.series,DesktopPage.anime,DesktopPage.korean,DesktopPage.pinoy])
+          DesktopPage.series,DesktopPage.anime,DesktopPage.korean])
           railButton(destination.label,navIcons[destination]!,!settings&&page==destination,
             ()=>navigate(destination,focusSearch:destination==DesktopPage.search),compact),
         const SizedBox(height:20),

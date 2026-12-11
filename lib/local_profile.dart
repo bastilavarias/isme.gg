@@ -12,7 +12,7 @@ class LocalProfile {
     if(read(prefs)==null&&!await prefs.setBool(pendingKey,true))throw StateError('Unable to save setup state');
   }
   static const avatars={
-    'isme':'Isme','latte':'Latte','mocha':'Mocha','milo':'Milo',
+    'isme':'Isme','latte':'Latte','mocha':'Mocha','milo':'Blythe',
     'cat-1':'Cleo','cat-2':'Luna','cat-3':'Pepper','cat-4':'Mochi',
     'pixel-1':'Nova','pixel-2':'Kai','pixel-3':'Rin','pixel-4':'Alex',
   };

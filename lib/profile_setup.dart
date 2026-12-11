@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'catalog_region.dart';
 import 'local_profile.dart';
 import 'profile_avatar.dart';
+import 'wordmark.dart';
 import 'tv_keyboard.dart';
 
 const _remoteShortcuts=<ShortcutActivator,Intent>{
@@ -71,19 +72,18 @@ class _ProfileSetupState extends State<ProfileSetup>{
     nameFocus.requestFocus();
   }
   Widget regionField()=>DropdownButtonFormField<String>(
-    initialValue:region,isExpanded:true,autofocus:widget.tv&&step==0,
+    initialValue:region,isExpanded:true,autofocus:widget.tv&&step==0&&!widget.editing,
     decoration:const InputDecoration(labelText:'Content region',border:OutlineInputBorder()),
     items:[for(final entry in CatalogRegion.labels.entries)DropdownMenuItem(value:entry.key,child:Text(entry.value))],
     onChanged:saving?null:(value){if(value!=null)setState(()=>region=value);});
-  Widget profileFields()=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-    if(widget.tv)OutlinedButton(focusNode:nameFocus,autofocus:!widget.editing,
-      onPressed:saving?null:editName,child:Row(children:[
-        const Icon(Icons.edit_outlined),const SizedBox(width:12),
-        Expanded(child:Text(name.text.isEmpty?'Enter your name (optional)':name.text)),
-      ]))
-    else TextField(controller:name,maxLength:24,enabled:!saving,
-      decoration:const InputDecoration(labelText:'Your name (optional)',hintText:'Guest',border:OutlineInputBorder())),
-    const SizedBox(height:18),
+  Widget nameField()=>widget.tv?OutlinedButton(focusNode:nameFocus,autofocus:true,
+    onPressed:saving?null:editName,child:Row(children:[
+      const Icon(Icons.edit_outlined),const SizedBox(width:8),
+      Expanded(child:Text(name.text.isEmpty?'Enter your name (optional)':name.text)),
+    ])):TextField(controller:name,maxLength:24,enabled:!saving,
+      decoration:const InputDecoration(labelText:'Your name (optional)',hintText:'Guest',border:OutlineInputBorder()));
+
+  Widget avatars({required bool compact})=>Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
     const Text('Choose an avatar',style:TextStyle(fontWeight:FontWeight.w600)),
     const SizedBox(height:8),
     Wrap(spacing:8,runSpacing:4,alignment:WrapAlignment.center,children:[
@@ -91,52 +91,87 @@ class _ProfileSetupState extends State<ProfileSetup>{
         ChoiceChip(label:Text(group),selected:avatarGroup==group,selectedColor:Theme.of(context).colorScheme.primary.withValues(alpha:.25),
           onSelected:saving?null:(_)=>setState(()=>avatarGroup=group)),
     ]),
-    const SizedBox(height:12),
-    Wrap(alignment:WrapAlignment.center,spacing:8,runSpacing:8,children:[
+    const SizedBox(height:8),
+    Wrap(alignment:WrapAlignment.center,spacing:4,runSpacing:4,children:[
       for(final item in LocalProfile.avatars.entries.where((item)=>LocalProfile.avatarGroups[avatarGroup]!.contains(item.key)))
         TextButton(key:ValueKey('avatar-${item.key}'),
-          style:ButtonStyle(padding:const WidgetStatePropertyAll(EdgeInsets.all(8)),
+          style:ButtonStyle(padding:WidgetStatePropertyAll(EdgeInsets.all(compact?4:8)),
             shape:WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius:BorderRadius.circular(10))),
             backgroundColor:WidgetStateProperty.resolveWith((states)=>states.contains(WidgetState.focused)?Theme.of(context).colorScheme.primary.withValues(alpha:.24):Colors.transparent)),
           onPressed:saving?null:()=>setState(()=>avatar=item.key),
           child:Column(mainAxisSize:MainAxisSize.min,children:[
-            Stack(children:[ProfileAvatar(avatar:item.key,size:60),
+            Stack(children:[ProfileAvatar(avatar:item.key,size:compact?48:60),
               if(avatar==item.key)Positioned(right:0,bottom:0,child:Icon(Icons.check_circle,color:Theme.of(context).colorScheme.primary,size:18))]),
-            const SizedBox(height:6),Text(item.value),
+            const SizedBox(height:4),Text(item.value),
           ])),
     ]),
   ]);
+
+  Widget actions({required bool wide}){
+    final primary=FilledButton(key:const ValueKey('profile-primary'),
+      onPressed:saving?null:(){if(step==0&&!widget.editing){setState(()=>step=1);}else{save();}},
+      child:Text(step==0&&!widget.editing?'Continue':saving?'Saving…':widget.editing?'Save changes':'Start watching'));
+    final secondary=<Widget>[
+      if(widget.editing&&widget.canCancel)TextButton(onPressed:saving?null:()=>Navigator.pop(context),child:const Text('Cancel')),
+      if(!widget.editing&&step==1)TextButton(onPressed:saving?null:()=>setState(()=>step=0),child:const Text('Back')),
+      if(!widget.editing)TextButton(onPressed:saving?null:()=>save(skip:true),child:const Text('Skip setup')),
+    ];
+    return wide?OverflowBar(alignment:MainAxisAlignment.end,spacing:12,overflowSpacing:4,children:[...secondary,primary]):
+      Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+        primary,if(secondary.isNotEmpty)Wrap(alignment:WrapAlignment.center,children:secondary),
+      ]);
+  }
+
   @override Widget build(BuildContext context){
-    final showRegion=step==0||widget.editing;
+    final showProfile=step==1||widget.editing;
     return Shortcuts(shortcuts:widget.tv?_remoteShortcuts:const <ShortcutActivator,Intent>{},
-      child:Scaffold(appBar:widget.canCancel?AppBar(title:Text(widget.editing?'Local profile':'Profile setup')):null,
-        body:SafeArea(child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:560),
-          child:SingleChildScrollView(padding:const EdgeInsets.all(24),child:Column(
-            crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
-            if(!widget.editing)...[
-              Text('isme.gg',textAlign:TextAlign.center,style:TextStyle(fontSize:32,fontWeight:FontWeight.w800,color:Theme.of(context).colorScheme.primary)),
+      child:Scaffold(appBar:widget.canCancel?AppBar(title:Text(widget.editing?'Local profile':'Profile setup'),toolbarHeight:widget.tv?48:null):null,
+        body:SafeArea(child:LayoutBuilder(builder:(context,space){
+          final wide=space.maxWidth>=(widget.tv?640:720);
+          final twoColumns=wide&&showProfile;
+          final compact=space.maxHeight<560;
+          final pinActions=space.maxHeight>=240;
+          final fields=Column(crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+            if(showProfile)nameField(),
+            if(step==0||widget.editing)...[
+              if(showProfile)const SizedBox(height:12),
+              if(!showProfile)const Text('Choose how your catalog is organized. Search remains global.'),
+              if(!showProfile)const SizedBox(height:12),
+              regionField(),
+            ],
+            if(showProfile)...[
               const SizedBox(height:12),
-              Text('STEP ${step+1} OF 2',textAlign:TextAlign.center,style:Theme.of(context).textTheme.labelMedium),
-              const SizedBox(height:8),
-              Text(step==0?'Welcome to isme.gg':'Make it yours',textAlign:TextAlign.center,style:Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height:12),
+              const Text('Stored on this device. No account required.'),
             ],
-            if(showRegion)...[
-              const Text('Choose how your catalog is organized. Search remains global.'),
-              const SizedBox(height:12),regionField(),const SizedBox(height:20),
-            ],
-            if(step==1||widget.editing)...[
-              const Text('Your profile is stored only on this device. No account is required.'),
-              const SizedBox(height:16),profileFields(),const SizedBox(height:20),
-            ],
-            if(error!=null)Padding(padding:const EdgeInsets.only(bottom:12),child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
-            if(step==0&&!widget.editing)FilledButton(onPressed:saving?null:()=>setState(()=>step=1),child:const Text('Continue'))
-            else FilledButton(onPressed:saving?null:()=>save(),child:Text(saving?'Saving…':widget.editing?'Save changes':'Start watching')),
-            if(!widget.editing)...[
-              if(step==1)TextButton(onPressed:saving?null:()=>setState(()=>step=0),child:const Text('Back')),
-              TextButton(onPressed:saving?null:()=>save(skip:true),child:const Text('Skip setup')),
-            ],
-          ])))))));
+          ]);
+          return Center(child:ConstrainedBox(constraints:BoxConstraints(maxWidth:twoColumns?1000:560),
+            child:Padding(padding:EdgeInsets.symmetric(horizontal:wide?24:16,vertical:compact?8:16),
+              child:FocusTraversalGroup(policy:ReadingOrderTraversalPolicy(),child:Column(
+                mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+                Flexible(child:SingleChildScrollView(child:Column(
+                  crossAxisAlignment:CrossAxisAlignment.stretch,mainAxisSize:MainAxisSize.min,children:[
+                  if(!widget.editing)...[
+                    Wordmark(size:compact?26:32),
+                    const SizedBox(height:4),
+                    Text('STEP ${step+1} OF 2',textAlign:TextAlign.center,style:Theme.of(context).textTheme.labelMedium),
+                    const SizedBox(height:4),
+                    Text(step==0?'Welcome to isme.gg':'Make it yours',textAlign:TextAlign.center,style:Theme.of(context).textTheme.headlineSmall),
+                    SizedBox(height:compact?12:20),
+                  ],
+                  if(twoColumns)Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                    Expanded(flex:4,child:fields),
+                    const SizedBox(width:24),
+                    Expanded(flex:6,child:avatars(compact:compact||space.maxWidth<850)),
+                  ])else...[
+                    fields,
+                    if(showProfile)...[const SizedBox(height:14),avatars(compact:compact)],
+                  ],
+                  if(error!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(error!,style:TextStyle(color:Theme.of(context).colorScheme.error))),
+                  if(!pinActions)...[const SizedBox(height:12),actions(wide:wide)],
+                ]))),
+                if(pinActions)...[const SizedBox(height:12),actions(wide:wide)],
+              ])))));
+        }))));
   }
 }
 

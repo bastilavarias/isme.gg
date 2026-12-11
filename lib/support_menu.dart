@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'wordmark.dart';
 import 'design.dart';
 import 'engine.dart';
 import 'settings_page.dart';
@@ -101,7 +102,7 @@ Future<void> showDataCredits(BuildContext context)=>showDialog<void>(
   context:context,builder:(ctx)=>AlertDialog(
     title:const Text('Data credits'),scrollable:true,
     content:SizedBox(width:360,child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[
-      const Text('isme.gg',style:TextStyle(fontSize:28,fontWeight:FontWeight.w800)),
+      const Wordmark(size:28),
       const SizedBox(height:16),
       Image.network('https://upload.wikimedia.org/wikipedia/commons/thumb/8/89/Tmdb.new.logo.svg/330px-Tmdb.new.logo.svg.png',
         height:54,fit:BoxFit.contain,semanticLabel:'The Movie Database logo',

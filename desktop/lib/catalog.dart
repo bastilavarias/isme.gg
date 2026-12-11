@@ -5,15 +5,15 @@ import 'package:ismegg/media_identity.dart';
 import 'episode_model.dart';
 import 'library_store.dart';
 
-enum DesktopPage { home, movies, series, anime, korean, pinoy, search, saved }
+enum DesktopPage { home, movies, series, anime, korean, search, saved }
 
 extension DesktopPageLabel on DesktopPage {
   String get label=>switch(this){
     DesktopPage.home=>'Home',DesktopPage.movies=>'Movies',DesktopPage.series=>'TV Series',
-    DesktopPage.anime=>'Anime',DesktopPage.korean=>'K-Drama',DesktopPage.pinoy=>'Pinoy',
+    DesktopPage.anime=>'Anime',DesktopPage.korean=>'K-Drama',
     DesktopPage.search=>'Search',DesktopPage.saved=>'My List',
   };
-  bool get collection=>this==DesktopPage.anime||this==DesktopPage.korean||this==DesktopPage.pinoy;
+  bool get collection=>this==DesktopPage.anime||this==DesktopPage.korean;
 }
 
 /// Desktop metadata adapter. Deliberately separate from Android MethodChannels.
@@ -37,7 +37,7 @@ class CinemetaDesktopCatalog implements DesktopCatalog {
   }
   @override Future<List<Movie>> browse(DesktopPage page,{String query=''}) async {
     if(page==DesktopPage.anime)return _animeFallback();
-    if(page==DesktopPage.saved||page==DesktopPage.korean||page==DesktopPage.pinoy)return [];
+    if(page==DesktopPage.saved||page==DesktopPage.korean)return [];
     final q=query.trim();
     // Empty Search shows the actual top catalog, so filters remain useful.
     final types=page==DesktopPage.series?['series']:(page==DesktopPage.search||page==DesktopPage.home)?['movie','series']:['movie'];

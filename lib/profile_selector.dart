@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'local_profile.dart';
 import 'profile_avatar.dart';
+import 'wordmark.dart';
 import 'profile_setup.dart';
 import 'profile_store.dart';
 
@@ -131,7 +132,7 @@ class _ProfileSelectorState extends State<ProfileSelector>{
     },child:Scaffold(body:SafeArea(child:Center(child:SingleChildScrollView(
       padding:const EdgeInsets.all(24),child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1050),
       child:Column(mainAxisSize:MainAxisSize.min,children:[
-        Text('isme.gg',style:TextStyle(fontSize:32,fontWeight:FontWeight.w800,color:Theme.of(context).colorScheme.primary)),
+        const Wordmark(size:32),
         const SizedBox(height:32),
         Text(managing?'Manage profiles':"Who's watching?",style:Theme.of(context).textTheme.headlineMedium,textAlign:TextAlign.center),
         const SizedBox(height:24),

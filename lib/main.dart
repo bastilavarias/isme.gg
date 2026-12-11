@@ -28,6 +28,7 @@ import 'profile_store.dart';
 import 'platform_metadata.dart';
 import 'profile_selector.dart';
 import 'catalog_region.dart';
+import 'wordmark.dart';
 import 'home_metadata_adapter.dart';
 import 'metadata_home.dart';
 import 'whats_new/whats_new_controller.dart';
@@ -88,10 +89,6 @@ class _IsmeAppState extends State<IsmeApp> {
 }
 /// Device classification comes from Android's UI mode, not screen orientation.
 Widget deviceHome(NativeEngine engine,History history)=>engine.tv?CinemaHome(engine:engine,history:history):MobileHome(engine:engine,history:history);
-class Wordmark extends StatelessWidget {
-  final double size;const Wordmark({super.key,this.size=24});
-  @override Widget build(BuildContext context)=>Text.rich(TextSpan(style:TextStyle(fontSize:size,fontWeight:FontWeight.w800,letterSpacing:-1.2,color:CinemaColors.ink),children:const [TextSpan(text:'isme'),TextSpan(text:'.gg',style:TextStyle(color:Color(0xFFFF8617)))]));
-}
 class CinemaHome extends StatefulWidget {
   final NativeEngine engine;final History history;
   const CinemaHome({super.key,required this.engine,required this.history});
@@ -211,11 +208,11 @@ class _CinemaHomeState extends State<CinemaHome> {
   final homeScroll=ScrollController(keepScrollOffset:false);
   final homeNav=FocusNode(debugLabel:'Home'), searchNav=FocusNode(debugLabel:'Search'),
     menuNav=FocusNode(debugLabel:'Menu'), heroFocus=FocusNode(debugLabel:'Hero watch'), reportFocus=FocusNode(debugLabel:'Report seller'), hideNoticeFocus=FocusNode(debugLabel:'Hide notice');
-  final movieNav=FocusNode(debugLabel:'Movies'),seriesNav=FocusNode(debugLabel:'TV Series'),animeNav=FocusNode(debugLabel:'Anime'),pinoyNav=FocusNode(debugLabel:'Pinoy');
+  final movieNav=FocusNode(debugLabel:'Movies'),seriesNav=FocusNode(debugLabel:'TV Series'),animeNav=FocusNode(debugLabel:'Anime');
   final myListNav=FocusNode(debugLabel:'My List');
   final contentRegionFocus=FocusNode(debugLabel:'Content region');
   bool openingList=false;
-  FocusNode get sectionNav=>switch(section){'Movies'=>movieNav,'Series'=>seriesNav,'Anime'=>animeNav,'Pinoy'=>pinoyNav,_=>homeNav};
+  FocusNode get sectionNav=>switch(section){'Movies'=>movieNav,'Series'=>seriesNav,'Anime'=>animeNav,_=>homeNav};
   final rowKeys=<String,GlobalKey<CinemaShelfState>>{};
   final menuAnchor=GlobalKey();
   final searchPageKey=GlobalKey<CinemaSearchPageState>();
@@ -260,7 +257,6 @@ class _CinemaHomeState extends State<CinemaHome> {
       if(movieNav.hasFocus){showSection('Movies');return KeyEventResult.handled;}
       if(seriesNav.hasFocus){showSection('Series');return KeyEventResult.handled;}
       if(animeNav.hasFocus){showSection('Anime');return KeyEventResult.handled;}
-      if(pinoyNav.hasFocus){showSection('Pinoy');return KeyEventResult.handled;}
       if(searchNav.hasFocus){showSearch();return KeyEventResult.handled;}
       if(myListNav.hasFocus){showMyList();return KeyEventResult.handled;}
       if(menuNav.hasFocus){openNavMenu();return KeyEventResult.handled;}
@@ -272,7 +268,7 @@ class _CinemaHomeState extends State<CinemaHome> {
       return KeyEventResult.handled;
     }
     if(key==LogicalKeyboardKey.arrowLeft||key==LogicalKeyboardKey.arrowRight){
-      final nodes=[homeNav,searchNav,myListNav,movieNav,seriesNav,animeNav,pinoyNav,menuNav];
+      final nodes=[homeNav,searchNav,myListNav,movieNav,seriesNav,animeNav,menuNav];
       final current=nodes.indexWhere((n)=>n.hasFocus);
       if(current>=0){nodes[(current+(key==LogicalKeyboardKey.arrowRight?1:-1)).clamp(0,nodes.length-1).toInt()].requestFocus();return KeyEventResult.handled;}
     }
@@ -502,7 +498,7 @@ class _CinemaHomeState extends State<CinemaHome> {
     await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>CinemaPlayer(movie:const Movie(id:'manual',title:'Media source'),engine:engine,history:widget.history,magnet:value)));
     if(mounted)setState((){});
   }
-  @override void dispose(){debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();pinoyNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();reportFocus.dispose();hideNoticeFocus.dispose();platformStatusFocus.dispose();contentRegionFocus.dispose();homeMetadata.close();super.dispose();}
+  @override void dispose(){debounce?.cancel();search.dispose();homeScroll.dispose();selected.dispose();homeNav.dispose();movieNav.dispose();seriesNav.dispose();animeNav.dispose();myListNav.dispose();searchNav.dispose();menuNav.dispose();heroFocus.dispose();reportFocus.dispose();hideNoticeFocus.dispose();platformStatusFocus.dispose();contentRegionFocus.dispose();homeMetadata.close();super.dispose();}
   @override Widget build(BuildContext context){
     final tv=engine.tv;
     final nav=Focus(canRequestFocus:false,onKeyEvent:navKeys,child:Container(
@@ -520,7 +516,6 @@ class _CinemaHomeState extends State<CinemaHome> {
             navButton('TV Series',seriesNav,!searching&&section=='Series',()=>showSection('Series'),category:'Series'),
             navButton('Anime',animeNav,!searching&&section=='Anime',()=>showSection('Anime'),category:'Anime'),
             navDivider(),
-            navButton('Pinoy',pinoyNav,!searching&&section=='Pinoy',()=>showSection('Pinoy'),category:'Pinoy'),
           ])))),
         const PresenceIndicator(color:CinemaColors.muted),
         SizedBox(width:tv?100:40,child:Align(alignment:Alignment.centerRight,child:IconButton(key:menuAnchor,focusNode:menuNav,tooltip:'Menu',onPressed:openNavMenu,icon:const Icon(Icons.more_vert))))

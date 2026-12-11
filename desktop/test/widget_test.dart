@@ -56,9 +56,10 @@ void main(){
     expect(find.text('Is isme.gg getting slower?'),findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    for(final label in ['Home','Search','Movies','TV Series','Anime','K-Drama','Pinoy','My List']){
+    for(final label in ['Home','Search','Movies','TV Series','Anime','K-Drama','My List']){
       expect(find.byTooltip(label),findsWidgets);
     }
+    expect(find.byTooltip('Pinoy'),findsNothing);
     expect(find.byTooltip('Open file'),findsNothing);
     await tester.tap(find.byTooltip('Anime').first);
     await tester.pumpAndSettle();
@@ -68,7 +69,7 @@ void main(){
     await tester.pumpAndSettle();
     expect(find.text('Series example'),findsOneWidget);
     expect(find.text('Example anime'),findsNothing);
-    for(final label in ['K-Drama','Pinoy']){
+    for(final label in ['K-Drama']){
       await tester.tap(find.byTooltip(label).first);
       await tester.pumpAndSettle();
       expect(find.text(label),findsWidgets);
