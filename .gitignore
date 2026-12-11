@@ -18,3 +18,4 @@ android/key.properties
 .env
 .idea/
 assets/fonts/
+/release-media/
