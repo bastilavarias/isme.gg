@@ -19,6 +19,10 @@ All routes GET. `/healthz` liveness, `/readyz` DB readiness, `/v1/catalog/region
 
 Fixture mode returns labeled synthetic metadata; don't wire it into production clients. Owner authorized the existing read token, configured privately on SEBASTECH. LAN live mode is deployed and verified on 192.168.1.109:18771: health/readiness OK, GLOBAL and PH Home each returned HTTP 200 with ten weekly movies and ten weekly TV titles. Observed first requests 3568/3096 ms and cache hits 3/3 ms. Container idle snapshot 11.43 MiB, 0.00% CPU. The CGO-free host build timed out; Dockerfile.local static host build succeeded with glibc warnings, and live DNS/TLS worked in the deployed container. Reproducible CGO-free image remains pending. No public ingress or APK build yet. Review permissions, attribution, cache retention, upstream response contracts and current API behavior before live use.
 
+## Platform catalog extension
+
+GET /v1/platforms?region=JP returns the supported regional provider directory (GLOBAL is artwork only). GET /v1/catalog/platform?region=JP&platform=netflix&kind=movie&row=popular returns validated, country-scoped metadata for supported brand, movie/TV and popular/recent/rated (Crunchyroll TV anime) rows. GET /v1/platform/availability?region=JP&kind=movie&id=129 returns verified brand keys for an exact TMDB title. Provider IDs are derived from the server directory, not supplied by clients. Directory TTL 24h and catalog/availability TTL 12h; shared cache, request budgets, coalescing and upstream limits apply. No upstream credentials are sent to clients. Live tunnel smoke tests returned 20 Netflix movies each for PH and JP after redeployment; subscription availability is metadata, not playback access.
+
 ## Caching and safety
 
 - Mode, schema, kind, region, canonical ID, season and page are distinct cache dimensions. SQLite volume survives restart. 400 entries max, each 256 KiB, maximum DB pages configured; WAL is checkpointed automatically. Expired entries pruned on write. No persisted search queries or search results. Search remains uncached except coalescing concurrent identical requests.

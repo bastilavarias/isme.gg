@@ -88,8 +88,9 @@ try {
     Start-Process -FilePath $exe | Out-Null
     Wait-TestApp
 
-    # The clean runner has no customer data. Find the database created by
-    # the actual app, seed a synthetic resume record, and check it survives.
+    # Startup must create the v2 database even before the profile selector.
+    # Both installers use the same current schema (only version differs).
+    # Seed a scoped synthetic resume record and verify subsequent updates preserve it.
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
     do {
         $dbs = @(Get-ChildItem -LiteralPath $env:APPDATA -Filter 'ismegg.sqlite3' -File -Recurse -ErrorAction SilentlyContinue |
@@ -101,14 +102,14 @@ try {
     if ($dbs.Count -ne 1) { throw "Expected one app library database; found $($dbs.Count)." }
     $db = $dbs[0].FullName
     Stop-TestApp
-    python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('INSERT OR REPLACE INTO library(key,value) VALUES(?,?)', ('desktop.resume.imdb:tt1234567','123')); c.commit(); c.close()" $db
+    python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('INSERT OR REPLACE INTO library(key,value) VALUES(?,?)', ('profile:local-11111111111111111111111111111111:desktop.resume.imdb:tt1234567','123')); c.commit(); c.close()" $db
     if ($LASTEXITCODE -ne 0) { throw 'Could not seed test resume record.' }
 
     # Use the same upgrade switch as DesktopUpdates.launchInstaller.
     Invoke-Installer $installer @('/ISMEUPDATE=1')
     Assert-Version $version
     Wait-TestApp
-    python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); row=c.execute('SELECT value FROM library WHERE key=?',('desktop.resume.imdb:tt1234567',)).fetchone(); c.close(); assert row == ('123',), 'Resume record not preserved'" $db
+    python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); row=c.execute('SELECT value FROM library WHERE key=?',('profile:local-11111111111111111111111111111111:desktop.resume.imdb:tt1234567',)).fetchone(); c.close(); assert row == ('123',), 'Resume record not preserved'" $db
     if ($LASTEXITCODE -ne 0) { throw 'Library record not preserved.' }
     Write-Host "PASS: Windows installer upgraded $oldVersion to $version, relaunched the app, and preserved the SQLite resume record."
 } finally {

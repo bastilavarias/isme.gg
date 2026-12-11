@@ -78,6 +78,7 @@ try {
         $defineFile = Join-Path ([IO.Path]::GetTempPath()) ('isme-client-' + [Guid]::NewGuid().ToString('N') + '.json')
         $config = @{
             ISME_TMDB_CLIENT_CREDENTIAL = $credential
+            ISME_METADATA_BASE_URL = [string]$env:ISME_METADATA_BASE_URL
         } | ConvertTo-Json -Compress
         [IO.File]::WriteAllText($defineFile,$config,(New-Object System.Text.UTF8Encoding($false)))
         $clientDefines = @("--dart-define-from-file=$defineFile")

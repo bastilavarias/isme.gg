@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../back_navigation.dart';
 import '../category_catalog.dart';
 import '../engine.dart';
+import '../catalog_skeleton.dart';
 import '../platform_rail.dart';
 import 'mobile_widgets.dart';
 
@@ -19,10 +20,11 @@ final mobileCategories=[
     ('Movies',Icons.movie_outlined,Color(0xFF45302A)),
     ('TV Series',Icons.tv_outlined,Color(0xFF293B48)),
     ('Anime',Icons.animation,Color(0xFF48334B)),
-    ('Pinoy',Icons.public,Color(0xFF395044)),
   ]) DiscoveryTile(item.$1,item.$2,item.$3,categorySections(item.$1,{}).keys.toList()),
-  const DiscoveryTile('Korean',Icons.favorite_border,Color(0xFF50343B),['korean_home','page_series_korean']),
 ];
+const regionalDiscoveryNames={'PH':'Pinoy','KR':'Korean','JP':'Japanese','IN':'Indian','ID':'Indonesian','BR':'Brazilian','US':'American','GB':'British'};
+List<DiscoveryTile> mobileCategoriesFor(String region)=>[...mobileCategories,
+  if(regionalDiscoveryNames.containsKey(region))DiscoveryTile(regionalDiscoveryNames[region]!,Icons.public,const Color(0xFF395044),const ['region_movies','region_tv'])];
 const mobileGenres=[
   DiscoveryTile('Action & Adventure',Icons.bolt,Color(0xFF4C3026),['page_movies_action','page_anime_action','page_pinoy_action']),
   DiscoveryTile('Comedy',Icons.sentiment_satisfied_alt,Color(0xFF625026),['page_movies_comedy','page_series_comedy','page_pinoy_comedy']),
@@ -35,7 +37,7 @@ const mobileGenres=[
 
 /// Artwork comes from the matching home catalog, never a generic unrelated title.
 const discoveryArtworkKeys={'Movies':'weekly_movies','TV Series':'weekly_tv',
-  'Anime':'anime','Pinoy':'pinoy_home','Korean':'korean_home'};
+  'Anime':'anime'};
 
 /// Prefer actual landscape artwork, never stretch a portrait poster.
 String? discoveryBackdrop(Iterable<Movie> movies){
@@ -114,9 +116,10 @@ class MobileDiscoveryCatalog extends StatefulWidget {
   final List<String> collections;
   final PlatformBrand? brand;
   final List<WatchProvider> providers;
+  final Future<List<Movie>> Function()? regional;
   final void Function(BuildContext,Movie) onOpen;
   const MobileDiscoveryCatalog({super.key,required this.title,required this.engine,
-    this.collections=const [],this.brand,this.providers=const [],required this.onOpen});
+    this.collections=const [],this.brand,this.providers=const [],this.regional,required this.onOpen});
   @override State<MobileDiscoveryCatalog> createState()=>_MobileDiscoveryCatalogState();
 }
 class _MobileDiscoveryCatalogState extends State<MobileDiscoveryCatalog>{
@@ -128,15 +131,26 @@ class _MobileDiscoveryCatalogState extends State<MobileDiscoveryCatalog>{
   Future<void> load() async {
     final n=++revision;
     setState((){loading=true;failed=false;movies.clear();});
+    final regional=widget.regional;
+    if(regional!=null){
+      try{
+        final data=await regional();
+        if(mounted&&n==revision)setState(()=>movies.addAll(data));
+      }catch(_){if(mounted&&n==revision)setState(()=>failed=true);}
+      if(mounted&&n==revision)setState(()=>loading=false);
+      return;
+    }
     final brand=widget.brand;
+    final central=widget.engine.platformMetadata;
+    final country=widget.engine.providerCountry;
     final jobs=<Future<CatalogSnapshot> Function()>[
       if(brand==null)
         for(final key in widget.collections)()=>widget.engine.catalogSnapshot(key)
       else
         for(final kind in ['movie','tv'])
-          if(brand.matches(widget.providers).any((p)=>kind=='movie'?p.movie:p.tv))
+          if(central?.configured==true||brand.matches(widget.providers).any((p)=>kind=='movie'?p.movie:p.tv))
             for(final row in ['popular','recent','rated'])
-              ()=>widget.engine.platformCatalog(brand.matches(widget.providers)
+              ()=>central?.configured==true?central!.catalog(country,brand,kind,row):widget.engine.platformCatalog(brand.matches(widget.providers)
                 .where((p)=>kind=='movie'?p.movie:p.tv).map((p)=>p.id).toList(),kind,row),
     ];
     final seen=<String>{};
@@ -155,8 +169,13 @@ class _MobileDiscoveryCatalogState extends State<MobileDiscoveryCatalog>{
     appBar:AppBar(title:Text(widget.title),leading:BackButton(onPressed:()=>Navigator.of(context).maybePop())),
     body:Column(children:[
       if(loading)const LinearProgressIndicator(minHeight:2),
-      Expanded(child:movies.isEmpty?MobileEmpty(loading?'Loading…':failed?'Catalog unavailable':'No titles available',
-        loading?'Finding titles…':failed?'Please try again.':'Try another category.',retry:loading?null:load):
+      Expanded(child:movies.isEmpty&&loading?LayoutBuilder(builder:(context,box){
+        final count=((box.maxWidth-32)/113).floor().clamp(2,7).toInt();
+        return GridView.builder(padding:const EdgeInsets.fromLTRB(16,8,16,24),
+          gridDelegate:SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount:count,childAspectRatio:.60,crossAxisSpacing:10,mainAxisSpacing:12),
+          itemCount:count*3,itemBuilder:(_,__)=>const CatalogSkeleton(height:180));
+      }):movies.isEmpty?MobileEmpty(failed?'Catalog unavailable':'No titles available',
+        failed?'Please try again.':'Try another category.',retry:load):
         MobileGrid(movies:movies,engine:widget.engine,onOpen:(movie)=>widget.onOpen(context,movie))),
     ]),
   ));

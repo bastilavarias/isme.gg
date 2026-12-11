@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'media_identity.dart';
 import 'tmdb_movie_search.dart';
 import 'source_health.dart';
+import 'platform_metadata.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -113,6 +114,7 @@ class NativeEngine {
   final _providerLanes=<Future<void>>[Future.value(),Future.value()];
   int _providerLane=0;
   bool _disposed=false;
+  PlatformMetadata? platformMetadata;
   bool get providersConfigured=>_providerToken.isNotEmpty;
   Future<void> restoreMetadataCredential() async {
     try{_providerToken=(await channel.invokeMethod<String>('readMetadataCredential')??'').trim();}catch(_){}
@@ -140,6 +142,12 @@ class NativeEngine {
     final result=_providerLanes[lane].then<String?>((_)async{
       if(_disposed||revision!=providerRevision.value)return null;
       try{
+        final central=platformMetadata;
+        if(central?.configured==true){
+          final brands=await central!.brandsFor(movie,country);
+          if(_disposed||revision!=providerRevision.value)return null;
+          return brands.firstOrNull?.name;
+        }
         final data=await json('/api/providers',body:{
           'imdb':movie.id.startsWith('imdb:')?movie.id.substring(5):'','tmdbId':movie.tmdbId,'country':country,'tv':movie.episodic,
           'token':'', // Home badges are cache-only; no direct TMDB browse fallback.
@@ -209,12 +217,20 @@ class NativeEngine {
     return data;
   }
   Future<List<WatchProvider>> watchPlatforms({String mode='normal',bool artworkOnly=false}) async {
+    final central=platformMetadata;
+    if(central?.configured==true)return central!.directory(artworkOnly?'GLOBAL':providerCountry,mode:mode);
     final data=await json('/api/platforms',body:{'country':artworkOnly?'GLOBAL':providerCountry,'token':'','mode':'cached'});
     return (data['providers'] as List? ?? []).whereType<Map<String,dynamic>>().map(WatchProvider.fromJson)
       .where((p)=>p.id>0&&p.name.isNotEmpty).toList();
   }
   Future<CatalogSnapshot> platformCatalog(List<int> ids,String kind,String row,{String mode='normal'}) async {
     if(ids.isEmpty)return const CatalogSnapshot([],cacheHit:false,stale:false);
+    final central=platformMetadata;
+    if(central?.configured==true){
+      final country=providerCountry,brand=central!.brandForIds(providerCountry,ids,kind);
+      if(brand==null)throw StateError('Platform directory unavailable');
+      return central.catalog(country,brand,kind,row,mode:mode);
+    }
     final sorted=ids.toSet().toList()..sort();
     return CatalogSnapshot.fromJson(await json('/api/platform/catalog',body:{
       'country':providerCountry,'token':'','ids':sorted.join('|'),'kind':kind,'row':row,'mode':'cached'}));
@@ -381,7 +397,7 @@ class NativeEngine {
   Future<void> setPlaybackActive(bool active) async {
     try{await channel.invokeMethod<void>('setPlaybackActive',{'active':active});}catch(_){}
   }
-  void dispose(){_disposed=true;_providerMemo.clear();_client.close();providerRevision.dispose();}
+  void dispose(){_disposed=true;_providerMemo.clear();platformMetadata?.close();_client.close();providerRevision.dispose();}
 }
 /// Production library persistence is native SQLite. The memory implementation
 /// is explicitly injected by tests; it is never a fallback for database errors.

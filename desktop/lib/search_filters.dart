@@ -10,13 +10,14 @@ class BrowseFilters {
   BrowseFilters copyWith({Set<String>? genres,String? format,String? year,String? order,String? collection})=>
     BrowseFilters(genres:genres??this.genres,format:format??this.format,year:year??this.year,
       order:order??this.order,collection:collection??this.collection);
-  List<Movie> apply(List<Movie> source,{Set<String> filipino=const {},Set<String> korean=const {},Set<String> anime=const {}}){
+  List<Movie> apply(List<Movie> source,{Set<String> filipino=const {},Set<String> korean=const {},Set<String> anime=const {},String? regionalLabel,Set<String> regionalIds=const {}}){
     final result=source.where((m){
       final tags=m.genre.split(',').map((s)=>s.trim().toLowerCase()).toSet();
       return (format=='All'||(format=='Movies'&&!m.episodic)||(format=='Series'&&m.episodic))&&
         (year=='All'||m.year.startsWith(year))&&
-        (collection=='All'||(collection=='Filipino'&&filipino.contains(m.id))||
-          (collection=='Korean'&&korean.contains(m.id))||(collection=='Anime'&&anime.contains(m.id)))&&
+        (collection=='All'||(regionalLabel!=null&&collection==regionalLabel&&regionalIds.contains(m.id))||
+          (regionalLabel==null&&collection=='Filipino'&&filipino.contains(m.id))||
+          (regionalLabel==null&&collection=='Korean'&&korean.contains(m.id))||(collection=='Anime'&&anime.contains(m.id)))&&
         genres.every((g)=>tags.contains(g.toLowerCase()));
     }).toList();
     if(order=='Title')result.sort((a,b)=>a.title.toLowerCase().compareTo(b.title.toLowerCase()));
@@ -33,8 +34,9 @@ class DesktopSearchFilters extends StatelessWidget {
   final BrowseFilters filters;
   final ValueChanged<BrowseFilters> onChange;
   final List<Movie> available;
+  final List<String> collections;
   const DesktopSearchFilters({super.key,required this.controller,required this.focus,
-    required this.onQuery,required this.filters,required this.onChange,required this.available});
+    required this.onQuery,required this.filters,required this.onChange,required this.available,this.collections=const ['All','Filipino','Korean','Anime']});
 
   Widget field(String label,Widget input)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     Text(label,style:const TextStyle(fontWeight:FontWeight.w600,fontSize:14)),
@@ -68,7 +70,7 @@ class DesktopSearchFilters extends StatelessWidget {
             onChanged:(v)=>onChange(filters.copyWith(genres:v)))),
           field('Year',dropdown(filters.year,['All',...sortedYears],(v)=>onChange(filters.copyWith(year:v)))),
           field('Format',dropdown(filters.format,['All','Movies','Series'],(v)=>onChange(filters.copyWith(format:v)))),
-          field('Collection',dropdown(filters.collection,['All','Filipino','Korean','Anime'],(v)=>onChange(filters.copyWith(collection:v)))),
+          field('Collection',dropdown(collections.contains(filters.collection)?filters.collection:'All',collections,(v)=>onChange(filters.copyWith(collection:v)))),
           field('Sort',dropdown(filters.order,['Default','Title','Newest','IMDb rating'],(v)=>onChange(filters.copyWith(order:v)))),
         ];
         return Column(crossAxisAlignment:CrossAxisAlignment.start,children:[

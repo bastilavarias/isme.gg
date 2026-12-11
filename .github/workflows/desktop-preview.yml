@@ -80,6 +80,7 @@ jobs:
           EXPECTED_VERSION: ${{ inputs.version || '' }}
           TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          ISME_METADATA_BASE_URL: ${{ vars.ISME_METADATA_BASE_URL }}
         run: |
           if ($env:PUBLIC_BUILD -eq 'true') {
             if ($env:GITHUB_REF -ne 'refs/heads/main') { throw 'Public builds require main.' }

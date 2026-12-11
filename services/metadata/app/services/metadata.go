@@ -105,6 +105,10 @@ func parse(r *http.Request) (request, error) {
 		if !ok {
 			return a, errors.New("unsupported region")
 		}
+	case r.URL.Path == "/v1/platforms" || r.URL.Path == "/v1/catalog/platform" || r.URL.Path == "/v1/platform/availability":
+		if err := parsePlatform(r.URL.Path, q, &a, allowed); err != nil {
+			return a, err
+		}
 	case r.URL.Path == "/v1/genres":
 		a.kind = "genres"
 		a.ttl = 7 * 24 * time.Hour
@@ -366,6 +370,8 @@ func list(m map[string]any, kind, key string) ([]map[string]any, error) {
 func (s *Service) fetch(ctx context.Context, a request) (any, error) {
 	empty := func() url.Values { return url.Values{} }
 	switch a.kind {
+	case "platforms", "platform", "availability":
+		return s.fetchPlatform(ctx, a)
 	case "home":
 		type row struct {
 			Key   string           `json:"key"`
@@ -506,6 +512,14 @@ func (s *Service) fetch(ctx context.Context, a request) (any, error) {
 func fixture(path string, q url.Values) map[string]any {
 	m := func(id float64, k string) map[string]any {
 		return map[string]any{"id": id, "name": "Synthetic series", "title": "Synthetic movie", "media_type": k, "overview": "Development fixture only", "origin_country": []string{q.Get("with_origin_country")}, "poster_path": nil}
+	}
+	if strings.HasPrefix(path, "/watch/providers/") {
+		return map[string]any{"results": []any{map[string]any{"provider_id": float64(8), "provider_name": "Netflix", "logo_path": "/fixture.png"}}}
+	}
+	if strings.HasSuffix(path, "/watch/providers") {
+		p := strings.Split(path, "/")
+		id, _ := strconv.Atoi(p[2])
+		return map[string]any{"id": float64(id), "results": map[string]any{"JP": map[string]any{"flatrate": []any{map[string]any{"provider_name": "Netflix"}}}}}
 	}
 	if strings.HasPrefix(path, "/genre/") {
 		return map[string]any{"genres": []any{map[string]any{"id": 1, "name": "Fixture"}}}

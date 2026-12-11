@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:ismegg/engine.dart';
+import 'package:ismegg/platform_metadata.dart';
 import 'package:ismegg/platform_rail.dart' show PlatformBrand;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'library_store.dart';
@@ -11,6 +12,8 @@ class DesktopMetadata {
   DesktopMetadata(this.prefs,{http.Client? client,String? credential,DesktopLibrary? store,this.searchOnly=false}):
     _store=store??DesktopLibrary.legacy(prefs),_client=client??http.Client(),_credential=(credential??const String.fromEnvironment('ISME_TMDB_CLIENT_CREDENTIAL')).trim();
   final SharedPreferences prefs;
+  late final PlatformMetadata central=PlatformMetadata(prefs);
+  bool get platformsConfigured=>central.configured||configured;
   // Production Home uses only cached legacy metadata. Explicit Search is the
   // sole catalog operation allowed to use a direct client credential.
   final bool searchOnly;
@@ -95,6 +98,7 @@ class DesktopMetadata {
 
   static Iterable<Map<String,dynamic>> rows(Object? value)=>value is List?value.whereType<Map<String,dynamic>>():const [];
   Future<List<WatchProvider>> platforms(String country)async{
+    if(central.configured)return central.directory(country);
     final results=await Future.wait([for(final kind in ['movie','tv'])
       get('watch/providers/$kind',{'watch_region':country})]);
     final providers=<int,WatchProvider>{};
@@ -120,7 +124,9 @@ class DesktopMetadata {
     return id is int&&id>0?id:null;
   }
   Future<List<PlatformBrand>> brandsFor(Movie movie,String country)async{
-    if(!configured||_closed)return [];
+    if(_closed)return [];
+    if(central.configured)return central.brandsFor(movie,country);
+    if(!configured)return [];
     try{
       final id=await tmdbId(movie);
       if(id==null)return [];
@@ -198,6 +204,7 @@ class DesktopMetadata {
   }
   Future<List<Movie>> platformCatalog(PlatformBrand brand,String kind,String country,
       List<WatchProvider> providers)async{
+    if(central.configured)return (await central.catalog(country,brand,kind,'popular')).movies;
     final ids=brand.matches(providers).where((p)=>kind=='tv'?p.tv:p.movie).map((p)=>p.id).toSet();
     if(ids.isEmpty)return [];
     return discover(kind,{'watch_region':country,'with_watch_providers':ids.join('|'),
@@ -208,5 +215,5 @@ class DesktopMetadata {
     _pending.clear();
     await _store.apply({for(final key in _store.getKeys().where((k)=>k.startsWith(prefix)))key:null});
   }
-  void close(){_closed=true;_client.close();}
+  void close(){_closed=true;central.close();_client.close();}
 }

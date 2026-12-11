@@ -23,6 +23,10 @@ class DesktopLibrary {
     key.startsWith('desktop.resume.')||key.startsWith('desktop.duration.')||
     key.startsWith('desktop.lastEpisode.')||key.startsWith('desktop.metadata.v1.');
 
+  static Future<void> initialize(SharedPreferences prefs)async{
+    final library=await open(prefs,profileId:'local-00000000000000000000000000000000');
+    await library.close();
+  }
   static Future<DesktopLibrary> open(SharedPreferences prefs,{DatabaseFactory? factory,String? path,String? profileId})async{
     if(profileId!=null&&!RegExp(r'^local-[a-f0-9]{32}$').hasMatch(profileId))throw ArgumentError('Invalid profile ID');
     sqfliteFfiInit();

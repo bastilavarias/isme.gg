@@ -77,7 +77,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
 
   Map<String,String> get rows{
     if(filtered){
-      final p=platform.matches(directory),movie=p.any((x)=>x.movie),tv=p.any((x)=>x.tv);
+      final p=platform.matches(directory),central=engine.platformMetadata?.configured==true,movie=central||p.any((x)=>x.movie),tv=central||p.any((x)=>x.tv);
       return {
         if(tv&&platform.key=='crunchyroll')'tv:anime':'Popular anime',
         if(movie)'movie:popular':'Popular movies',
@@ -137,8 +137,8 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
       for(final key in serverKeys){shelves.remove(key);verifiedWeekly.remove(key);}
       serverKeys.clear();appliedRegion=null;regionLoading=false;
     }
-    final brand=filtered?platform:PlatformBrand.all,providers=List<WatchProvider>.of(directory);
-    bool current()=>mounted&&revision==n;
+    final brand=filtered?platform:PlatformBrand.all,providers=List<WatchProvider>.of(directory),country=engine.providerCountry;
+    bool current()=>mounted&&revision==n&&(brand.key=='all'||country==engine.providerCountry);
     void apply(String key,CatalogSnapshot data){
       if(!current()||useHome&&serverKeys.contains(key))return;
       setState((){if(!filtered)rememberWeekly(verifiedWeekly,key,data);shelves[key]=filtered?data.movies:sectionMovies(key,data);});
@@ -181,6 +181,8 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
     Future<CatalogSnapshot> snapshot(String key,String mode){
       if(brand.key=='all')return engine.catalogSnapshot(key,mode:mode);
       final parts=key.split(':');
+      final central=engine.platformMetadata;
+      if(central?.configured==true)return central!.catalog(country,brand,parts[0],parts[1],mode:mode);
       final ids=brand.matches(providers).where((p)=>parts[0]=='movie'?p.movie:p.tv).map((p)=>p.id).toList();
       return engine.platformCatalog(ids,parts[0],parts[1],mode:mode);
     }
@@ -278,7 +280,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
     setState(()=>recent=[value,...recent.where((s)=>s!=value)].take(8).toList());
     unawaited(widget.history.prefs.setStringList('isme-mobile-searches',recent));
   }
-  Future<void> open(Movie movie,{BuildContext? routeContext}) async{
+  Future<void> open(Movie movie,{BuildContext? routeContext,bool centralTitle=false}) async{
     final target=routeContext??context;
     if(opening)return;
     opening=true;
@@ -286,7 +288,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
     if(tab==1)rememberSearch();
     try{
       final resolved=movie.id.startsWith('tmdb:')&&!movie.isEpisode&&
-          serverKeys.any((key)=>shelves[key]?.any((m)=>m.id==movie.id)==true)
+          (centralTitle||filtered&&engine.platformMetadata?.configured==true||serverKeys.any((key)=>shelves[key]?.any((m)=>m.id==movie.id)==true))
         ?await homeMetadata.resolveTitle(movie):await engine.identifyMovie(movie);
       if(!mounted||!target.mounted||ModalRoute.of(target)?.isCurrent!=true)return;
       final episode=EpisodeIdentity.parse(resolved);
@@ -306,7 +308,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
     await openSupportMenu(context,engine,()=>showMenu<SupportAction>(context:context,
       position:RelativeRect.fromRect(rect,Offset.zero&overlay.size),
       items:supportMenuItems(engine,includeSettings:true)),history:widget.history);
-    if(mounted){setState((){});if(country!=engine.providerCountry)unawaited(loadDirectory(refresh:true));if(catalogRegion!=CatalogRegion.current(widget.history.prefs))changeRegion();}
+    if(mounted){setState((){if(country!=engine.providerCountry){directory=[];if(filtered){shelves.clear();busy=true;revision++;}}});if(country!=engine.providerCountry)unawaited(loadDirectory(refresh:true));if(catalogRegion!=CatalogRegion.current(widget.history.prefs))changeRegion();}
   }
   Widget chips(List<String> labels,String selected,ValueChanged<String> onChanged)=>SingleChildScrollView(scrollDirection:Axis.horizontal,
     padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
@@ -369,7 +371,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
         TextButton(onPressed:()=>selectPlatform(PlatformBrand.all),child:const Text('Clear')),
       ]))),
       if(!busy&&featured.isEmpty)SliverToBoxAdapter(child:MobileEmpty(
-        filtered?'No titles available':'Nothing to show yet',
+        filtered?(failures.isNotEmpty?'Platform catalog unavailable':'No titles available'):'Nothing to show yet',
         platformBusy?'Loading availability…':'Try refreshing, or choose another collection.',
         retry:refresh)),
       for(final entry in rows.entries)
@@ -383,22 +385,38 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
             child:const Text('Retry catalog'))))),
     ]));
   }
-  void browse(DiscoveryTile tile)=>openDiscovery(tile.name,collections:tile.collections);
+  void browse(DiscoveryTile tile){
+    final region=CatalogRegion.current(widget.history.prefs);
+    openDiscovery(tile.name,collections:tile.collections,regional:tile.collections.contains('region_movies')?()=>regionalTitles(region):null);
+  }
+  Future<List<Movie>> regionalTitles(String region)async{
+    final data=homeMetadata.cached(region)??await homeMetadata.refresh(region);
+    if(data==null)throw StateError('Regional catalog unavailable');
+    final rows=HomeMetadataAdapter.snapshots(data);
+    return unique([...(rows['region_movies']?.movies??[]),...(rows['region_tv']?.movies??[])]);
+  }
   void browsePlatform(PlatformBrand brand){
     if(brand.key!='all')openDiscovery(brand.name,brand:brand);
   }
-  Future<void> openDiscovery(String title,{List<String> collections=const [],PlatformBrand? brand}) async{
+  Future<void> openDiscovery(String title,{List<String> collections=const [],PlatformBrand? brand,Future<List<Movie>> Function()? regional}) async{
     searchFocus.unfocus();
     await Navigator.of(context).push<void>(MaterialPageRoute(builder:(_)=>MobileDiscoveryCatalog(
-      title:title,engine:engine,collections:collections,brand:brand,providers:directory,
-      onOpen:(ctx,movie)=>open(movie,routeContext:ctx))));
+      title:title,engine:engine,collections:collections,brand:brand,providers:directory,regional:regional,
+      onOpen:(ctx,movie)=>open(movie,routeContext:ctx,centralTitle:regional!=null||brand!=null&&engine.platformMetadata?.configured==true))));
   }
   void clearRecent(){
     setState(()=>recent=[]);
     unawaited(widget.history.prefs.remove('isme-mobile-searches'));
   }
   Map<String,String> get categoryArtwork{
+    final region=CatalogRegion.current(widget.history.prefs),name=regionalDiscoveryNames[region];
     final result=<String,String>{...discoveryArtwork};
+    if(name!=null){
+      final data=homeMetadata.cached(region);
+      final rows=data==null?<String,CatalogSnapshot>{}:HomeMetadataAdapter.snapshots(data);
+      final image=discoveryBackdrop([...(rows['region_movies']?.movies??[]),...(rows['region_tv']?.movies??[])]);
+      if(image!=null)result[name]=image;
+    }
     for(final entry in discoveryArtworkKeys.entries){
       final image=discoveryBackdrop(shelves[entry.value]??const []);
       if(image!=null)result.putIfAbsent(entry.key,()=>image);
@@ -430,6 +448,12 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
           }catch(_){/* Keep the category usable when artwork is unavailable. */}
         }));
       }
+      final region=CatalogRegion.current(widget.history.prefs),name=regionalDiscoveryNames[region];
+      if(mounted&&name!=null&&categoryArtwork[name]==null){
+        try{final titles=await regionalTitles(region);if(mounted&&region==CatalogRegion.current(widget.history.prefs)){
+          final image=discoveryBackdrop(titles);if(image!=null)setState(()=>discoveryArtwork[name]=image);
+        }}catch(_){}
+      }
     }finally{loadingDiscoveryArtwork=false;}
   }
   Widget discoveryHeading(String title)=>Padding(padding:const EdgeInsets.fromLTRB(16,0,16,12),
@@ -450,7 +474,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
         const SizedBox(height:28),
       ],
       discoveryHeading('Browse categories'),
-      Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:DiscoveryCategoryList(tiles:mobileCategories,backdrops:categoryArtwork,onSelected:browse)),
+      Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:DiscoveryCategoryList(tiles:mobileCategoriesFor(CatalogRegion.current(widget.history.prefs)),backdrops:categoryArtwork,onSelected:browse)),
       const SizedBox(height:28),
       discoveryHeading('Browse genres'),
       Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:DiscoveryGrid(tiles:mobileGenres,onSelected:browse)),

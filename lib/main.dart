@@ -25,6 +25,7 @@ import 'bookmark_button.dart';
 import 'my_list.dart';
 import 'app_preferences.dart';
 import 'profile_store.dart';
+import 'platform_metadata.dart';
 import 'profile_selector.dart';
 import 'catalog_region.dart';
 import 'home_metadata_adapter.dart';
@@ -59,6 +60,7 @@ class _IsmeAppState extends State<IsmeApp> {
       await e.connect(); await e.restoreMetadataCredential();
       final local=await SharedPreferences.getInstance();
       await ProfileStore(local).initialize();
+      e.platformMetadata=PlatformMetadata(local);
       final country=AppPreferences.region(local);
       if(RegExp(r'^[A-Z]{2}$').hasMatch(country))e.providerCountry=country;
       if(!mounted){await e.setSupportUiActive(false);e.dispose();return;}
@@ -118,7 +120,8 @@ class _CinemaHomeState extends State<CinemaHome> {
     if(filtered){
       final prefix='platform:${platform.key}:';
       final matching=platform.matches(platformDirectory);
-      final movies=matching.any((p)=>p.movie),tv=matching.any((p)=>p.tv);
+      final central=engine.platformMetadata?.configured==true;
+      final movies=central||matching.any((p)=>p.movie),tv=central||matching.any((p)=>p.tv);
       return {
         if(tv&&platform.key=='crunchyroll')'${prefix}tv:anime':'Popular anime',
         if(movies)'${prefix}movie:popular':'Popular movies',
@@ -136,11 +139,13 @@ class _CinemaHomeState extends State<CinemaHome> {
       if(mainHome&&region!='GLOBAL')'region_tv':'TV from ${CatalogRegion.labels[region]}',
     };
   }
-  Future<CatalogSnapshot> shelfSnapshot(String key,{String mode='normal'}) async {
+  Future<CatalogSnapshot> shelfSnapshot(String key,{String mode='normal',String? country}) async {
     if(!key.startsWith('platform:'))return engine.catalogSnapshot(key,mode:mode);
     final parts=key.split(':');
     final brand=PlatformBrand.brands.firstWhere((p)=>p.key==parts[1]);
     final kind=parts[2],row=parts[3];
+    final central=engine.platformMetadata;
+    if(central?.configured==true)return central!.catalog(country??engine.providerCountry,brand,kind,row,mode:mode);
     final ids=brand.matches(platformDirectory).where((p)=>kind=='movie'?p.movie:p.tv).map((p)=>p.id).toList();
     return engine.platformCatalog(ids,kind,row,mode:mode);
   }
@@ -289,12 +294,12 @@ class _CinemaHomeState extends State<CinemaHome> {
   @override void initState(){super.initState();load();loadPlatforms();}
   Future<void> load({bool force=false}) async {
     final run=++catalogGeneration;
-    final region=CatalogRegion.current(widget.history.prefs),useHome=mainHome;
+    final region=CatalogRegion.current(widget.history.prefs),useHome=mainHome,country=engine.providerCountry;
     if(!useHome){
       for(final key in serverKeys){shelves.remove(key);verifiedWeekly.remove(key);}
       serverKeys.clear();appliedRegion=null;regionLoading=false;
     }
-    bool current()=>mounted&&run==catalogGeneration;
+    bool current()=>mounted&&run==catalogGeneration&&(!filtered||country==engine.providerCountry);
     void apply(String key,CatalogSnapshot snapshot){
       if(!current()||(useHome&&serverKeys.contains(key)))return;
       final items=filtered?snapshot.movies:sectionMovies(key,snapshot);
@@ -356,7 +361,7 @@ class _CinemaHomeState extends State<CinemaHome> {
       if(!current())return;
       await Future.wait(keys.skip(i).take(4).map((key)async{
         try{
-          final cached=await shelfSnapshot(key,mode:'cached');
+          final cached=await shelfSnapshot(key,mode:'cached',country:country);
           if(!current())return;
           saved[key]=cached;
           if(cached.movies.isNotEmpty)apply(key,cached);
@@ -369,7 +374,7 @@ class _CinemaHomeState extends State<CinemaHome> {
       await Future.wait(keys.skip(i).take(2).map((key)async{
         if(!current()||(!force&&saved[key]?.cacheHit==true&&saved[key]?.stale==false))return;
         try{
-          final live=await shelfSnapshot(key,mode:force?'refresh':'normal');
+          final live=await shelfSnapshot(key,mode:force?'refresh':'normal',country:country);
           if(current())apply(key,live);
         }catch(_){
           if(current()&&shelves[key]?.isNotEmpty!=true)setState(()=>failures[key]='Could not load this collection');
@@ -463,7 +468,7 @@ class _CinemaHomeState extends State<CinemaHome> {
     openingTitle=true;
     try{
       if(m.id.startsWith('tmdb:')&&!m.isEpisode&&
-          serverKeys.any((key)=>shelves[key]?.any((item)=>item.id==m.id)==true)){
+          (filtered&&engine.platformMetadata?.configured==true||serverKeys.any((key)=>shelves[key]?.any((item)=>item.id==m.id)==true))){
         m=await homeMetadata.resolveTitle(m);
       }else if(m.id.startsWith('tmdb:movie:')&&!m.isEpisode){m=await engine.identifyMovie(m);}
       if(!mounted||!target.mounted||ModalRoute.of(target)?.isCurrent!=true)return;
@@ -554,7 +559,7 @@ class _CinemaHomeState extends State<CinemaHome> {
       position:RelativeRect.fromRect(rect,Offset.zero & overlay.size),
       constraints:const BoxConstraints(minWidth:270,maxWidth:340),
       items:supportMenuItems(engine,includeSettings:true)),history:widget.history);
-    if(mounted){setState((){});menuNav.requestFocus();if(country!=engine.providerCountry)unawaited(loadPlatforms(force:true));if(catalogRegion!=CatalogRegion.current(widget.history.prefs))changeRegion();}
+    if(mounted){setState((){if(country!=engine.providerCountry){platformDirectory=[];if(filtered){shelves.clear();loading=true;catalogGeneration++;selected.value=null;}}});menuNav.requestFocus();if(country!=engine.providerCountry)unawaited(loadPlatforms(force:true));if(catalogRegion!=CatalogRegion.current(widget.history.prefs))changeRegion();}
   }
   Widget navDivider()=>Padding(
     padding:EdgeInsets.symmetric(horizontal:engine.tv?9:5),

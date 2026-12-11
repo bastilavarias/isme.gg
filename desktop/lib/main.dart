@@ -8,6 +8,7 @@ import 'package:ismegg/app_preferences.dart';
 import 'package:ismegg/catalog_region.dart';
 import 'package:ismegg/home_metadata_adapter.dart';
 import 'package:ismegg/catalog_skeleton.dart';
+import 'package:ismegg/mobile/mobile_discovery.dart' show regionalDiscoveryNames;
 import 'package:ismegg/metadata_home.dart';
 import 'package:ismegg/local_profile.dart';
 import 'package:ismegg/profile_setup.dart';
@@ -66,6 +67,9 @@ Future<void> main()async{
   try{
     final store=ProfileStore(prefs);
     await store.initialize();
+    // Establish and upgrade the physical schema before profile selection.
+    // No user profile is opened or created by this schema-only initialization.
+    await DesktopLibrary.initialize(prefs);
     runApp(PresenceScope(desktop:true,child:MaterialApp(title:'isme.gg Desktop',debugShowCheckedModeBanner:false,
       theme:DesktopStyle.theme(),home:ProfileSelector(prefs:prefs,tv:false,
         deleteData:(id)async{
@@ -155,6 +159,7 @@ class _DesktopHomeState extends State<DesktopHome>{
   Future<void> refreshHomeMetadata()async{
     final run=++regionGeneration,region=CatalogRegion.current(widget.prefs);
     if(!homeMetadata.configured)return;
+    if(!['All','Anime',regionalDiscoveryNames[region]].contains(filters.collection))setState(()=>filters=filters.copyWith(collection:'All'));
     bool current()=>mounted&&run==regionGeneration;
     void apply(MetadataHome? data){
       if(!current()||data==null||data.region!=region||HomeMetadataAdapter.snapshots(data).isEmpty)return;
@@ -169,7 +174,8 @@ class _DesktopHomeState extends State<DesktopHome>{
   }
   Map<String,CatalogSnapshot> get serverShelves=>serverHome==null?{}:HomeMetadataAdapter.snapshots(serverHome!);
   List<Movie> serverRow(String key,List<Movie> fallback)=>serverShelves[key]?.movies??fallback;
-  bool isServerTitle(Movie movie)=>serverShelves.values.any((row)=>row.movies.any((m)=>m.id==movie.id));
+  bool isServerTitle(Movie movie)=>serverShelves.values.any((row)=>row.movies.any((m)=>m.id==movie.id))||
+    [...platformMovies,...platformSeries].any((m)=>m.id==movie.id);
   PlatformBrand activePlatform=PlatformBrand.all;
   List<WatchProvider> platforms=[];
   List<Movie> platformMovies=[],platformSeries=[],weeklyMovies=[],weeklySeries=[],weeklyAnime=[],recent=[],anime=[];
@@ -313,11 +319,11 @@ class _DesktopHomeState extends State<DesktopHome>{
     }finally{checkingUpdates=false;}
   }
   String get region=>metadata.region;
-  Widget? providerBadge(Movie m)=>metadata.configured?DesktopProviderBadges(
+  Widget? providerBadge(Movie m)=>metadata.platformsConfigured?DesktopProviderBadges(
     key:ValueKey('${m.id}:$region'),metadata:metadata,movie:m,region:region):null;
   Future<void> loadMetadata()async{
     final token=++metadataGeneration,service=metadata,country=region;
-    if(!service.configured)return;
+    if(!service.platformsConfigured)return;
     setState(()=>platformsLoading=true);
     try{
       final result=await service.platforms(country);
@@ -353,7 +359,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     if(page==DesktopPage.search){debounce?.cancel();++generation;setState((){loading=false;error=null;});}
     if(brand.key=='all'){if(page==DesktopPage.search)unawaited(load());return;}
     try{
-      final available=platforms.isEmpty?await service.platforms(country):platforms;
+      final available=service.central.configured?platforms:platforms.isEmpty?await service.platforms(country):platforms;
       final result=await Future.wait([
         service.platformCatalog(brand,'movie',country,available),
         service.platformCatalog(brand,'tv',country,available),
@@ -421,7 +427,7 @@ class _DesktopHomeState extends State<DesktopHome>{
     unawaited(refreshHomeMetadata().whenComplete((){
       if(!mounted)return;
       unawaited(loadRegional());unawaited(loadHome());unawaited(loadAnimeFallback());
-      if(metadata.configured)unawaited(refreshMetadata());
+      if(metadata.platformsConfigured)unawaited(refreshMetadata());
     }));
     if(DesktopUpdates.publicBuild){
       WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)unawaited(updateOnStartup());});
@@ -674,7 +680,7 @@ class _DesktopHomeState extends State<DesktopHome>{
             else{details(m);}
           }))),
         SliverToBoxAdapter(child:DesktopPlatformCarousel(selected:activePlatform,providers:platforms,
-          configured:metadata.configured,loading:platformsLoading||platformLoading,region:region,
+          configured:metadata.platformsConfigured,loading:platformsLoading||platformLoading,region:region,
           onSelected:(brand)=>unawaited(selectPlatform(brand)))),
         if(activePlatform.key!='all')...[
           if(platformLoading)SliverToBoxAdapter(child:shelfSkeleton('${activePlatform.name} movies')),
@@ -710,7 +716,13 @@ class _DesktopHomeState extends State<DesktopHome>{
     });
   }
   Widget gridPage(){
-    final regional=filters.collection=='Filipino'?pinoy:filters.collection=='Korean'?korean:
+    final contentRegion=CatalogRegion.current(widget.prefs);
+    final regionalLabel=regionalDiscoveryNames[contentRegion];
+    final scoped=homeMetadata.configured;
+    final regionalTitles=serverHome?.region==contentRegion?unique([...(serverShelves['region_movies']?.movies??[]),...(serverShelves['region_tv']?.movies??[])]):<Movie>[];
+    final collectionOptions=scoped?['All','Anime',if(regionalLabel!=null)regionalLabel]:const ['All','Filipino','Korean','Anime'];
+    final regional=scoped?(filters.collection=='Anime'?anime:filters.collection==regionalLabel?regionalTitles:unique([...anime,...regionalTitles])):
+      filters.collection=='Filipino'?pinoy:filters.collection=='Korean'?korean:
       filters.collection=='Anime'?anime:unique([...pinoy,...korean,...anime]);
     final q=search.text.trim().toLowerCase();
     final platformSearch=page==DesktopPage.search&&activePlatform.key!='all';
@@ -722,12 +734,13 @@ class _DesktopHomeState extends State<DesktopHome>{
       DesktopPage.anime=>anime,DesktopPage.korean=>korean,DesktopPage.pinoy=>pinoy,_=>items,
     };
     final shown=page==DesktopPage.search?filters.apply(base,
-      filipino:pinoy.map((m)=>m.id).toSet(),korean:korean.map((m)=>m.id).toSet(),anime:anime.map((m)=>m.id).toSet()):
+      filipino:pinoy.map((m)=>m.id).toSet(),korean:korean.map((m)=>m.id).toSet(),anime:anime.map((m)=>m.id).toSet(),
+      regionalLabel:scoped?(regionalLabel??'__none__'):null,regionalIds:regionalTitles.map((m)=>m.id).toSet()):
       pageGenre=='All'||page==DesktopPage.saved?base:base.where((m)=>m.genre.split(',').any((g)=>g.trim()==pageGenre)).toList();
     return CustomScrollView(controller:scroll,slivers:[
       SliverToBoxAdapter(child:page==DesktopPage.search?DesktopSearchFilters(
         controller:search,focus:searchFocus,onQuery:searchChanged,filters:filters,
-        available:base,onChange:(v){DesktopPoster.dismissPreview();setState(()=>filters=v);}):
+        available:base,collections:collectionOptions,onChange:(v){DesktopPoster.dismissPreview();setState(()=>filters=v);}):
         Padding(padding:const EdgeInsets.fromLTRB(24,20,24,18),child:Text(page.label,
           style:const TextStyle(fontSize:30,fontWeight:FontWeight.w700)))),
       if(page.collection)SliverToBoxAdapter(child:Padding(
@@ -745,7 +758,7 @@ class _DesktopHomeState extends State<DesktopHome>{
               setState(()=>pageGenre=genre);unawaited(load());
             }),
         ]))),
-      if(page==DesktopPage.search&&metadata.configured)SliverToBoxAdapter(child:Padding(
+      if(page==DesktopPage.search&&metadata.platformsConfigured)SliverToBoxAdapter(child:Padding(
         padding:const EdgeInsets.fromLTRB(24,0,24,12),child:Wrap(spacing:14,runSpacing:8,
           crossAxisAlignment:WrapCrossAlignment.center,children:[
             const Text('Platform'),
@@ -916,7 +929,7 @@ class _DesktopHomeState extends State<DesktopHome>{
             items:[for(final entry in CatalogRegion.labels.entries)DropdownMenuItem(value:entry.key,child:Text(entry.value))],
             onChanged:(value)async{
               if(value==null)return;
-              try{await CatalogRegion.choose(widget.prefs,value);if(mounted)unawaited(refreshHomeMetadata());}
+              try{await CatalogRegion.choose(widget.prefs,value);if(mounted){setState(()=>filters=filters.copyWith(collection:'All'));unawaited(refreshHomeMetadata());}}
               catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save catalog region.')));}
             })),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Availability region'),

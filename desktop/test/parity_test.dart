@@ -38,6 +38,23 @@ void main(){
       await db.close();
     }finally{await root.delete(recursive:true);}
   });
+  test('new profile schema resets legacy once and isolates subsequent data',()async{
+    SharedPreferences.setMockInitialValues({'desktop.resume.imdb:tt1234567:':120});
+    final prefs=await SharedPreferences.getInstance();
+    final root=await Directory.systemTemp.createTemp('isme-profile-upgrade-');
+    final path='${root.path}/library.sqlite3';
+    const a='local-11111111111111111111111111111111',b='local-22222222222222222222222222222222';
+    const key='desktop.resume.imdb:tt1234567:';
+    Future<DesktopLibrary> open(String? id)=>DesktopLibrary.open(prefs,path:path,factory:databaseFactoryFfiNoIsolate,profileId:id);
+    try{
+      var db=await open(null);expect(db.getInt(key),120);await db.close();
+      db=await open(a);expect(db.getInt(key),isNull);await db.apply({key:42});await db.close();
+      db=await open(b);expect(db.getInt(key),isNull);await db.apply({key:99});await db.close();
+      db=await open(a);expect(db.getInt(key),42);await db.clearProfile();await db.close();
+      db=await open(b);expect(db.getInt(key),99);await db.close();
+      db=await open(a);expect(db.getInt(key),isNull);await db.close();
+    }finally{await root.delete(recursive:true);}
+  });
   test('provider discovery uses exact region and canonical IMDb identity',()async{
     SharedPreferences.setMockInitialValues({});
     final prefs=await SharedPreferences.getInstance();
