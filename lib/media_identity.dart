@@ -47,12 +47,13 @@ class MediaIdentity {
   }
 
   /// Runtime is corroborating evidence, not proof of identity.
-  /// Allow alternate cuts within the larger of 15 minutes or 20 percent.
+  /// Allow alternate cuts within the larger of 20 minutes or 20 percent.
+  /// Missing/nonpositive durations are unverified, not contradictory evidence.
+  /// Other mandatory identity checks remain independent of this guard.
   static String? runtimeRejection(Duration? expected,Duration actual) {
-    if(expected==null)return null;
-    if(actual<=Duration.zero)return 'Video duration unavailable';
+    if(expected==null||expected<=Duration.zero||actual<=Duration.zero)return null;
     final tolerance=(expected.inMilliseconds*.2).round();
-    const floor=15*60*1000;
+    const floor=20*60*1000;
     if((actual.inMilliseconds-expected.inMilliseconds).abs()>(tolerance>floor?tolerance:floor)){
       return 'Movie runtime mismatch';
     }

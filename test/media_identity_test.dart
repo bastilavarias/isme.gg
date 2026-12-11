@@ -22,12 +22,29 @@ void main() {
     expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:165)),isNull);
     expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:216)),isNull);
     expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:217)),'Movie runtime mismatch');
-    expect(MediaIdentity.runtimeRejection(expected,Duration.zero),'Video duration unavailable');
+    expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:144)),isNull);
+    expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:143)), 'Movie runtime mismatch');
     expect(MediaIdentity.runtimeRejection(null,const Duration(hours:1)),isNull);
     expect(classifyPlaybackError('Movie runtime mismatch'),PlaybackFault.internal);
     expect(runtimeFailureMessage('Movie runtime mismatch'),isNotNull);
-    expect(MediaIdentity.runtimeRejection(const Duration(minutes:60),const Duration(minutes:74)),isNull);
-    expect(MediaIdentity.runtimeRejection(const Duration(minutes:60),const Duration(minutes:76)),'Movie runtime mismatch');
+  });
+  test('alternate cuts accept the inclusive 20 minute minimum in both directions',(){
+    const expected=Duration(minutes:90);
+    expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:70)),isNull);
+    expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:110)),isNull);
+    expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:70,milliseconds:-1)),'Movie runtime mismatch');
+    expect(MediaIdentity.runtimeRejection(expected,const Duration(minutes:110,milliseconds:1)),'Movie runtime mismatch');
+    expect(MediaIdentity.runtimeRejection(const Duration(minutes:60),const Duration(minutes:76)),isNull);
+    expect(MediaIdentity.runtimeRejection(const Duration(minutes:60),const Duration(minutes:81)),'Movie runtime mismatch');
+    expect(MediaIdentity.runtimeRejection(const Duration(minutes:120),const Duration(minutes:144)),isNull);
+    expect(MediaIdentity.runtimeRejection(const Duration(minutes:120),const Duration(minutes:145)),'Movie runtime mismatch');
+  });
+  test('missing decoder duration is unverified rather than an identity rejection',(){
+    const expected=Duration(minutes:90);
+    expect(MediaIdentity.runtimeRejection(expected,Duration.zero),isNull);
+    expect(MediaIdentity.runtimeRejection(expected,const Duration(milliseconds:-1)),isNull);
+    expect(MediaIdentity.runtimeRejection(null,Duration.zero),isNull);
+    expect(MediaIdentity.runtimeRejection(Duration.zero,expected),isNull);
   });
   test('rejects contradictory TMDB identity and preserves media kind', () {
     expect(MediaIdentity.valid('tmdb:movie:42', episodic: false, tmdbId: 42), isTrue);

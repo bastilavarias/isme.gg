@@ -679,7 +679,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           }
           if(widget.magnet.isEmpty&&!_movie.episodic){
             final rejection=MediaIdentity.runtimeRejection(_expectedMovieRuntime,c.value.duration);
-            if(_performanceDiagnostics)debugPrint('IsmePlayback: runtime-check expectedMs=${_expectedMovieRuntime?.inMilliseconds??-1} actualMs=${c.value.duration.inMilliseconds} result=${rejection??(_expectedMovieRuntime==null?'unverified':'match')}');
+            if(_performanceDiagnostics)debugPrint('IsmePlayback: runtime-check expectedMs=${_expectedMovieRuntime?.inMilliseconds??-1} actualMs=${c.value.duration.inMilliseconds} result=${rejection??(_expectedMovieRuntime==null||c.value.duration<=Duration.zero?'unverified':'match')}');
             if(rejection!=null){
               if(rejection=='Movie runtime mismatch'){
                 final rejected=state['selectedSource'];

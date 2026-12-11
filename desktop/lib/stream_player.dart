@@ -348,7 +348,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
               if(!mounted||gen!=generation)return;
             }
             final rejection=MediaIdentity.runtimeRejection(expected,actual);
-            debugPrint('IsmePlayback: runtime-check expectedMs=${expected?.inMilliseconds??-1} actualMs=${actual.inMilliseconds} result=${rejection??(expected==null?'unverified':'match')}');
+            debugPrint('IsmePlayback: runtime-check expectedMs=${expected?.inMilliseconds??-1} actualMs=${actual.inMilliseconds} result=${rejection??(expected==null||actual<=Duration.zero?'unverified':'match')}');
             if(rejection!=null){
               if(rejection=='Movie runtime mismatch'){
                 final rejected=state['selectedSource'];
