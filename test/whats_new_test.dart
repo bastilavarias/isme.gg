@@ -41,6 +41,7 @@ void main(){
     await t.tap(find.text('Continue'));await t.pumpAndSettle();
   }
 
+
   for(final size in [const Size(390,844),const Size(960,540)]){
     testWidgets('v0.6.0 global release notice and acknowledgement at $size',(t)async{
       final p=await open(t,version:'0.6.0',code:41,size:size,saved:{
