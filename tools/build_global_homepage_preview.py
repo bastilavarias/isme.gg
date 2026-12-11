@@ -23,17 +23,25 @@ SHOTS = ("tv-home", "mobile-home", "windows-home", "spiderman", "odyssey",
 
 CSS = """
 /* Private global release review: actual device screenshots, no invented UI. */
-.review-label{padding:8px 18px;text-align:center;background:var(--surface);color:var(--muted);font-size:12px;border-bottom:1px solid var(--rule)}
-.cinema-wall{grid-template-columns:repeat(3,minmax(0,1fr));opacity:.18;inset:-18% -9% -20%;transform:rotate(-6deg) scale(1.07)}
-.cinema-wall img{object-position:center top}
-@media(min-width:901px){.hero.hero-download{padding-block:34px 24px}.hero.hero-download h1{font-size:clamp(44px,5.8vw,76px);line-height:1.08}.hero.hero-download h1 br{display:none}.free-kicker{margin-bottom:12px}.hero-downloads .actions{margin-top:18px}.hero-downloads .release-status{margin-top:10px}}
-.hero-shot{max-width:1140px;isolation:isolate;margin:0 auto 18px}
-.hero-shot::before{inset:-8% -5% -8%;background:radial-gradient(ellipse,var(--glow),transparent 72%)}
-.hero-media{border-radius:14px;box-shadow:0 22px 70px var(--shadow)}
-.hero-device-labels{display:flex;flex-wrap:wrap;justify-content:center;gap:8px 22px;margin-top:16px;font-size:13px;font-weight:700;color:var(--muted)}
-.hero-device-labels a{display:inline-flex;align-items:center;gap:6px;min-height:36px}
-.hero-device-labels a:hover{color:var(--fg)}
-.hero-device-labels svg{width:18px;height:18px;color:var(--brand-accent)}
+.review-label{margin-top:20px;font-size:12px;color:var(--muted)}
+.hero.hero-download{padding:clamp(36px,4.5vw,60px) 24px 28px}
+.hero.hero-download::before{display:none}
+.hero.hero-download h1{font-size:clamp(44px,5.4vw,72px);line-height:1.06;letter-spacing:-.035em;text-wrap:balance}
+.hero.hero-download h1 br{display:none}
+.hero.hero-download p{max-width:620px;font-size:clamp(15px,1.5vw,18px);line-height:1.55;margin-top:12px}
+.hero-downloads .actions{margin-top:22px;gap:10px}
+.hero-shot{max-width:1088px;isolation:isolate;margin:0 auto 12px}
+.hero-shot::before{display:none}
+.hero-media{border:0;border-radius:12px;box-shadow:0 18px 54px var(--shadow)}
+.hero h1,.hero p,.hero .actions,.hero-shot{animation:none}
+.hero-downloads .btn:focus-visible,.hero-motion:focus-visible{outline:2px solid var(--ring);outline-offset:4px}
+.hero-shot .shot-caption{margin-top:10px;font-size:12px}
+.download-details{max-width:760px;margin:0 auto 28px;padding:0 20px;text-align:center;color:var(--muted);font-size:13px}
+.download-details summary{cursor:pointer;display:inline-block;padding:12px;text-decoration:underline;text-underline-offset:3px}
+.download-details summary:focus-visible{outline:2px solid var(--ring)}
+.download-details .release-status{margin:8px auto 0}
+.download-details .hero-download-links{margin-top:8px}
+@media(max-width:600px){.hero.hero-download{padding:32px 18px 22px}.hero.hero-download h1{font-size:clamp(38px,9.8vw,52px)}.hero.hero-download h1 br{display:initial}.hero-downloads .actions{margin-top:18px}}
 .capture-screen{display:block;overflow:hidden;background:var(--screen);border:1px solid var(--screen-line);border-radius:12px;box-shadow:0 16px 42px var(--shadow)}
 .capture-screen img{display:block;width:100%;height:auto;object-fit:contain}
 .title-pair figcaption{font-size:13px;color:var(--muted);margin-top:10px}
@@ -51,8 +59,8 @@ CSS = """
 .platform-proof{margin:36px auto 0;max-width:720px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.7fr);gap:28px;align-items:center}
 .platform-proof h3{margin-bottom:12px}
 .platform-proof img{max-height:470px;width:auto;margin:auto}
-@media(max-width:900px){.title-group{grid-template-columns:1fr;gap:16px}.cinema-wall{inset:-10% -35% -10%}}
-@media(max-width:600px){.hero-shot{padding-inline:16px}.hero-media{border-radius:9px}.hero-device-labels{gap:4px 16px;font-size:12px}.title-group{padding:20px 0}.title-pair{gap:10px;flex-wrap:wrap}.title-pair figure.portrait{flex:0 1 calc(50% - 6px)}.title-pair figure.landscape{flex:1 1 100%}.title-pair .capture-screen img{max-height:360px}.platform-proof{grid-template-columns:1fr;text-align:center}.platform-proof img{max-height:420px}.cinema-wall{inset:-8% -60% 0}}
+@media(max-width:900px){.title-group{grid-template-columns:1fr;gap:16px}}
+@media(max-width:600px){.hero-shot{padding-inline:16px}.hero-media{border-radius:9px}.title-group{padding:20px 0}.title-pair{gap:10px;flex-wrap:wrap}.title-pair figure.portrait{flex:0 1 calc(50% - 6px)}.title-pair figure.landscape{flex:1 1 100%}.title-pair .capture-screen img{max-height:360px}.platform-proof{grid-template-columns:1fr;text-align:center}.platform-proof img{max-height:420px}}
 """
 
 def replace_once(value, before, after):
@@ -102,17 +110,18 @@ def make_html(sizes):
     def feature(key, label):
         return f'<figure class="feature-visual has-capture" data-capture="{key}"><a href="{src(key)}" aria-label="View {html.escape(label, quote=True)} screenshot">{img(key,label)}</a><figcaption>{html.escape(label)}</figcaption></figure>'
     page = replace_once(page, '<meta name="robots" content="index,follow">', '<meta name="robots" content="noindex,nofollow,noarchive">')
-    page = replace_once(page, '<main id="top">', '<main id="top"><div class="review-label">Private global release preview · captures awaiting publication review · downloads link to current public releases</div>')
-    page = replace_once(page, '</head>', '<link rel="stylesheet" href="assets/global-preview.css?v=2">\n</head>')
-    page = replace_pattern(page, r'<div class="cinema-wall" aria-hidden="true">.*?</div>', '<div class="cinema-wall" aria-hidden="true">'+''.join(img(k,"",True) for k in ("odyssey","breaking-bad","attack-on-titan"))+'</div>')
-    # Keep the authentic 13-second TV recording and its existing accessible
-    # motion controls. Other devices get their own sections, not a hero collage.
-    page = replace_once(page, '<figcaption>Browse the catalog and choose an episode on Android TV.</figcaption>',
-        '<figcaption>Android TV · Recorded app demonstration</figcaption>'
-        '<div class="hero-device-labels" aria-label="Supported devices">'
-        '<a href="#devices"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>Android</a>'
-        '<a href="#android-tv"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8m-4-4v4"/></svg>Android TV</a>'
-        '<a href="#windows"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="15" rx="2"/><path d="M8 22h8m-4-4v4"/></svg>Windows</a></div>')
+    page = replace_once(page, '</head>', '<link rel="stylesheet" href="assets/global-preview.css?v=3">\n</head>')
+    page = replace_pattern(page, r'<div class="cinema-wall" aria-hidden="true">.*?</div>', '')
+    page = replace_pattern(page, r'<div class="free-kicker">.*?</div>', '')
+    page = replace_once(page, '<p>Discover stories from around the world. Make it yours with personal profiles, enjoy your favorite screen and take your library offline.</p>', '<p>A free, ad-free media player for Android, Android TV and Windows.</p>')
+    page = replace_pattern(page, r'<div class="hero-promise">.*?</div>', '')
+    # Keep the release feed's required IDs and fallback links, but move the
+    # technical download information out of the primary decision area.
+    release = re.search(r'<div class="release-status" aria-live="polite">.*?</div>\s*<div class="hero-download-links">.*?</div>', page, re.S).group(0)
+    page = replace_once(page, release, '')
+    page = replace_once(page, '<figcaption>Browse the catalog and choose an episode on Android TV.</figcaption>', '<figcaption class="shot-caption">Android TV demo · Earlier app recording</figcaption>')
+    page = replace_once(page, '</figure>\n<section class="wrap section benefits rule"', '</figure>\n<details class="download-details"><summary>Version &amp; download details</summary>'+release+'<p>isme.gg is not for sale. This preview links to current public releases.</p></details>\n<section class="wrap section benefits rule"')
+    page = replace_once(page, '</footer>', '<p class="review-label">Private global release preview · captures awaiting publication review.</p></footer>')
     page = replace_once(page, '<section class="wrap section split reverse rule"><figure class="tv-stage">', '<section class="wrap section split reverse rule" id="android-tv"><figure class="tv-stage">')
     groups = (
         ("Movies","Explore movies, from blockbusters to timeless classics.", (("spiderman","Spider-Man: Brand New Day (2026)","portrait"),("odyssey","The Odyssey (2026)","landscape"))),

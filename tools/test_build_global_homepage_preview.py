@@ -32,8 +32,17 @@ class HeroPreviewTest(unittest.TestCase):
         self.assertNotIn('global-device-grid', page + CSS)
         for section in ('devices', 'android-tv', 'windows'):
             self.assertIn(f'id="{section}"', page)
-            self.assertIn(f'href="#{section}"', page)
         self.assertIn('noindex,nofollow,noarchive', page)
+        hero = page.split('<section class="hero hero-download"', 1)[1].split('</section>', 1)[0]
+        for clutter in ('cinema-wall', 'free-kicker', 'hero-promise', 'release-status', 'hero-download-links'):
+            self.assertNotIn(clutter, hero)
+        self.assertNotIn('hero-device-labels', page)
+        self.assertIn('data-apk-download', hero)
+        self.assertIn('data-windows-download', hero)
+        self.assertIn('<details class="download-details">', page)
+        for key in ('release-status', 'release-summary', 'windows-download-status'):
+            self.assertEqual(page.count(f'id="{key}"'), 1)
+        self.assertIn('Private global release preview', page)
 
 
 if __name__ == '__main__':
