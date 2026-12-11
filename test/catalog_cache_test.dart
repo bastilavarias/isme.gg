@@ -31,12 +31,13 @@ void main() {
     final a=engine.providerFor(movie),b=engine.providerFor(movie);
     expect(identical(a,b),isTrue);
     expect(await a,'Disney+');
-    expect(engine.calls.single['country'],'PH');
+    expect(engine.calls.single['country'],'US');
     expect(engine.calls.single['token'],'');
-    engine.configureProviders('US','example-token');
+    engine.configureProviders('PH','example-token');
     expect(await engine.providerFor(movie),'Disney+');
     expect(engine.calls.length,2);
-    expect(engine.calls.last['country'],'US');
+    expect(engine.calls.last['country'],'PH');
+    expect(engine.calls.last['token'],'example-token');
     expect(engine.calls.last['tmdbId'],123);
   });
   test('no platform data produces no pill',() async {
