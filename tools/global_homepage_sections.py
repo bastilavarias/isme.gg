@@ -190,7 +190,7 @@ def simplify_sections(page, sizes):
         raise ValueError("Feature section drift")
 
     logos = "".join(f'<div class="platform-logo"><img src="assets/platforms/{slug}.webp" width="160" height="160" alt="" loading="lazy" decoding="async"><span>{label}</span></div>' for slug,label in (
-        ("netflix","Netflix"),("disney-plus","Disney+"),("prime-video","Prime Video"),("hbo-max","HBO Max"),("apple-tv","Apple TV"),("crunchyroll","Crunchyroll"),("hulu","Hulu"),("viu","Viu")))
+        ("netflix","Netflix"),("disney-plus","Disney+"),("prime-video","Prime Video"),("hbo-max","HBO Max"),("apple-tv","Apple TV"),("crunchyroll","Crunchyroll"),("hulu","Hulu")))
     replace_section("services", f"""<section class="wrap section editorial-section" id="services">
 <div class="platform-editorial"><div class="copy"><h2>Discover by platform.</h2><p>Filter the catalog by streaming platform and region. Discovery does not grant access to another streaming service.</p><div class="platform-logos" aria-label="Streaming platform examples">{logos}</div></div>{fig("platforms","Platform discovery on Android","Platform collections")}</div>
 </section>""")

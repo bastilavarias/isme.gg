@@ -8,6 +8,12 @@ on:
       - 'tools/website_releases.py'
       - 'tools/test_website_releases.py'
       - 'tools/check_website.py'
+      - 'tools/build_public_homepage.py'
+      - 'tools/build_global_homepage_preview.py'
+      - 'tools/global_homepage_sections.py'
+      - 'tools/global_preview_motion.css'
+      - 'tools/global_preview_motion.js'
+      - 'tools/test_build_public_website.py'
       - 'tools/test_check_website.py'
       - '.github/workflows/deploy-website.yml'
   # Releases made with GITHUB_TOKEN don't trigger another release workflow.
@@ -72,7 +78,8 @@ jobs:
           cp web/assets/fonts/{nunito-latin.woff2,OFL.txt} site/assets/fonts/
           cp web/assets/screenshots/{tv-hero.gif,tv-hero.webm,tv-hero.mp4,tv-hero-poster.webp,tv-home.png,tv-showcase.png,mobile-home.png,mobile-details.png,player-showcase.png,windows-home.webp} site/assets/screenshots/
           cp web/assets/posters/{movies,series,anime,pinoy,kdrama}.webp site/assets/posters/
-          cp web/assets/platforms/{netflix,disney-plus,prime-video,hbo-max,apple-tv,crunchyroll,hulu,viu}.webp site/assets/platforms/
+          cp web/assets/platforms/{netflix,disney-plus,prime-video,hbo-max,apple-tv,crunchyroll,hulu}.webp site/assets/platforms/
+          python3 tools/build_public_homepage.py site
           python3 tools/website_releases.py --output site/assets/releases.json
           python3 tools/check_website.py site
       - uses: actions/upload-pages-artifact@v3
