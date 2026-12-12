@@ -18,7 +18,7 @@ def render_public():
     page = page.replace('assets/isme-global-preview.jpg?v=1', 'assets/isme-p2p-preview.jpg?v=2')
     page = page.replace('<!-- Private global release screenshot review; no availability or affiliation implied. -->',
                         '<!-- Independent media player; discovery does not imply availability or affiliation. -->')
-    page = page.replace('assets/global-preview.css?v=11', 'assets/homepage.css?v=1')
+    page = page.replace('assets/global-preview.css?v=11', 'assets/homepage.css?v=2')
     page = page.replace('assets/global-preview-motion.js?v=2', 'assets/homepage-motion.js?v=1')
     warning = re.search(r'<p class="release-upgrade-notice">.*?</p>', base, re.S).group()
     page = replace_once(page, warning, '')
@@ -72,13 +72,34 @@ def build(site):
     css += """
 /* Public media fallbacks use existing public artwork and editorial illustrations. */
 .catalog-media .public-catalog-art{height:100%;max-height:222px;width:auto;max-width:100%;object-fit:contain;border-radius:8px}
-.feature-item .feature-visual{min-height:200px;margin-top:16px;padding:20px 12px}
+/* Equal-height illustration panels below a shared text baseline. */
+.feature-editorial{align-items:stretch}
+.feature-item{display:flex;flex-direction:column;align-items:stretch;gap:16px}
+.feature-item>div{flex:1}
+.feature-item .feature-visual{box-sizing:border-box;width:100%;height:240px;min-height:240px;margin:0;padding:20px 12px;gap:12px}
+.feature-item .feature-visual>svg{width:92px;height:92px;flex-shrink:0}
 .feature-item .feature-visual strong{font-size:18px}
 .feature-item .feature-visual figcaption{font-size:12px}
+.feature-item .profile-motif span{width:clamp(48px,5vw,84px)}
+.feature-item .region-motif{gap:8px}
+.feature-item .region-motif span{padding:7px 10px;font-size:10px}
+@media(max-width:900px){
+.feature-editorial{grid-template-columns:minmax(0,1fr);gap:28px;max-width:700px;margin-inline:auto}
+.feature-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:20px}
+.feature-item .feature-visual{height:220px;min-height:220px}
+}
 .platform-editorial{grid-template-columns:1fr;text-align:center;max-width:760px}
 .platform-editorial .copy p{margin-inline:auto}
 .download-details .release-upgrade-notice{margin:16px auto;max-width:65ch;line-height:1.6}
-@media(max-width:600px){.catalog-media .public-catalog-art{height:200px}.feature-item .feature-visual{min-height:160px;margin-top:0;padding:12px 8px}.feature-item .feature-visual strong{font-size:14px}.feature-item .profile-motif span{width:35px}.feature-item .region-motif span{font-size:9px;padding:5px}.feature-item .feature-visual>svg{width:52px;height:52px}}
+@media(max-width:600px){
+.catalog-media .public-catalog-art{height:200px}
+.feature-editorial{gap:28px}
+.feature-item{display:flex;flex-direction:column;align-items:stretch;gap:12px}
+.feature-item .feature-visual{height:200px;min-height:200px;padding:16px 12px}
+.feature-item .feature-visual strong{font-size:16px}
+.feature-item .profile-motif span{width:60px}
+.feature-item .feature-visual>svg{width:68px;height:68px}
+}
 """
     (site/'assets/homepage.css').write_text(css, encoding='utf-8')
     js = (ROOT/'tools/global_preview_motion.js').read_text(encoding='utf-8')
