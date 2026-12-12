@@ -1,11 +1,14 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import '../back_navigation.dart';
 import '../design.dart';
 import '../playback_mascot.dart';
 import '../wordmark.dart';
+
+part 'holiday_qr_dialog.dart';
 
 const holidayPreview = bool.fromEnvironment('ISME_HOLIDAY_PREVIEW');
 const holidaySeenKey = 'isme-holiday-2026-seen';
@@ -51,13 +54,9 @@ class _HolidayScreenState extends State<HolidayScreen> {
       errorBuilder:(_,__,___)=>const Center(child:Icon(Icons.error_outline,color:Colors.black))));
   Future<void> enlarge() async {
     if(widget.qr==null)return;
-    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
-      title:const Text('Namamasko po!',textAlign:TextAlign.center),
-      scrollable:true,
-      content:Center(child:qrImage(math.min(440.0,math.min(
-        MediaQuery.sizeOf(ctx).width-96,MediaQuery.sizeOf(ctx).height-200)).clamp(64.0,440.0).toDouble())),
-      actions:[FilledButton(autofocus:true,onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))],
-    ));
+    final canSave=!widget.tv&&!kIsWeb&&defaultTargetPlatform==TargetPlatform.android;
+    await showDialog<void>(context:context,builder:(_)=>_HolidayQrDialog(
+      qr:widget.qr!,canSave:canSave,image:qrImage));
   }
   Widget mascot(double size)=>SizedBox.square(dimension:size,child:Stack(children:[
     PlaybackMascot(pose:IsmePlaybackPose.holiday,size:size),
@@ -92,7 +91,7 @@ class _HolidayScreenState extends State<HolidayScreen> {
     if(widget.qr!=null)...[
       const Text('Namamasko po!',style:TextStyle(fontSize:17,fontWeight:FontWeight.w600,color:Wordmark.suffixColor)),
       const Text('Optional gifts for Isme.',textAlign:TextAlign.center,style:TextStyle(fontSize:12,color:CinemaColors.muted)),
-      Text(widget.tv?'Select QR to enlarge':'Tap QR to enlarge',
+      Text(widget.tv?'Select QR to enlarge':'Tap QR to enlarge or save',
         style:const TextStyle(fontSize:11,color:CinemaColors.muted)),
     ],
     const Text('Always free. Always ad-free.',textAlign:TextAlign.center,

@@ -33,6 +33,35 @@ public final class MainActivity extends FlutterActivity {
     private boolean mediaLease,pipEnabled,mediaPlaying;
     private MethodChannel mediaChannel;
     private static final int PICK_SUBTITLE=4217;
+    private static final int SAVE_HOLIDAY_QR=4218;
+    private MethodChannel.Result holidayQrResult;
+    private byte[] holidayQrBytes;
+
+    private void saveHolidayQr(byte[] bytes,MethodChannel.Result result){
+        if(tv){result.error("QR_SAVE","Saving is unavailable on TV.",null);return;}
+        if(!HolidayQrExport.valid(bytes)){result.error("QR_SAVE","Invalid QR image.",null);return;}
+        if(holidayQrResult!=null){result.error("BUSY","A save is already in progress.",null);return;}
+        holidayQrResult=result;
+        if(android.os.Build.VERSION.SDK_INT<29){
+            holidayQrBytes=bytes;
+            Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(HolidayQrExport.MIME).putExtra(Intent.EXTRA_TITLE,HolidayQrExport.NAME);
+            try{startActivityForResult(intent,SAVE_HOLIDAY_QR);}
+            catch(RuntimeException e){holidayQrBytes=null;finishHolidayQr(null,"File picker unavailable.");}
+            return;
+        }
+        new Thread(()->{
+            try{HolidayQrExport.saveGallery(getApplicationContext(),bytes);
+                runOnUiThread(()->finishHolidayQr("gallery",null));}
+            catch(Exception e){runOnUiThread(()->finishHolidayQr(null,"Could not save QR to gallery."));}
+        },"isme-holiday-qr").start();
+    }
+
+    private void finishHolidayQr(String status,String error){
+        MethodChannel.Result pending=holidayQrResult;holidayQrResult=null;
+        if(pending==null)return;
+        if(error!=null)pending.error("QR_SAVE",error,null);else pending.success(status);
+    }
     private MethodChannel.Result subtitlePickerResult;
 
     private void pickSubtitle(MethodChannel.Result result) {
@@ -45,6 +74,21 @@ public final class MainActivity extends FlutterActivity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==SAVE_HOLIDAY_QR){
+            byte[] bytes=holidayQrBytes;holidayQrBytes=null;
+            if(holidayQrResult==null)return;
+            if(resultCode!=RESULT_OK||data==null||data.getData()==null){finishHolidayQr(null,null);return;}
+            Uri uri=data.getData();
+            if(!"content".equals(uri.getScheme())||!HolidayQrExport.valid(bytes)){
+                finishHolidayQr(null,"Invalid save destination.");return;
+            }
+            new Thread(()->{
+                try{HolidayQrExport.write(getContentResolver(),uri,bytes);
+                    runOnUiThread(()->finishHolidayQr("file",null));}
+                catch(Exception e){runOnUiThread(()->finishHolidayQr(null,"Could not save QR image."));}
+            },"isme-holiday-qr-file").start();
+            return;
+        }
         if(requestCode!=PICK_SUBTITLE||subtitlePickerResult==null)return;
         MethodChannel.Result pending=subtitlePickerResult;
         subtitlePickerResult=null;
@@ -181,6 +225,11 @@ public final class MainActivity extends FlutterActivity {
                     result.error("LIBRARY", "Could not access local library database", null);
                 }
             });
+        new MethodChannel(messenger,"gg.isme/holiday_qr").setMethodCallHandler((call,result)->{
+            if(!"save".equals(call.method)){result.notImplemented();return;}
+            Object bytes=call.arguments;
+            saveHolidayQr(bytes instanceof byte[]?(byte[])bytes:null,result);
+        });
         new MethodChannel(messenger,"gg.isme/offline_external").setMethodCallHandler((call,result)->{
             if(tv){result.error("OFFLINE","Offline mode unavailable on TV",null);return;}
             if(!"open".equals(call.method)){result.notImplemented();return;}
