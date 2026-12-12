@@ -22,6 +22,8 @@ class PublicHomepageTest(unittest.TestCase):
         self.assertIn('100% FREE · NOT FOR SALE', details)
         self.assertLess(page.index('class="hero-shot"'), page.index('class="download-details"'))
         self.assertIn('id="hero-video"', page)
+        self.assertEqual(page.count('class="region-icon"'), 6)
+        self.assertIn('assets/homepage.css?v=3', page)
         for key in ('release-status', 'release-summary', 'windows-download-status', 'release-changelog',
                     'download', 'features', 'watch', 'devices', 'android-tv', 'android-mobile', 'windows',
                     'offline', 'profiles', 'regions', 'player', 'services', 'faq'):

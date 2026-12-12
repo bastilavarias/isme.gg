@@ -20,7 +20,7 @@ def render_public():
     page = page.replace('assets/isme-global-preview.jpg?v=1', 'assets/isme-p2p-preview.jpg?v=2')
     page = page.replace('<!-- Private global release screenshot review; no availability or affiliation implied. -->',
                         '<!-- Independent media player; discovery does not imply availability or affiliation. -->')
-    page = page.replace('assets/global-preview.css?v=11', 'assets/homepage.css?v=2')
+    page = page.replace('assets/global-preview.css?v=11', 'assets/homepage.css?v=3')
     page = page.replace('assets/global-preview-motion.js?v=2', 'assets/homepage-motion.js?v=1')
     warning = re.search(r'<p class="release-upgrade-notice">.*?</p>', base, re.S).group()
     page = replace_once(page, warning, '')
@@ -88,8 +88,10 @@ def build(site):
 .feature-item .feature-visual figcaption{font-size:12px}
 .feature-item .profile-motif span{width:clamp(48px,5vw,84px)}
 .feature-item .region-motif{gap:8px}
-.feature-item .region-motif span{padding:7px 10px;font-size:10px}
-@media(max-width:900px){
+.feature-item .region-motif span{display:inline-flex;align-items:center;gap:6px;padding:7px 8px;font-size:10px;white-space:nowrap}
+.feature-item .region-motif .region-icon{display:block;width:17px;height:12px;flex:none;border-radius:2px}
+.feature-item .region-motif span:first-child .region-icon{width:18px;height:12px}
+@media(max-width:1000px){
 .feature-editorial{grid-template-columns:minmax(0,1fr);gap:28px;max-width:700px;margin-inline:auto}
 .feature-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;gap:20px}
 .feature-item .feature-visual{height:220px;min-height:220px}
@@ -101,7 +103,7 @@ def build(site):
 .catalog-media .public-catalog-art{height:200px}
 .feature-editorial{gap:28px}
 .feature-item{display:flex;flex-direction:column;align-items:stretch;gap:12px}
-.feature-item .feature-visual{height:200px;min-height:200px;padding:16px 12px}
+.feature-item .feature-visual{height:220px;min-height:220px;padding:16px 12px}
 .feature-item .feature-visual strong{font-size:16px}
 .feature-item .profile-motif span{width:60px}
 .feature-item .feature-visual>svg{width:68px;height:68px}
