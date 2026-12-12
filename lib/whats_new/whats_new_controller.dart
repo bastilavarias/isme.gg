@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../engine.dart';
 import 'whats_new_registry.dart';
+import '../holiday/holiday_screen.dart';
 
 class WhatsNewController {
   static const acknowledgedKey='isme-whats-new-acknowledged-code';
@@ -41,6 +42,22 @@ class _WhatsNewGateState extends State<WhatsNewGate> {
     final e=widget.engine,p=widget.prefs;
     try{
       if(!mounted)return;
+      // Preview-only holiday route; public activation requires owner approval.
+      if(holidayPreview&&holidayActive(DateTime.now())){
+        final local=await SharedPreferences.getInstance();
+        if(!mounted)return;
+        if(local.getBool(holidaySeenKey)!=true){
+          final qr=await loadHolidayQr();
+          if(!mounted)return;
+          await Navigator.of(context).push<void>(MaterialPageRoute(fullscreenDialog:true,
+            builder:(_)=>HolidayScreen(tv:e.tv,qr:qr,acknowledge:()async{
+              if(!await local.setBool(holidaySeenKey,true)){
+                throw StateError('Could not acknowledge holiday');
+              }
+            })));
+        }
+        return;
+      }
       if(!WhatsNewController.pending(p,e.appVersion,e.appVersionCode))return;
       await WhatsNewController.show(context,p,version:e.appVersion,code:e.appVersionCode,upgraded:e.isUpgrade);
     }finally{await e.setSupportUiActive(false);}

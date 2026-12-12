@@ -2,7 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'design.dart';
 
-enum IsmePlaybackPose { finding, connecting, buffering, starting, retrying, failed, closing }
+enum IsmePlaybackPose { finding, connecting, buffering, starting, retrying, failed, closing, holiday }
 
 IsmePlaybackPose playbackPose({required String phase, Object? nativeStatus,
     bool leaving = false, bool failed = false, int attempts = 0}) {
@@ -143,6 +143,7 @@ class _IsmePainter extends CustomPainter {
       IsmePlaybackPose.retrying => -.12 + .06*wave,
       IsmePlaybackPose.failed => -.13,
       IsmePlaybackPose.starting => .04*wave,
+      IsmePlaybackPose.holiday => 0.0,
       _ => .025*wave,
     };
     canvas.save();
@@ -192,6 +193,12 @@ class _IsmePainter extends CustomPainter {
     } else {
       canvas.drawPath(Path()..moveTo(109,144)..quadraticBezierTo(114,149,120,144)
         ..quadraticBezierTo(126,149,131,144),stroke(dark,2));
+    }
+    if (pose == IsmePlaybackPose.holiday) {
+      shape(Path()..moveTo(87,62)..quadraticBezierTo(85,17,119,13)
+        ..quadraticBezierTo(150,8,176,40)..lineTo(148,35)..lineTo(153,62)..close(),const Color(0xFFB83D3D));
+      dot(178,40,9,const Color(0xFFF1ECE2));
+      canvas.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(84,53,74,14),const Radius.circular(7)),fill(const Color(0xFFF1ECE2)));
     }
     canvas.restore();
     canvas.drawArc(Rect.fromCenter(center: const Offset(120,145),width:60,height:32),
@@ -245,6 +252,14 @@ class _IsmePainter extends CustomPainter {
         canvas.drawPath(Path()..moveTo(184,112)..cubicTo(184,98,205,99,205,112)
           ..quadraticBezierTo(205,118,195,122)..lineTo(195,128),stroke(accent,4));
         dot(195,137,2.7,accent);
+        break;
+      case IsmePlaybackPose.holiday:
+        // The actual QR is a separate stationary widget, never drawn or animated here.
+        for (final p in [const Offset(18,95),const Offset(211,99),const Offset(55,19),const Offset(220,25),const Offset(34,156)]) {
+          dot(p.dx,p.dy+wave*2,1.8,cream.withValues(alpha:.55));
+        }
+        oval(77,183,12,16,fur,true);
+        oval(163,183,12,16,fur,true);
         break;
       case IsmePlaybackPose.closing:
         for(var i=0;i<3;i++) {dot(180+i*11.0,130,3,outline);}
