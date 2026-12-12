@@ -91,7 +91,7 @@ class _HolidayScreenState extends State<HolidayScreen> {
     if(widget.qr!=null)...[
       const Text('Namamasko po!',style:TextStyle(fontSize:17,fontWeight:FontWeight.w600,color:Wordmark.suffixColor)),
       const Text('Optional gifts for Isme.',textAlign:TextAlign.center,style:TextStyle(fontSize:12,color:CinemaColors.muted)),
-      Text(widget.tv?'Select QR to enlarge':'Tap QR to enlarge or save',
+      Text(widget.tv?'Select QR to enlarge':'Tap to view/save QR',
         style:const TextStyle(fontSize:11,color:CinemaColors.muted)),
     ],
     const Text('Always free. Always ad-free.',textAlign:TextAlign.center,
@@ -99,7 +99,7 @@ class _HolidayScreenState extends State<HolidayScreen> {
   ]);
   Widget mobile(double width,double height){
     final largeText=MediaQuery.textScalerOf(context).scale(14)>19;
-    final size=math.min(width,math.max(120.0,height-(widget.onFacebook==null?340:395))).clamp(120.0,310.0).toDouble();
+    final size=math.min(width,math.max(120.0,height-(widget.onFacebook==null?350:405))).clamp(120.0,310.0).toDouble();
     final content=Column(mainAxisSize:MainAxisSize.min,children:[
       greeting(false),const SizedBox(height:6),gift(size),const SizedBox(height:12),
     ]);
