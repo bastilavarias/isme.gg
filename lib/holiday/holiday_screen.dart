@@ -14,9 +14,10 @@ part 'holiday_qr_dialog.dart';
 
 const holidayPreview = bool.fromEnvironment('ISME_HOLIDAY_PREVIEW');
 
-Future<Uint8List?> loadHolidayQr() async {
+Future<Uint8List?> loadHolidayQr({bool packageAsset=false}) async {
   try {
-    final data = await rootBundle.load('assets/holiday/donation-qr.jpg');
+    final prefix=packageAsset?'packages/ismegg/':'';
+    final data = await rootBundle.load('${prefix}assets/holiday/donation-qr.jpg');
     return data.buffer.asUint8List(data.offsetInBytes,data.lengthInBytes);
   } catch (_) { return null; }
 }
@@ -90,7 +91,7 @@ class _HolidayScreenState extends State<HolidayScreen> {
     if(widget.qr!=null)...[
       const Text('Namamasko po!',style:TextStyle(fontSize:17,fontWeight:FontWeight.w600,color:Wordmark.suffixColor)),
       const Text('Optional gifts for Isme.',textAlign:TextAlign.center,style:TextStyle(fontSize:12,color:CinemaColors.muted)),
-      Text(widget.tv?'Select QR to enlarge':'Tap to view/save QR',
+      Text(widget.tv?'Select QR to enlarge':defaultTargetPlatform==TargetPlatform.android?'Tap to view/save QR':'Click QR to enlarge',
         style:const TextStyle(fontSize:11,color:CinemaColors.muted)),
     ],
     const Text('Always free. Always ad-free.',textAlign:TextAlign.center,

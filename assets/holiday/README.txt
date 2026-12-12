@@ -1,1 +1,1 @@
-Holiday payment artwork is supplied privately for test builds as donation-qr.jpg. Never commit payment images until the owner explicitly approves public distribution.
+Owner-approved public Holiday Edition payment image. Preserve donation-qr.jpg byte-for-byte. SHA-256: e48c209ba7a2d8762dcf987834621ea109b339cdffed09f6dccf17b7e3d15aee. Do not include the original release-media directory or other private captures.

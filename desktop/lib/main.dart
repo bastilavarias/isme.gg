@@ -38,6 +38,8 @@ import 'package:ismegg/whats_new/releases/v0_5_2.dart';
 import 'package:ismegg/whats_new/releases/v0_5_3.dart';
 import 'package:ismegg/whats_new/releases/v0_5_4.dart';
 import 'package:ismegg/whats_new/releases/v0_6_0.dart';
+import 'package:ismegg/whats_new/releases/v0_6_1.dart';
+import 'package:ismegg/holiday/holiday_screen.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'catalog.dart';
@@ -191,6 +193,21 @@ class _DesktopHomeState extends State<DesktopHome>{
   DateTime? lastUpdateCheck;
   bool get knownRequired=>DesktopUpdates.isUpgrade(DesktopUpdates.version,widget.prefs.getString(DesktopUpdates.requiredVersionKey)??'');
   bool get canOfferUpdate=>mounted&&!saving&&(ModalRoute.of(context)?.isCurrent??false);
+  static final _holidayStartup=HolidayStartup();
+  Future<void> showHoliday(Future<void> Function() acknowledge)async{
+    if(!_holidayStartup.begin()){await acknowledge();return;}
+    final local=await SharedPreferences.getInstance();
+    if(!canOfferUpdate)return;
+    if(!holidayDue(DateTime.now(),local.getInt(holidayLastShownDayKey))){
+      await acknowledge();return;
+    }
+    final qr=await loadHolidayQr(packageAsset:true);
+    if(!canOfferUpdate)return;
+    if(!await _holidayStartup.claim(local,DateTime.now())||
+        !canOfferUpdate||!holidayActive(DateTime.now()))return;
+    await Navigator.of(context).push<void>(MaterialPageRoute(fullscreenDialog:true,
+      builder:(_)=>HolidayScreen(tv:false,qr:qr,acknowledge:acknowledge)));
+  }
   Future<void> updateOnStartup()async{
     if(!mounted||!DesktopUpdates.publicBuild)return;
     final pending=widget.prefs.getString(DesktopUpdates.pendingInstallerKey);
@@ -205,7 +222,9 @@ class _DesktopHomeState extends State<DesktopHome>{
     }
     try{
       // Version-specific owner-approved content on fresh install or upgrade.
-      if(DesktopUpdates.version=='0.6.0'&&(previous==null||DesktopUpdates.isUpgrade(previous,DesktopUpdates.version))){
+      if(DesktopUpdates.version==holidayReleaseVersion){
+        await showHoliday(acknowledge);
+      }else if(DesktopUpdates.version=='0.6.0'&&(previous==null||DesktopUpdates.isUpgrade(previous,DesktopUpdates.version))){
         if(!canOfferUpdate)return;
         await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>
           buildV060(widget.prefs,DesktopUpdates.version,previous!=null,acknowledge));

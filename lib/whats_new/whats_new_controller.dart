@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../engine.dart';
 import 'whats_new_registry.dart';
 import '../holiday/holiday_screen.dart';
+import 'releases/v0_6_1.dart';
 
 class WhatsNewController {
   static const acknowledgedKey='isme-whats-new-acknowledged-code';
@@ -43,18 +44,28 @@ class _WhatsNewGateState extends State<WhatsNewGate> {
     final e=widget.engine,p=widget.prefs;
     try{
       if(!mounted)return;
-      // Preview-only holiday route; public activation requires owner approval.
-      if(holidayPreview&&holidayActive(DateTime.now())){
-        if(!_holidayStartup.begin())return;
+      final holidayRelease=e.appVersion==holidayReleaseVersion&&e.appVersionCode==holidayReleaseCode;
+      if(holidayRelease||holidayPreview){
+        Future<void> acknowledge()async{
+          if(holidayRelease&&WhatsNewController.pending(p,e.appVersion,e.appVersionCode)){
+            if(!await p.setInt(WhatsNewController.acknowledgedKey,e.appVersionCode)){
+              throw StateError('Could not acknowledge release');
+            }
+          }
+        }
+        if(!_holidayStartup.begin()){await acknowledge();return;}
         final local=await SharedPreferences.getInstance();
-        if(!mounted||!holidayDue(DateTime.now(),local.getInt(holidayLastShownDayKey)))return;
+        if(!mounted)return;
+        if(!holidayDue(DateTime.now(),local.getInt(holidayLastShownDayKey))){
+          await acknowledge();return;
+        }
         final qr=await loadHolidayQr();
         if(!mounted||ModalRoute.of(context)?.isCurrent!=true)return;
         final claimed=await _holidayStartup.claim(local,DateTime.now());
         if(!claimed||!mounted||!holidayActive(DateTime.now())||
             ModalRoute.of(context)?.isCurrent!=true)return;
         await Navigator.of(context).push<void>(MaterialPageRoute(fullscreenDialog:true,
-          builder:(_)=>HolidayScreen(tv:e.tv,qr:qr,acknowledge:()async{})));
+          builder:(_)=>HolidayScreen(tv:e.tv,qr:qr,acknowledge:acknowledge)));
         return;
       }
       if(!WhatsNewController.pending(p,e.appVersion,e.appVersionCode))return;

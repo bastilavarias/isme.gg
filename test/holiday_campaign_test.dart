@@ -1,9 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:ismegg/holiday/holiday_campaign.dart';
+import 'package:ismegg/whats_new/releases/v0_6_1.dart';
+import 'package:ismegg/whats_new/whats_new_registry.dart';
 
 void main(){
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('release registers holiday version and code',(){
+    expect(whatsNewRegistry['$holidayReleaseVersion+$holidayReleaseCode'],same(buildV061));
+  });
   test('every other local calendar day and fixed expiration',(){
     final first=DateTime(2026,12,12,23,59);
     final shown=holidayDay(first);

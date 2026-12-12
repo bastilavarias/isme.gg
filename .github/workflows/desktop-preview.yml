@@ -89,6 +89,12 @@ jobs:
               throw 'Desktop version must match approved release.'
             }
             ./setupdesktop.ps1 -Build -PreparedEngine -PublicBuild
+            if ($env:EXPECTED_VERSION -eq '0.6.1') {
+              $qr = 'desktop/build/windows/x64/runner/Release/data/flutter_assets/packages/ismegg/assets/holiday/donation-qr.jpg'
+              if (!(Test-Path $qr) -or (Get-FileHash $qr -Algorithm SHA256).Hash.ToLower() -ne 'e48c209ba7a2d8762dcf987834621ea109b339cdffed09f6dccf17b7e3d15aee') {
+                throw 'Holiday QR missing or differs from approved image.'
+              }
+            }
           } else {
             ./setupdesktop.ps1 -Build -PreparedEngine
           }

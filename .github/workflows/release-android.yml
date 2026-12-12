@@ -116,6 +116,9 @@ jobs:
           flutter build apk --release --no-pub --target-platform android-arm,android-arm64 --build-name "$VERSION" --build-number "$CODE" --dart-define="ISME_METADATA_BASE_URL=$ISME_METADATA_BASE_URL"
           python3 tools/check_toolchain.py --clean
           apk=build/app/outputs/flutter-apk/app-release.apk
+          if [ "$VERSION" = "0.6.1" ]; then
+            python3 -c 'import hashlib,sys,zipfile; data=zipfile.ZipFile(sys.argv[1]).read("assets/flutter_assets/assets/holiday/donation-qr.jpg"); assert hashlib.sha256(data).hexdigest()=="e48c209ba7a2d8762dcf987834621ea109b339cdffed09f6dccf17b7e3d15aee", "Holiday QR integrity failure"' "$apk"
+          fi
           python3 -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); assert not any(n.endswith("/libmpv.so") for n in z.namelist()), "Retired libmpv decoder bundled in Android release"' "$apk"
           callback='SwigDirector_alert_notify_callback_on_alert(Lorg/libtorrent4j/swig/alert_notify_callback;)V'
           # The native library loads even when R8 has removed this Java upcall.
