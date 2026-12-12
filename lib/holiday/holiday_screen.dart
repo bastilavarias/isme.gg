@@ -100,7 +100,7 @@ class _HolidayScreenState extends State<HolidayScreen> {
   ]);
   Widget mobile(double width,double height){
     final largeText=MediaQuery.textScalerOf(context).scale(14)>19;
-    final size=math.min(width,math.max(120.0,height-265)).clamp(120.0,310.0).toDouble();
+    final size=math.min(width,math.max(120.0,height-(widget.onFacebook==null?265:320))).clamp(120.0,310.0).toDouble();
     final content=Column(mainAxisSize:MainAxisSize.min,children:[
       greeting(false),const SizedBox(height:6),gift(size),const SizedBox(height:12),
     ]);

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ismegg/holiday/holiday_screen.dart';
 import 'package:ismegg/playback_mascot.dart';
+import 'package:ismegg/design.dart';
 
 void main(){
   test('holiday campaign expires on January 2',(){
@@ -20,7 +21,7 @@ void main(){
       // A synthetic image, never real payment details.
       final qr=base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aSgAAAABJRU5ErkJggg==');
       var acknowledged=false;
-      await tester.pumpWidget(MaterialApp(home:Builder(builder:(context)=>Scaffold(body:
+      await tester.pumpWidget(MaterialApp(theme:cinemaTheme(),home:Builder(builder:(context)=>Scaffold(body:
         TextButton(onPressed:()=>Navigator.of(context).push(MaterialPageRoute<void>(builder:(_)=>MediaQuery(
           data:MediaQueryData(size:size,disableAnimations:true),
           child:HolidayScreen(tv:size.width>size.height,qr:qr,
