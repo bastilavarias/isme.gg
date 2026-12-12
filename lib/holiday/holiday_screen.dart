@@ -8,12 +8,11 @@ import '../design.dart';
 import '../playback_mascot.dart';
 import '../wordmark.dart';
 
+export 'holiday_campaign.dart';
+
 part 'holiday_qr_dialog.dart';
 
 const holidayPreview = bool.fromEnvironment('ISME_HOLIDAY_PREVIEW');
-const holidaySeenKey = 'isme-holiday-2026-seen';
-bool holidayActive(DateTime now) => !now.isBefore(DateTime(2026,12,12)) &&
-    now.isBefore(DateTime(2027,1,2));
 
 Future<Uint8List?> loadHolidayQr() async {
   try {

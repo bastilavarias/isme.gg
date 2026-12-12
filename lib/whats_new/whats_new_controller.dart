@@ -34,6 +34,7 @@ class WhatsNewGate extends StatefulWidget {
   @override State<WhatsNewGate> createState()=>_WhatsNewGateState();
 }
 class _WhatsNewGateState extends State<WhatsNewGate> {
+  static final _holidayStartup=HolidayStartup();
   @override void initState(){
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_)=>present());
@@ -44,18 +45,16 @@ class _WhatsNewGateState extends State<WhatsNewGate> {
       if(!mounted)return;
       // Preview-only holiday route; public activation requires owner approval.
       if(holidayPreview&&holidayActive(DateTime.now())){
+        if(!_holidayStartup.begin())return;
         final local=await SharedPreferences.getInstance();
-        if(!mounted)return;
-        if(local.getBool(holidaySeenKey)!=true){
-          final qr=await loadHolidayQr();
-          if(!mounted)return;
-          await Navigator.of(context).push<void>(MaterialPageRoute(fullscreenDialog:true,
-            builder:(_)=>HolidayScreen(tv:e.tv,qr:qr,acknowledge:()async{
-              if(!await local.setBool(holidaySeenKey,true)){
-                throw StateError('Could not acknowledge holiday');
-              }
-            })));
-        }
+        if(!mounted||!holidayDue(DateTime.now(),local.getInt(holidayLastShownDayKey)))return;
+        final qr=await loadHolidayQr();
+        if(!mounted||ModalRoute.of(context)?.isCurrent!=true)return;
+        final claimed=await _holidayStartup.claim(local,DateTime.now());
+        if(!claimed||!mounted||!holidayActive(DateTime.now())||
+            ModalRoute.of(context)?.isCurrent!=true)return;
+        await Navigator.of(context).push<void>(MaterialPageRoute(fullscreenDialog:true,
+          builder:(_)=>HolidayScreen(tv:e.tv,qr:qr,acknowledge:()async{})));
         return;
       }
       if(!WhatsNewController.pending(p,e.appVersion,e.appVersionCode))return;
