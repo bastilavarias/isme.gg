@@ -1,9 +1,11 @@
 """Render the approved editorial homepage from the shared layout.
 
-Use only assets already in the public website allowlist. Private release-media
-captures are deliberately excluded until their publication review is complete.
+Use the public website allowlist plus the owner's specifically selected
+Attack on Titan playback capture. Other private release-media captures remain excluded.
 """
 import argparse
+import base64
+import hashlib
 import re
 from pathlib import Path
 from build_global_homepage_preview import (
@@ -49,16 +51,14 @@ def render_public():
         ('mobile-home','mobile-home.png?v=3',1080,2400),
         ('tv-home','tv-home.png?v=3',1920,1080),
         ('windows-home','windows-home.webp?v=3',1920,1080),
-        ('player','player-showcase.png?v=2',1920,1080),
+        ('player','attack-on-titan-player.webp?v=1',1920,1080),
     ]:
         path = f'assets/screenshots/global/{key}.webp'
         page = re.sub(r'(<img src="'+re.escape(path)+r'"[^>]*?width=")\d+(" height=")\d+(")', lambda m: m[1]+str(width)+m[2]+str(height)+m[3], page)
         page = page.replace(path, 'assets/screenshots/'+filename)
-    page = page.replace('Attack on Titan season 3 episode 7 on Android TV with seek bar, subtitles and audio controls',
-                        'Tears of Steel on Android TV with seek bar, subtitles and audio controls')
-    page = page.replace('Android TV player · Review capture', 'Android TV player · Tears of Steel')
-    attribution = re.search(r'<p class="footer-note">The player screenshot features .*?</p>', base, re.S).group()
-    page = replace_pattern(page, r'<p class="review-label">.*?</p>', attribution)
+    page = page.replace('Android TV player · Review capture', 'Android TV player · Attack on Titan · S3 E7')
+    page = replace_pattern(page, r'<p class="review-label">.*?</p>',
+                           '<p class="footer-note">Attack on Titan title and imagery belong to their respective rights holders. Screenshot illustrates the isme.gg player interface.</p>')
     page = page.replace('isme.gg across Android, Android TV and Windows', 'isme.gg ad-free media player and Android TV catalog')
     for forbidden in ('assets/screenshots/global/', 'isme-global-preview.jpg', 'noindex,nofollow', 'Publication rights remain pending', 'platforms/viu.webp', 'Private global release preview'):
         if forbidden in page:
@@ -67,6 +67,12 @@ def render_public():
 
 
 def build(site):
+    # Materialize the selected binary asset from its checked-in text encoding.
+    source = ROOT / 'web/assets/screenshots/attack-on-titan-player.webp.b64'
+    capture = base64.b64decode(source.read_text(encoding='ascii').strip(), validate=True)
+    if hashlib.sha256(capture).hexdigest() != 'f55c13db55d86514fd4f1f6ba2e22b134c96e3e038a53a5c8636eb3a39ab6977':
+        raise ValueError('Playback capture checksum mismatch')
+    (site / 'assets/screenshots/attack-on-titan-player.webp').write_bytes(capture)
     (site / 'index.html').write_text(render_public(), encoding='utf-8')
     css = CSS + SECTION_CSS + (ROOT/'tools/global_preview_motion.css').read_text(encoding='utf-8')
     css += """

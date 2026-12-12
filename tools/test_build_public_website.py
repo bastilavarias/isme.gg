@@ -36,8 +36,10 @@ class PublicHomepageTest(unittest.TestCase):
             check_site(site)
             page = (site / 'index.html').read_text()
             self.assertIn('content="index,follow"', page)
-            self.assertIn('Tears of Steel', page)
-            self.assertIn('CC BY 3.0', page)
+            self.assertIn('Android TV player · Attack on Titan · S3 E7', page)
+            self.assertIn('assets/screenshots/attack-on-titan-player.webp?v=1', page)
+            self.assertNotIn('Tears of Steel', page)
+            self.assertEqual((site/'assets/screenshots/attack-on-titan-player.webp').stat().st_size, 60752)
             self.assertIn('Offline downloads are not supported on Android TV.', page)
             self.assertIn('No cloud account required.', page)
             for private in ('screenshots/global/', 'release-media/', 'Publication rights remain pending',
