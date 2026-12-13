@@ -11,6 +11,8 @@ import 'package:ismegg/mobile/mobile_details.dart';
 import 'package:ismegg/mobile/mobile_discovery.dart';
 
 class MobileTestEngine extends NativeEngine{
+  // Widget tests use a fake engine, not an Android platform channel.
+  @override Future<void> setSupportUiActive(bool active) async {}
   static const film=Movie(id:'imdb:tt1234567',title:'Example film');
   static const show=Movie(id:'imdb:tt1234568',title:'Example series',type:'Series');
   @override Future<CatalogSnapshot> catalogSnapshot(String collection,{String mode='normal',String query=''}) async=>
@@ -99,7 +101,11 @@ void main(){
     expect(find.byKey(const ValueKey('mobile-nav-Search')),findsOneWidget);
     expect(find.byKey(const ValueKey('mobile-nav-Pinoy')),findsNothing);
     await history.bookmarks.toggle(MobileTestEngine.film);
+    // Open the actual mobile overflow route at the normal portrait size.
+    tester.view.physicalSize=const Size(390,844);
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Menu'));await tester.pumpAndSettle();
+    expect(find.text('My List'),findsOneWidget);
     await tester.tap(find.text('My List'));await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('saved-imdb:tt1234567')),findsOneWidget);
     await tester.tap(find.byType(BackButton));await tester.pumpAndSettle();
