@@ -1,5 +1,8 @@
 name: Add-on beta dependency resolution
 on:
+  push:
+    branches: ['feature/addon-runtime']
+    paths: ['.github/workflows/addon-beta-lockfile.yml', 'pubspec.yaml']
   workflow_dispatch:
 permissions:
   contents: read
