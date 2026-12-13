@@ -36,7 +36,7 @@ class PublicHomepageTest(unittest.TestCase):
             build(site)
             (site / 'assets/releases.json').write_text('{"schema":1,"latest":null}')
             check_site(site)
-            page = (site / 'index.html').read_text()
+            page = (site / 'index.html').read_text(encoding='utf-8')
             self.assertIn('content="index,follow"', page)
             self.assertIn('Android TV player · Attack on Titan · S3 E7', page)
             self.assertIn('assets/screenshots/attack-on-titan-player.webp?v=1', page)
