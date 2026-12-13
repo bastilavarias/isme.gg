@@ -181,8 +181,19 @@ jobs:
       - name: Verify no tracked file was rewritten
         if: always()
         run: python tools/check_toolchain.py --clean
+      - name: Fingerprint add-on beta preview
+        if: github.ref == 'refs/heads/feature/addon-runtime'
+        shell: powershell
+        run: |
+          $apk = 'build/app/outputs/flutter-apk/app-debug.apk'
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $preview = "build/verified-preview/isme-debug-$sha.apk"
+          New-Item -ItemType Directory -Force -Path 'build/verified-preview' | Out-Null
+          Copy-Item -LiteralPath $apk -Destination $preview
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $preview).Hash
+          Set-Content -LiteralPath 'build/verified-preview/SHA256.txt' -Value "$hash  isme-debug-$sha.apk" -Encoding ASCII
       - name: Upload verified Android preview APK
-        if: success() && (github.ref == 'refs/heads/feature/global-release-p0' || github.ref == 'refs/heads/feature/piece-aware-scheduling' || github.ref == 'refs/heads/feature/cache-v2' || github.ref == 'refs/heads/feature/event-driven-reads' || github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability')
+        if: success() && (github.ref == 'refs/heads/feature/global-release-p0' || github.ref == 'refs/heads/feature/piece-aware-scheduling' || github.ref == 'refs/heads/feature/cache-v2' || github.ref == 'refs/heads/feature/event-driven-reads' || github.ref == 'refs/heads/feature/playback-scheduler-v2' || github.ref == 'refs/heads/android/playback-reliability' || github.ref == 'refs/heads/feature/addon-runtime')
         uses: actions/upload-artifact@v4
         with:
           name: ismegg-android-preview-debug

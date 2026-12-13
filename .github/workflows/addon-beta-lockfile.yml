@@ -1,0 +1,29 @@
+name: Add-on beta dependency resolution
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  resolve:
+    if: github.ref == 'refs/heads/feature/addon-runtime'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: sdk
+        shell: pwsh
+        run: |
+          $pin = Get-Content toolchain.json -Raw | ConvertFrom-Json
+          "flutter=$($pin.flutter)" >> $env:GITHUB_OUTPUT
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.sdk.outputs.flutter }}
+          channel: stable
+          pub-cache-path: '${{ runner.temp }}/pub-cache'
+      - run: flutter pub get
+      - run: flutter pub get --enforce-lockfile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: addon-beta-lockfile
+          path: pubspec.lock
+          if-no-files-found: error
+          retention-days: 7
