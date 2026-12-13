@@ -58,14 +58,14 @@ void main(){
     final history=History.inMemory(await SharedPreferences.getInstance());
     await tester.pumpWidget(MaterialApp(theme:cinemaTheme(),home:deviceHome(engine,history)));
     await tester.pumpAndSettle();
-    for(final label in ['Home','Search','My List']){
+    for(final label in ['Home','Search','Add-ons']){
       expect(find.byKey(ValueKey('mobile-nav-$label')),findsOneWidget);
     }
     for(final label in ['Movies','TV Series','Anime','Pinoy']){
       expect(find.byKey(ValueKey('mobile-nav-$label')),findsNothing);
     }
     expect(find.text('Browse'),findsNothing);
-    expect(find.text('My List'),findsOneWidget);
+    expect(find.text('Add-ons'),findsOneWidget);
     expect(find.byKey(const ValueKey('mobile-bottom-nav')),findsOneWidget);
     expect(find.byKey(const ValueKey('mobile-side-nav')),findsNothing);
     await tester.scrollUntilVisible(find.text('Explore platforms'),240,
@@ -99,8 +99,10 @@ void main(){
     expect(find.byKey(const ValueKey('mobile-nav-Search')),findsOneWidget);
     expect(find.byKey(const ValueKey('mobile-nav-Pinoy')),findsNothing);
     await history.bookmarks.toggle(MobileTestEngine.film);
-    await tester.tap(find.byKey(const ValueKey('mobile-nav-My List')));await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Menu'));await tester.pumpAndSettle();
+    await tester.tap(find.text('My List'));await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('saved-imdb:tt1234567')),findsOneWidget);
+    await tester.tap(find.byType(BackButton));await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('mobile-nav-Home')));await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Explore platforms'),200,
       scrollable:find.descendant(of:find.byKey(const PageStorageKey('mobile-home')),matching:find.byType(Scrollable)).first);

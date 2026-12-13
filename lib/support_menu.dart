@@ -6,7 +6,7 @@ import 'settings_page.dart';
 import 'profile_store.dart';
 
 const reportIssueUrl='https://github.com/bastilavarias/isme.gg/issues/new';
-enum SupportAction { settings, report, seller, clear, update }
+enum SupportAction { settings, myList, report, seller, clear, update }
 
 String installedVersion(NativeEngine engine)=>engine.appVersion.isEmpty?'—':'v${engine.appVersion}';
 
@@ -17,7 +17,8 @@ Widget _menuLabel(String label,IconData icon,{String? trailing})=>Row(children:[
   if(trailing!=null)...[const SizedBox(width:12),Text(trailing,style:const TextStyle(fontSize:12,color:CinemaColors.muted))],
 ]);
 
-List<PopupMenuEntry<SupportAction>> supportMenuItems(NativeEngine engine,{bool includeSettings=false})=>[
+List<PopupMenuEntry<SupportAction>> supportMenuItems(NativeEngine engine,{bool includeSettings=false,bool includeMyList=false})=>[
+  if(includeMyList)PopupMenuItem(value:SupportAction.myList,child:_menuLabel('My List',Icons.bookmark_border)),
   if(includeSettings)PopupMenuItem(value:SupportAction.settings,child:_menuLabel('Settings',Icons.settings_outlined)),
   PopupMenuItem(value:SupportAction.report,child:_menuLabel('Report a problem',Icons.report_problem_outlined)),
   PopupMenuItem(value:SupportAction.seller,child:_menuLabel('Report seller',Icons.flag_outlined)),
@@ -42,7 +43,7 @@ Future<SupportAction?> showSupportSheet(BuildContext context,NativeEngine engine
     ]))));
 
 /// Keep automatic update prompts out of the menu and confirmation dialogs.
-Future<void> openSupportMenu(BuildContext context,NativeEngine engine,Future<SupportAction?> Function() choose,{History? history}) async {
+Future<void> openSupportMenu(BuildContext context,NativeEngine engine,Future<SupportAction?> Function() choose,{History? history,Future<void> Function()? onMyList}) async {
   SupportAction? action;
   await engine.setSupportUiActive(true);
   try{
@@ -52,6 +53,8 @@ Future<void> openSupportMenu(BuildContext context,NativeEngine engine,Future<Sup
     if(action==SupportAction.settings&&history!=null){
       final update=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>SettingsPage(engine:engine,history:history)));
       if(update==true)action=SupportAction.update;
+    }else if(action==SupportAction.myList&&onMyList!=null){
+      await onMyList();
     }else if(action==SupportAction.report){
       await showReportProblem(context,engine);
     }else if(action==SupportAction.seller){

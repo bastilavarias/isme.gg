@@ -4,6 +4,8 @@ import '../design.dart';
 import '../wordmark.dart';
 import '../presence.dart';
 import '../my_list.dart';
+import '../addons/addon_screen.dart';
+import '../addons/addon_store.dart';
 import '../engine.dart';
 import '../platform_rail.dart';
 import '../player.dart';
@@ -32,7 +34,7 @@ class MobileHome extends StatefulWidget{
 }
 class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
   AndroidOfflineLibrary? downloads,_initialDownloads;
-  List<String> get navigation=>['Home','Search','My List',if(downloads!=null)'Downloads'];
+  List<String> get navigation=>['Home','Search',if(downloads!=null)'Downloads','Add-ons'];
   Future<void> loadDownloads()async{
     if(engine.tv)return;
     final manager=AndroidOfflineLibrary(engine:engine);
@@ -99,6 +101,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
   @override void initState(){
     super.initState();library=MobileLibrary(widget.history);
     WidgetsBinding.instance.addObserver(this);unawaited(loadDownloads());
+    unawaited(AddonStore.instance.check().catchError((Object _){}));
     recent=(widget.history.prefs.getStringList('isme-mobile-searches')??[]).map((s)=>s.trim()).where((s)=>s.isNotEmpty).toList();
     unawaited(load());unawaited(loadDirectory());
   }
@@ -308,7 +311,8 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
     final catalogRegion=CatalogRegion.current(widget.history.prefs);
     await openSupportMenu(context,engine,()=>showMenu<SupportAction>(context:context,
       position:RelativeRect.fromRect(rect,Offset.zero&overlay.size),
-      items:supportMenuItems(engine,includeSettings:true)),history:widget.history);
+      items:supportMenuItems(engine,includeSettings:true,includeMyList:true)),history:widget.history,
+      onMyList:() async {await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>Scaffold(appBar:AppBar(),body:MyList(store:widget.history.bookmarks,engine:engine,onOpen:(ctx,movie)=>open(movie,routeContext:ctx)))));});
     if(mounted){setState((){if(country!=engine.providerCountry){directory=[];if(filtered){shelves.clear();busy=true;revision++;}}});if(country!=engine.providerCountry)unawaited(loadDirectory(refresh:true));if(catalogRegion!=CatalogRegion.current(widget.history.prefs))changeRegion();}
   }
   Widget chips(List<String> labels,String selected,ValueChanged<String> onChanged)=>SingleChildScrollView(scrollDirection:Axis.horizontal,
@@ -499,11 +503,11 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
   static const navIcons=<String,IconData>{
     'Home':Icons.home_outlined,
     'Search':Icons.search_rounded,
-    'My List':Icons.bookmark_border,
+    'Add-ons':Icons.extension_outlined,
     'Downloads':Icons.download_outlined,
   };
   Widget navItem(String label){
-    final active=navigation.indexOf(label)==tab;
+    final active=(switch(label){'Home'=>0,'Search'=>1,'Downloads'=>3,_=>2})==tab;
     final color=active?CinemaColors.accent:CinemaColors.muted;
     return Semantics(
       selected:active,button:true,label:label,
@@ -558,7 +562,7 @@ class _MobileHomeState extends State<MobileHome> with WidgetsBindingObserver{
   }
   @override Widget build(BuildContext context){
     final manager=downloads;
-    final page=tab==3&&manager!=null?OfflinePage(manager:manager,play:playAndroidOffline,standalone:false):tab==2?MyList(store:widget.history.bookmarks,engine:engine,onOpen:(ctx,movie)=>open(movie,routeContext:ctx)):tab==1?searchPage():home();
+    final page=tab==3&&manager!=null?OfflinePage(manager:manager,play:playAndroidOffline,standalone:false):tab==2?const AddonScreen():tab==1?searchPage():home();
     final landscape=MediaQuery.orientationOf(context)==Orientation.landscape;
     final keyboard=MediaQuery.viewInsetsOf(context).bottom>0;
     final content=Column(children:[

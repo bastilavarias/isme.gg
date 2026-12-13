@@ -1,0 +1,103 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'addon_store.dart';
+
+class AddonScreen extends StatefulWidget {
+  const AddonScreen({super.key});
+  @override State<AddonScreen> createState()=>_AddonScreenState();
+}
+class _AddonScreenState extends State<AddonScreen> {
+  final store=AddonStore.instance;
+  String? version,pending,status;
+  bool busy=true;
+  @override void initState(){super.initState();unawaited(refresh(auto:true));}
+  Future<void> refresh({bool auto=false,bool install=false}) async {
+    if(mounted)setState(()=>busy=true);
+    try {
+      if(auto||install)await store.check(install:install);
+      final installed=await store.installedVersion(), next=await store.pendingVersion();
+      if(mounted)setState((){version=installed;pending=next;status=null;});
+    }catch(_){
+      final installed=await store.installedVersion(), next=await store.pendingVersion();
+      if(mounted)setState((){version=installed;pending=next;status='Could not check for add-on updates. Try again.';});
+    }finally{if(mounted)setState(()=>busy=false);}
+  }
+  Future<void> open() async {
+    setState(()=>busy=true);
+    try {
+      final launch=await store.launch();
+      if(!mounted)return;
+      await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>_MusicRuntime(launch:launch)));
+    }catch(_){if(mounted)setState(()=>status='Music could not launch. Check for an update.');}
+    finally {if(mounted){setState(()=>busy=false);unawaited(refresh());}}
+  }
+  @override Widget build(BuildContext context)=>ListView(
+    padding:const EdgeInsets.all(16),children:[
+      Text('Add-ons',style:Theme.of(context).textTheme.headlineSmall),
+      const SizedBox(height:12),
+      Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[const Icon(Icons.music_note,size:32),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('isme.gg Music',style:TextStyle(fontWeight:FontWeight.w600,fontSize:18)),
+          Text(version==null?'Beta · Not installed':'Beta · $version'),
+        ]))]),
+        const SizedBox(height:12),
+        const Text('Preview player with generated test audio. Music discovery is not connected yet.'),
+        if(pending!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text('Ready to activate: $pending')),
+        if(status!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(status!)),
+        const SizedBox(height:12),
+        if(busy)const LinearProgressIndicator()
+        else Wrap(spacing:8,runSpacing:8,children:[
+          if(version==null)FilledButton(onPressed:()=>refresh(install:true),child:const Text('Install beta'))
+          else ...[
+            FilledButton(onPressed:open,child:const Text('Open')),
+            OutlinedButton(onPressed:()=>refresh(auto:true),child:const Text('Check updates')),
+            TextButton(onPressed:()async{setState(()=>busy=true);try{await store.uninstall();}finally{if(mounted)await refresh();}},child:const Text('Uninstall')),
+          ],
+        ]),
+      ]))),
+    ]);
+}
+
+class _MusicRuntime extends StatefulWidget {
+  final AddonLaunch launch;
+  const _MusicRuntime({required this.launch});
+  @override State<_MusicRuntime> createState()=>_MusicRuntimeState();
+}
+class _MusicRuntimeState extends State<_MusicRuntime> {
+  WebViewController? controller;
+  Timer? deadline;
+  bool ready=false,failed=false,finishing=false;
+  @override void initState(){super.initState();unawaited(start());}
+  Future<void> start() async {
+    try {
+      final c=WebViewController();
+      await c.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await c.setNavigationDelegate(NavigationDelegate(
+        onNavigationRequest:(r)=>r.url=='about:blank'?NavigationDecision.navigate:NavigationDecision.prevent,
+        onWebResourceError:(e){if(e.isForMainFrame==true)unawaited(fail());},
+      ));
+      await c.addJavaScriptChannel('IsmeAddonReady',onMessageReceived:(message)async{
+        if(message.message!='ready'||failed||ready||finishing||!mounted)return;
+        finishing=true;
+        try{await AddonStore.instance.ready(widget.launch);deadline?.cancel();if(mounted)setState(()=>ready=true);}
+        catch(_){finishing=false;await fail();}
+      });
+      if(!mounted)return;
+      setState(()=>controller=c);
+      deadline=Timer(const Duration(seconds:15),()=>unawaited(fail()));
+      await c.loadHtmlString(widget.launch.html);
+    }catch(_){await fail();}
+  }
+  Future<void> fail() async {
+    if(failed||ready||finishing)return;
+    failed=true;deadline?.cancel();
+    try{await AddonStore.instance.reject(widget.launch);}finally{if(mounted)setState(()=>controller=null);}
+  }
+  @override void dispose(){deadline?.cancel();if(!ready&&!finishing)unawaited(AddonStore.instance.reject(widget.launch));super.dispose();}
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text('Music · ${widget.launch.version}')),
+    body:failed?const Center(child:Text('Music failed to initialize. Reopen to use the previous version.')):
+      controller==null?const Center(child:CircularProgressIndicator()):WebViewWidget(controller:controller!),
+  );
+}
