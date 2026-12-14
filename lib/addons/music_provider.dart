@@ -7,6 +7,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 const _channel = MethodChannel('gg.isme/music_addon');
 final _videoId = RegExp(r'^[A-Za-z0-9_-]{11}$');
 const musicLocalOrigin = 'https://music.isme.invalid/';
+const _providerHosts = ['music.youtube.com','www.youtube.com','youtube.com','m.youtube.com'];
 
 class MusicAction {
   final String action, value;
@@ -25,46 +26,72 @@ class MusicAction {
     }
     throw const FormatException('Unsupported music request');
   }
+
+  Uri get destination => switch(action) {
+    'browse' => Uri.https('music.youtube.com','/'),
+    'search' => Uri.https('music.youtube.com','/search',{'q':value}),
+    'play' => Uri.https('www.youtube.com','/embed/$value',{'playsinline':'1'}),
+    _ => throw StateError('Invalid music request'),
+  };
 }
 
-Future<void> openMusicDestination(String action, String value) =>
-    _channel.invokeMethod<void>('open', {'action': action, 'value': value});
+bool allowedMusicNavigation(String url) {
+  if (url == 'about:blank') return true;
+  final uri = Uri.tryParse(url);
+  return uri != null && uri.scheme == 'https' && _providerHosts.contains(uri.host) &&
+      uri.userInfo.isEmpty && !uri.hasPort;
+}
 
-/// A provider-only WebView; never expose the add-on bridge to YouTube.
+/// Provider-only WebView: all browse, search and player navigation stays inside
+/// isme.gg. No add-on JavaScript channels, DOM injection or external intents.
 class YouTubeMusicPlayer extends StatefulWidget {
-  final String id;
-  const YouTubeMusicPlayer({super.key, required this.id});
+  final MusicAction request;
+  const YouTubeMusicPlayer({super.key, required this.request});
   @override State<YouTubeMusicPlayer> createState() => _YouTubeMusicPlayerState();
 }
 
 class _YouTubeMusicPlayerState extends State<YouTubeMusicPlayer> with WidgetsBindingObserver {
   WebViewController? controller;
-  bool loading = true, unavailable = false;
+  bool loading = true, unavailable = false, blocked = false, backAvailable = false;
   int generation = 0;
+  Uri? lastPage;
   @override void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(load());
   }
-  Future<void> load() async {
+  Future<void> load({Uri? destination}) async {
     final attempt = ++generation;
-    setState(() { loading = true; unavailable = false; controller = null; });
+    final target = destination ?? lastPage ?? widget.request.destination;
+    final previous = controller;
+    setState(() { loading = true; unavailable = false; blocked = false; backAvailable = false; controller = null; });
+    if (previous != null) unawaited(previous.loadRequest(Uri.parse('about:blank')).catchError((Object _){}));
     try {
-      if (!_videoId.hasMatch(widget.id)) throw const FormatException('Invalid video');
-      final appId = await _channel.invokeMethod<String>('appId');
-      if (appId == null || !RegExp(r'^[a-zA-Z0-9_.]+$').hasMatch(appId)) {
-        throw StateError('Application identity unavailable');
+      if (!allowedMusicNavigation(target.toString()) || target.scheme != 'https') {
+        throw const FormatException('Invalid provider destination');
       }
       final c = WebViewController();
       await c.setJavaScriptMode(JavaScriptMode.unrestricted);
       await c.setNavigationDelegate(NavigationDelegate(
         onNavigationRequest: (request) {
-          if (!request.isMainFrame || request.url == 'about:blank') return NavigationDecision.navigate;
-          final uri = Uri.tryParse(request.url);
-          if (uri != null && uri.scheme == 'https' &&
-              const ['www.youtube.com','youtube.com','m.youtube.com','music.youtube.com'].contains(uri.host) &&
-              uri.userInfo.isEmpty && !uri.hasPort) return NavigationDecision.navigate;
+          if (!request.isMainFrame) return NavigationDecision.navigate;
+          if (allowedMusicNavigation(request.url)) return NavigationDecision.navigate;
+          if (mounted && attempt == generation) setState(() => blocked = true);
           return NavigationDecision.prevent;
+        },
+        onPageStarted: (url) {
+          if (mounted && attempt == generation && url != 'about:blank') {
+            setState(() { loading = true; blocked = false; });
+          }
+        },
+        onPageFinished: (url) async {
+          if (!mounted || attempt != generation || url == 'about:blank') return;
+          if (allowedMusicNavigation(url)) lastPage = Uri.tryParse(url);
+          bool canBack = false;
+          try {canBack = await c.canGoBack();} catch (_) {}
+          if (mounted && attempt == generation) setState(() {
+            loading = false; backAvailable = canBack;
+          });
         },
         onWebResourceError: (error) {
           if (mounted && attempt == generation && error.isForMainFrame == true) {
@@ -72,10 +99,17 @@ class _YouTubeMusicPlayerState extends State<YouTubeMusicPlayer> with WidgetsBin
           }
         },
       ));
+      final headers = <String,String>{};
+      if (target.host == 'www.youtube.com' && target.path.startsWith('/embed/')) {
+        final appId = await _channel.invokeMethod<String>('appId');
+        if (appId == null || !RegExp(r'^[a-zA-Z0-9_.]+$').hasMatch(appId)) {
+          throw StateError('Application identity unavailable');
+        }
+        headers['Referer'] = 'https://${appId.toLowerCase()}/';
+      }
       if (!mounted || attempt != generation) return;
-      setState(() {controller = c; loading = false;});
-      await c.loadRequest(Uri.https('www.youtube.com','/embed/${widget.id}', {'playsinline':'1'}),
-        headers: {'Referer':'https://${appId.toLowerCase()}/'});
+      setState(() => controller = c);
+      await c.loadRequest(target,headers:headers);
     } catch (_) {
       if (mounted && attempt == generation) {
         setState(() { unavailable = true; loading = false; controller = null; });
@@ -85,39 +119,59 @@ class _YouTubeMusicPlayerState extends State<YouTubeMusicPlayer> with WidgetsBin
   @override void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
-      // Do not continue provider playback on a hidden/background surface.
       generation++;
       final old = controller;
       if (old != null) unawaited(old.loadRequest(Uri.parse('about:blank')).catchError((Object _){}));
-      if (mounted) setState(() {controller = null; loading = false;});
+      if (mounted) setState(() {controller = null; loading = false; backAvailable = false;});
     }
   }
-  Future<void> external() async {
-    try {await openMusicDestination('watch',widget.id);}
-    catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content:Text('Could not open YouTube Music.')));
-    }
+  Future<void> goBack() async {
+    final c = controller;
+    if (c == null) return;
+    try {if(await c.canGoBack()) await c.goBack();} catch (_) {}
+  }
+  void youtubeSearch() {
+    final request = widget.request;
+    final uri = request.action == 'search'
+        ? Uri.https('m.youtube.com','/results',{'search_query':request.value})
+        : request.action == 'play'
+            ? Uri.https('m.youtube.com','/watch',{'v':request.value})
+            : Uri.https('m.youtube.com','/',{});
+    unawaited(load(destination:uri));
   }
   @override void dispose() {
     generation++;
     WidgetsBinding.instance.removeObserver(this);
+    final old = controller;
+    if(old != null) unawaited(old.loadRequest(Uri.parse('about:blank')).catchError((Object _){}));
     super.dispose();
   }
   @override Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('YouTube player')),
+    appBar: AppBar(
+      title: Text(widget.request.action == 'play' ? 'YouTube player' : 'YouTube Music'),
+      actions:[
+        if(backAvailable) IconButton(tooltip:'Previous page',onPressed:goBack,icon:const Icon(Icons.arrow_back_ios_new)),
+        IconButton(tooltip:'Reload provider',onPressed:()=>unawaited(load()),icon:const Icon(Icons.refresh)),
+        PopupMenuButton<String>(
+          onSelected:(_)=>youtubeSearch(),
+          itemBuilder:(_)=>const [PopupMenuItem(value:'youtube',child:Text('Use YouTube in app'))],
+        ),
+      ],
+    ),
     body: SafeArea(child:Column(children:[
+      if(loading && controller!=null) const LinearProgressIndicator(),
+      if(blocked) const Padding(padding:EdgeInsets.all(10),child:Text('External navigation blocked. You are still inside isme.gg.')),
       Expanded(child: controller != null ? WebViewWidget(controller:controller!) :
-        Center(child:loading ? const CircularProgressIndicator() : Column(
+        Center(child:loading ? const CircularProgressIndicator() : Padding(
+          padding:const EdgeInsets.all(20),child:Column(
           mainAxisSize:MainAxisSize.min, children:[
-            Text(unavailable ? 'Player unavailable' : 'Playback stopped'),
+            Text(unavailable ? 'Provider page unavailable' : 'Playback stopped'),
             const SizedBox(height:12),
-            OutlinedButton(onPressed:load,child:const Text('Load player')),
-          ]))),
-      Padding(padding:const EdgeInsets.all(12),child:Column(children:[
-        const Text('Playback provided by YouTube. Availability and ads are controlled by YouTube.',textAlign:TextAlign.center),
-        TextButton(onPressed:external,child:const Text('Open in YouTube Music')),
-      ])),
+            OutlinedButton(onPressed:()=>unawaited(load()),child:const Text('Reload')),
+            TextButton(onPressed:youtubeSearch,child:const Text('Use YouTube in app')),
+          ])))),
+      const Padding(padding:EdgeInsets.all(10),child:Text(
+        'Provided by YouTube. Availability and ads are controlled by YouTube.',textAlign:TextAlign.center)),
     ])),
   );
 }

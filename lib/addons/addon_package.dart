@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as hashes;
 import 'package:cryptography/cryptography.dart';
 
-const addonRegistryUrl = 'https://raw.githubusercontent.com/bastilavarias/isme-addons-dist/main/beta/v2/registry.json';
-const addonHostApi = 2;
+const addonRegistryUrl = 'https://raw.githubusercontent.com/bastilavarias/isme-addons-dist/main/beta/v3/registry.json';
+const addonHostApi = 3;
 const addonPublicKey = 'MO+bXHqERoEW3buhi66PlBtKDchQxvjJr+ZnPdo6PBc=';
 const maxAddonBytes = 2 * 1024 * 1024;
 const maxRegistryBytes = 8192;
@@ -33,7 +33,7 @@ class AddonPackage {
       throw const FormatException('Untrusted add-on registry');
     }
     final m = jsonDecode(utf8.decode(bytes));
-    if (m is! Map || m['schema'] != 1 || m['channel'] != 'beta' || m['id'] != 'gg.isme.music' || (m['minHostApi'] != 1 && m['minHostApi'] != addonHostApi)) {
+    if (m is! Map || m['schema'] != 1 || m['channel'] != 'beta' || m['id'] != 'gg.isme.music' || (m['minHostApi'] is! int || (m['minHostApi'] as int) < 1 || (m['minHostApi'] as int) > addonHostApi)) {
       throw const FormatException('Unsupported add-on');
     }
     final version = m['version'], url = m['url'], digest = m['sha256'], size = m['size'];
