@@ -206,9 +206,14 @@ class _DesktopHomeState extends State<DesktopHome>{
     if(!canOfferUpdate)return;
     if(!await _holidayStartup.claim(local,DateTime.now())||
         !canOfferUpdate||!holidayActive(DateTime.now()))return;
-    await Navigator.of(context).push<void>(MaterialPageRoute(fullscreenDialog:true,
-      builder:(ctx)=>HolidayScreen(tv:false,qr:qr,acknowledge:acknowledge,
-        onFacebook:()=>openFacebookPage(ctx,tv:false,launch:(uri)=>launchUrl(uri,mode:LaunchMode.externalApplication))));
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      fullscreenDialog:true,
+      builder:(ctx)=>HolidayScreen(
+        tv:false,qr:qr,acknowledge:acknowledge,
+        onFacebook:()=>openFacebookPage(ctx,tv:false,
+          launch:(uri)=>launchUrl(uri,mode:LaunchMode.externalApplication)),
+      ),
+    ));
   }
   Future<void> updateOnStartup()async{
     if(!mounted||!DesktopUpdates.publicBuild)return;

@@ -46,17 +46,17 @@ Future<void> showFacebookQr(BuildContext context) => showDialog<void>(
       Expanded(child: Text(facebookLabel)),
     ]),
     scrollable: true,
-    content: const SizedBox(width: 340, child: Column(
+    content: SizedBox(width: 340, child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('Scan with your phone to follow isme.gg on Facebook.',
+        const Text('Scan with your phone to follow isme.gg on Facebook.',
           textAlign: TextAlign.center),
-        SizedBox(height: 12),
+        const SizedBox(height: 12),
         Semantics(image: true, label: 'Facebook page QR code',
-          child: SizedBox.square(dimension: 246,
+          child: const SizedBox.square(dimension: 246,
             child: CustomPaint(painter: FacebookQrPainter()))),
-        SizedBox(height: 12),
-        Text(facebookUrl, textAlign: TextAlign.center,
+        const SizedBox(height: 12),
+        const Text(facebookUrl, textAlign: TextAlign.center,
           style: TextStyle(fontSize: 11, color: CinemaColors.muted)),
       ],
     )),
