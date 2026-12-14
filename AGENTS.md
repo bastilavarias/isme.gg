@@ -3,6 +3,9 @@
 ## Documentation organization
 Keep the repository root limited to README.md and AGENTS.md for Markdown documentation. Place new development guides, architecture notes, QA reports and roadmaps under `docs/` and link them from `docs/README.md`. Update existing documents rather than creating duplicate notes. Preserve release notes under `releases/` and component-specific documentation alongside its component. Update relative links whenever files move.
 
+## Daily social content pipeline
+For all daily social media discovery, verification, poster grids, screenshots, captions and Postiz work, follow [docs/DAILY_SOCIAL_PIPELINE.md](docs/DAILY_SOCIAL_PIPELINE.md) as the canonical cross-agent rule. Read the current main version before each run; do not publish before the owner enables the configured workflow.
+
 ## Versioning
 Only bump the public version with the owner's explicit approval of the exact version. Stay in the 0.x series until the owner approves 1.0.0. Keep Android versionCode strictly increasing, including when correcting a mistakenly published version. The approved correction is 0.2.1+21; do not reuse earlier version codes.
 

@@ -40,6 +40,10 @@ Use this index to find engineering documentation. Keep guides and test evidence 
 - [Source providers](SOURCE_PROVIDER_TESTING.md)
 - [Support](SUPPORT_TESTING.md)
 
+## Social content operations
+
+- [Daily social content pipeline — canonical cross-agent rule](DAILY_SOCIAL_PIPELINE.md)
+
 ## Roadmaps and historical evidence
 
 - [Global release implementation handoff](GLOBAL_RELEASE_PLAN.md) — implementation and QA record.
