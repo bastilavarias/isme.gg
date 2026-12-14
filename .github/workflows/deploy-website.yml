@@ -66,6 +66,7 @@ jobs:
       - name: Build curated website and public release feed
         env:
           GH_TOKEN: ${{ github.token }}
+          ISME_FACEBOOK_URL: ${{ vars.ISME_FACEBOOK_URL }}
         run: |
           set -euo pipefail
           python3 -B -m unittest discover -s tools -p 'test_*website*.py'

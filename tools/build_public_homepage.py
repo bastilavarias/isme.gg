@@ -6,16 +6,44 @@ Attack on Titan playback capture. Other private release-media captures remain ex
 import argparse
 import base64
 import hashlib
+import html
+import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from build_global_homepage_preview import (
     ROOT, SHOTS, CSS, SECTION_CSS, make_html, replace_once, replace_pattern,
 )
 
 
-def render_public():
+def facebook_footer_link(value):
+    """Only render an owner-configured HTTPS Facebook Page URL."""
+    if not value:
+        return ''
+    try:
+        url = urlsplit(value)
+    except ValueError:
+        raise ValueError('Invalid ISME_FACEBOOK_URL') from None
+    if (url.scheme != 'https' or url.netloc.lower() not in
+            {'facebook.com', 'www.facebook.com', 'm.facebook.com'}
+            or not url.path.strip('/') or any(c.isspace() or ord(c) < 32 for c in value)
+            or '\\' in value or url.path.lower() in {'/l.php', '/login.php'}):
+        raise ValueError('ISME_FACEBOOK_URL must be an HTTPS Facebook Page URL')
+    return (f'<a class="facebook-link" href="{html.escape(value, quote=True)}" '
+            'target="_blank" rel="noopener noreferrer">'
+            '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="#1877F2">'
+            '<path d="M24 12a12 12 0 1 0-13.875 11.854v-8.387H7.078V12h3.047V9.356c0-3.006 1.792-4.667 4.533-4.667 1.312 0 2.686.234 2.686.234v2.953H15.83c-1.49 0-1.955.925-1.955 1.874V12h3.328l-.532 3.467h-2.796v8.387A12 12 0 0 0 24 12Z"/></svg>'
+            'Follow us on Facebook</a>')
+
+
+def render_public(facebook_url=None):
     base = (ROOT / "web/index.html").read_text(encoding="utf-8")
     page = make_html({key: (864, 1920) for key in SHOTS})
+    if facebook_url is None:
+        facebook_url = os.environ.get('ISME_FACEBOOK_URL', '')
+    footer_anchor = '<a href="https://github.com/bastilavarias/isme.gg">GitHub</a></div></div>'
+    page = replace_once(page, footer_anchor,
+        footer_anchor[:-12] + facebook_footer_link(facebook_url) + '</div></div>')
     page = replace_once(page, 'noindex,nofollow,noarchive', 'index,follow')
     page = page.replace('assets/isme-global-preview.jpg?v=1', 'assets/isme-p2p-preview.jpg?v=2')
     page = page.replace('<!-- Private global release screenshot review; no availability or affiliation implied. -->',
@@ -76,6 +104,9 @@ def build(site):
     (site / 'index.html').write_text(render_public(), encoding='utf-8')
     css = CSS + SECTION_CSS + (ROOT/'tools/global_preview_motion.css').read_text(encoding='utf-8')
     css += """
+/* Facebook link uses the existing footer wrapping, text and focus treatment. */
+.footer .footer-links .facebook-link{display:inline-flex;align-items:center;gap:6px}
+.footer .footer-links .facebook-link svg{flex:none}
 /* Public media fallbacks use existing public artwork and editorial illustrations. */
 .catalog-media .public-catalog-art{height:100%;max-height:222px;width:auto;max-width:100%;object-fit:contain;border-radius:8px}
 /* Equal-height illustration panels below a shared text baseline. */

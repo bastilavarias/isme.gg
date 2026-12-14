@@ -8,6 +8,25 @@ from check_website import check_site
 
 
 class PublicHomepageTest(unittest.TestCase):
+    def test_facebook_footer_is_opt_in_and_escaped(self):
+        self.assertNotIn('class="facebook-link"', render_public(''))
+        url = 'https://www.facebook.com/profile.php?id=12345&locale=en_US'
+        page = render_public(url)
+        footer = page.split('<footer', 1)[1].split('</footer>', 1)[0]
+        self.assertEqual(page.count('class="facebook-link"'), 1)
+        self.assertIn('Follow us on Facebook</a>', footer)
+        self.assertIn('id=12345&amp;locale=en_US', footer)
+        self.assertIn('rel="noopener noreferrer"', footer)
+
+    def test_facebook_footer_rejects_invalid_destinations(self):
+        for url in ('http://facebook.com/page', 'https://facebook.com/',
+                    'https://facebook.com.evil.test/page',
+                    'https://evil.test/page', 'https://facebook.com:8080/page',
+                    'https://www.facebook.com/l.php?u=https://evil.test',
+                    'https://facebook.com/a b'):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                render_public(url)
+
     def test_public_hero_matches_refined_layout(self):
         page = render_public()
         hero = page.split('<section class="hero hero-download"', 1)[1].split('</section>', 1)[0]
