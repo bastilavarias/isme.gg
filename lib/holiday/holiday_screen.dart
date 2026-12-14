@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import '../back_navigation.dart';
+import '../community_link.dart';
 import '../design.dart';
 import '../playback_mascot.dart';
 import '../wordmark.dart';
@@ -83,8 +84,9 @@ class _HolidayScreenState extends State<HolidayScreen> {
         side:WidgetStateProperty.resolveWith((states)=>BorderSide(
           color:states.contains(WidgetState.focused)?Colors.white:Colors.transparent,width:3))),
       child:Text(busy?'Saving…':'Enjoy the holidays')),
-    if(widget.onFacebook!=null)TextButton(onPressed:widget.onFacebook,
-      child:const Text('Follow us on Facebook')),
+    TextButton.icon(
+      onPressed:widget.onFacebook??()=>openFacebookPage(context,tv:widget.tv),
+      icon:const FacebookIcon(size:20),label:const Text(facebookLabel)),
   ]);
   Widget gift(double size)=>Column(mainAxisSize:MainAxisSize.min,children:[
     mascot(size),
@@ -99,7 +101,7 @@ class _HolidayScreenState extends State<HolidayScreen> {
   ]);
   Widget mobile(double width,double height){
     final largeText=MediaQuery.textScalerOf(context).scale(14)>19;
-    final size=math.min(width,math.max(120.0,height-(widget.onFacebook==null?350:405))).clamp(120.0,310.0).toDouble();
+    final size=math.min(width,math.max(120.0,height-405)).clamp(120.0,310.0).toDouble();
     final content=Column(mainAxisSize:MainAxisSize.min,children:[
       greeting(false),const SizedBox(height:6),gift(size),const SizedBox(height:12),
     ]);

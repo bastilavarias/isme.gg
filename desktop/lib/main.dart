@@ -60,6 +60,7 @@ import 'playback_preferences.dart';
 import 'desktop_updates.dart';
 import 'desktop_update_dialog.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:ismegg/community_link.dart';
 import 'package:ismegg/platform_rail.dart' show PlatformBrand;
 
 export 'desktop_poster.dart' show DesktopPoster;
@@ -206,7 +207,8 @@ class _DesktopHomeState extends State<DesktopHome>{
     if(!await _holidayStartup.claim(local,DateTime.now())||
         !canOfferUpdate||!holidayActive(DateTime.now()))return;
     await Navigator.of(context).push<void>(MaterialPageRoute(fullscreenDialog:true,
-      builder:(_)=>HolidayScreen(tv:false,qr:qr,acknowledge:acknowledge)));
+      builder:(ctx)=>HolidayScreen(tv:false,qr:qr,acknowledge:acknowledge,
+        onFacebook:()=>openFacebookPage(ctx,tv:false,launch:(uri)=>launchUrl(uri,mode:LaunchMode.externalApplication))));
   }
   Future<void> updateOnStartup()async{
     if(!mounted||!DesktopUpdates.publicBuild)return;
@@ -1005,6 +1007,7 @@ class _DesktopHomeState extends State<DesktopHome>{
           subtitle:Text('The Movie Database (TMDB) API, not endorsed or certified by TMDB. Streaming availability: JustWatch via TMDB. Additional metadata: Cinemeta.')),
         SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Show anti-resale notice'),value:SystemNotice.visible(widget.prefs),
           onChanged:(value)async{await SystemNotice.setVisible(widget.prefs,value);if(mounted)setState((){});}),
+        ListTile(contentPadding:EdgeInsets.zero,leading:const FacebookIcon(),title:const Text(facebookLabel),trailing:const Icon(Icons.open_in_new),onTap:()=>openFacebookPage(context,tv:false,launch:(uri)=>launchUrl(uri,mode:LaunchMode.externalApplication))),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Report seller'),onTap:()=>launchUrl(Uri.parse('https://github.com/bastilavarias/isme.gg/issues/new'),mode:LaunchMode.externalApplication)),
         ListTile(contentPadding:EdgeInsets.zero,title:const Text('Report a problem'),
           subtitle:const Text('Open GitHub in your browser. No logs are submitted automatically.'),

@@ -358,6 +358,16 @@ public final class MainActivity extends FlutterActivity {
                 } else if ("setSupportUiActive".equals(call.method)) {
                     if (updater != null) updater.supportUi(Boolean.TRUE.equals(call.argument("active")));
                     result.success(null);
+                } else if ("openFacebookPage".equals(call.method)) {
+                    String page = "https://www.facebook.com/profile.php?id=61597593624480";
+                    if (!page.equals(call.arguments)) {
+                        result.error("LINK", "Invalid Facebook page", null);
+                    } else {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(page)));
+                            result.success(null);
+                        } catch (Exception e) { result.error("BROWSER", "No browser available", null); }
+                    }
                 } else if ("openIssueReport".equals(call.method)) {
                     try {
                         startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/bastilavarias/isme.gg/issues/new")));

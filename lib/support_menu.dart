@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'wordmark.dart';
+import 'community_link.dart';
 import 'design.dart';
 import 'engine.dart';
 import 'settings_page.dart';
 import 'profile_store.dart';
 
 const reportIssueUrl='https://github.com/bastilavarias/isme.gg/issues/new';
-enum SupportAction { settings, report, seller, clear, update }
+enum SupportAction { settings, report, seller, clear, update, facebook }
 
 String installedVersion(NativeEngine engine)=>engine.appVersion.isEmpty?'—':'v${engine.appVersion}';
 
@@ -19,6 +20,7 @@ Widget _menuLabel(String label,IconData icon,{String? trailing})=>Row(children:[
 
 List<PopupMenuEntry<SupportAction>> supportMenuItems(NativeEngine engine,{bool includeSettings=false})=>[
   if(includeSettings)PopupMenuItem(value:SupportAction.settings,child:_menuLabel('Settings',Icons.settings_outlined)),
+  const PopupMenuItem(value:SupportAction.facebook,child:Row(children:[FacebookIcon(size:20),SizedBox(width:12),Expanded(child:Text(facebookLabel))])),
   PopupMenuItem(value:SupportAction.report,child:_menuLabel('Report a problem',Icons.report_problem_outlined)),
   PopupMenuItem(value:SupportAction.seller,child:_menuLabel('Report seller',Icons.flag_outlined)),
   PopupMenuItem(value:SupportAction.clear,child:_menuLabel('Clear local data',Icons.delete_outline)),
@@ -29,6 +31,7 @@ List<PopupMenuEntry<SupportAction>> supportMenuItems(NativeEngine engine,{bool i
 Future<SupportAction?> showSupportSheet(BuildContext context,NativeEngine engine)=>
   showModalBottomSheet<SupportAction>(context:context,showDragHandle:true,isScrollControlled:true,builder:(ctx)=>SafeArea(
     child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      ListTile(leading:const FacebookIcon(),title:const Text(facebookLabel),onTap:()=>Navigator.pop(ctx,SupportAction.facebook)),
       ListTile(leading:const Icon(Icons.report_problem_outlined),title:const Text('Report a problem'),
         onTap:()=>Navigator.pop(ctx,SupportAction.report)),
       ListTile(leading:const Icon(Icons.flag_outlined),title:const Text('Report seller'),
@@ -52,6 +55,8 @@ Future<void> openSupportMenu(BuildContext context,NativeEngine engine,Future<Sup
     if(action==SupportAction.settings&&history!=null){
       final update=await Navigator.of(context).push<bool>(MaterialPageRoute(builder:(_)=>SettingsPage(engine:engine,history:history)));
       if(update==true)action=SupportAction.update;
+    }else if(action==SupportAction.facebook){
+      await openFacebookPage(context,tv:engine.tv);
     }else if(action==SupportAction.report){
       await showReportProblem(context,engine);
     }else if(action==SupportAction.seller){
