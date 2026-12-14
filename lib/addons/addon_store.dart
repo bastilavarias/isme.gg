@@ -36,6 +36,7 @@ class AddonStore {
   }
   Future<Uint8List> _fetch(String url,int limit) async {
     final request = http.Request('GET',Uri.parse(url));
+    if (url == addonRegistryUrl) request.headers['Cache-Control'] = 'no-cache';
     final response = await _client.send(request).timeout(const Duration(seconds:20));
     if (response.statusCode != 200 || (response.contentLength ?? 0)>limit) {
       final subscription = response.stream.listen((_){}); await subscription.cancel();

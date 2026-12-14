@@ -280,6 +280,24 @@ public final class MainActivity extends FlutterActivity {
             }catch(RuntimeException e){stopMediaLease();result.success(false);}
         });
         new EmbeddedSubtitleBridge(engine).install();
+        new MethodChannel(messenger,"gg.isme/music_addon").setMethodCallHandler((call,result)->{
+            if ("appId".equals(call.method)) { result.success(getPackageName()); return; }
+            if (!"open".equals(call.method)) { result.notImplemented(); return; }
+            Object rawAction=call.argument("action"), rawValue=call.argument("value");
+            if (!(rawAction instanceof String) || !(rawValue instanceof String)) {
+                result.error("INVALID_MUSIC_ACTION","Invalid request",null); return;
+            }
+            String action=(String)rawAction, value=((String)rawValue).trim();
+            Uri.Builder target=new Uri.Builder().scheme("https").authority("music.youtube.com");
+            if ("browse".equals(action) && value.isEmpty()) { target.path("/"); }
+            else if ("search".equals(action) && !value.isEmpty() && value.length()<=160) {
+                target.path("/search").appendQueryParameter("q",value);
+            } else if ("watch".equals(action) && value.matches("[A-Za-z0-9_-]{11}")) {
+                target.path("/watch").appendQueryParameter("v",value);
+            } else { result.error("INVALID_MUSIC_ACTION","Unsupported request",null); return; }
+            try { startActivity(new Intent(Intent.ACTION_VIEW,target.build())); result.success(null); }
+            catch (Exception ex) {result.error("BROWSER","No YouTube Music handler available",null);}
+        });
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "gg.isme/native")
             .setMethodCallHandler((call, result) -> {
                 if ("connect".equals(call.method)) {

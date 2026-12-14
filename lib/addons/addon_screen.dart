@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'addon_store.dart';
+import 'music_provider.dart';
 
 class AddonScreen extends StatefulWidget {
   const AddonScreen({super.key});
@@ -42,7 +43,7 @@ class _AddonScreenState extends State<AddonScreen> {
           Text(version==null?'Beta · Not installed':'Beta · $version'),
         ]))]),
         const SizedBox(height:12),
-        const Text('Preview player with generated test audio. Music discovery is not connected yet.'),
+        Text(version == null || version == '0.0.1' || version == '0.0.2' ? 'Optional Music beta. Install the latest compatible package to explore.' : 'Discover music, save links and open the official YouTube player.'),
         if(pending!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text('Ready to activate: $pending')),
         if(status!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(status!)),
         const SizedBox(height:12),
@@ -67,14 +68,28 @@ class _MusicRuntime extends StatefulWidget {
 class _MusicRuntimeState extends State<_MusicRuntime> {
   WebViewController? controller;
   Timer? deadline;
-  bool ready=false,failed=false,finishing=false;
+  bool ready=false,failed=false,finishing=false,providerBusy=false;
+  Future<void> providerAction(JavaScriptMessage message) async {
+    if (!ready || !mounted || providerBusy) return;
+    providerBusy = true;
+    try {
+      final request = MusicAction.parse(message.message);
+      if (request.action == 'play') {
+        await Navigator.of(context).push(MaterialPageRoute(builder: (_) => YouTubeMusicPlayer(id:request.value)));
+      } else {
+        await openMusicDestination(request.action,request.value);
+      }
+    } catch (_) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open music.')));
+    } finally {providerBusy=false;}
+  }
   @override void initState(){super.initState();unawaited(start());}
   Future<void> start() async {
     try {
       final c=WebViewController();
       await c.setJavaScriptMode(JavaScriptMode.unrestricted);
       await c.setNavigationDelegate(NavigationDelegate(
-        onNavigationRequest:(r)=>r.url=='about:blank'?NavigationDecision.navigate:NavigationDecision.prevent,
+        onNavigationRequest:(r)=>(r.url=='about:blank'||r.url==musicLocalOrigin)?NavigationDecision.navigate:NavigationDecision.prevent,
         onWebResourceError:(e){if(e.isForMainFrame==true)unawaited(fail());},
       ));
       await c.addJavaScriptChannel('IsmeAddonReady',onMessageReceived:(message)async{
@@ -83,10 +98,11 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
         try{await AddonStore.instance.ready(widget.launch);deadline?.cancel();if(mounted)setState(()=>ready=true);}
         catch(_){finishing=false;await fail();}
       });
+      await c.addJavaScriptChannel('IsmeMusic',onMessageReceived:providerAction);
       if(!mounted)return;
       setState(()=>controller=c);
       deadline=Timer(const Duration(seconds:15),()=>unawaited(fail()));
-      await c.loadHtmlString(widget.launch.html);
+      await c.loadHtmlString(widget.launch.html,baseUrl:musicLocalOrigin);
     }catch(_){await fail();}
   }
   Future<void> fail() async {

@@ -1,0 +1,7 @@
+# Music beta / host API 2
+
+Development branch feature/addon-runtime, no production release or core version bump. API 1 preview users keep 0.0.2 from the old beta registry. API 2 reads beta/v2/registry.json and can load verified cached API 1 packages.
+
+UI package 0.0.3: Home, mood shortcuts, Search, local saved links and recently opened tracks. Library is device-local WebView storage, not per-profile or synchronized; retained independently of add-on package versions. Search/Browse open music.youtube.com with a constrained Android intent. Pasted watch URLs/IDs open a separate, visible official YouTube player WebView using the actual installed app ID as Referer. No bridge in provider WebView. Provider playback stops when the host moves into background; user can reopen/load the player. No custom streaming endpoint, hidden playback, ad filtering, extraction, offline YouTube downloads, or in-app search results. No API keys.
+
+Tests: node UI harness and package signing tests; Flutter request-validation and existing security tests. Device QA must verify WebView local storage, search handoff, embedded video playback and provider errors (including error 153), back navigation, foreground lifecycle, add-on updates and Cinema regression. A successful package build alone does not verify these. See https://developers.google.com/youtube/terms/required-minimum-functionality and https://developers.google.com/youtube/terms/developer-policies.
