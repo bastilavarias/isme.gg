@@ -22,6 +22,15 @@ void main() {
       expect(allowedMusicNavigation(url),isFalse);
     }
   });
+  test('only bounded network rules are read from signed package HTML', () {
+    const prefix = '<script type="application/json" id="isme-filter-rules">';
+    const suffix = '</script>';
+    expect(musicFilterRules('$prefix["||ads.example^","@@||allowed.example^"]$suffix'),
+        '||ads.example^\n@@||allowed.example^');
+    expect(musicFilterRules('$prefix["example##body"]$suffix'),isNull);
+    expect(musicFilterRules('$prefix["||ads.example^$suffix'),isNull);
+    expect(musicFilterRules('<html></html>'),isNull);
+  });
   test('music bridge permits only structured provider actions', () {
     expect(MusicAction.parse(request('browse','')).action,'browse');
     expect(MusicAction.parse(request('search',' OPM ')).value,'OPM');

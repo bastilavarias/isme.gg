@@ -282,7 +282,19 @@ public final class MainActivity extends FlutterActivity {
         new EmbeddedSubtitleBridge(engine).install();
         new MethodChannel(messenger,"gg.isme/music_addon").setMethodCallHandler((call,result)->{
             if ("appId".equals(call.method)) { result.success(getPackageName()); return; }
-            result.notImplemented();
+            if (!"openBrowser".equals(call.method)) {result.notImplemented();return;}
+            Object destination=call.argument("destination"), fallback=call.argument("fallback"), rules=call.argument("rules");
+            if(tv || !foreground || !(destination instanceof String) ||
+                !MusicFilterPolicy.allowedNavigation((String)destination) || "about:blank".equals(destination)) {
+                result.error("MUSIC_DESTINATION","Unsupported Music destination",null);return;
+            }
+            try {
+                Intent intent=new Intent(this,MusicBrowserActivity.class);
+                intent.putExtra("destination",(String)destination);
+                if(fallback instanceof String && MusicFilterPolicy.allowedNavigation((String)fallback))intent.putExtra("fallback",(String)fallback);
+                if(rules instanceof String && ((String)rules).length()<=16384)intent.putExtra("rules",(String)rules);
+                startActivity(intent);result.success(null);
+            } catch(RuntimeException ex){result.error("MUSIC_BROWSER","Could not open Music browser",null);}
         });
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "gg.isme/native")
             .setMethodCallHandler((call, result) -> {

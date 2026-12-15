@@ -1,0 +1,17 @@
+[package]
+name = "isme_music_filter"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Brave's actual MPL-2.0 matcher. Disable single-thread mode for Android resource callbacks.
+adblock = { git = "https://github.com/brave/adblock-rust", rev = "ca7f9f4a24a439da99e052b4e4041c45d87687f5", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+jni = "=0.21.1"
+
+[profile.release]
+lto = "thin"
+strip = true

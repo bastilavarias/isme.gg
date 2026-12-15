@@ -74,9 +74,7 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
     providerBusy = true;
     try {
       final request = MusicAction.parse(message.message);
-      await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => YouTubeMusicPlayer(request:request),
-      ));
+      await openNativeMusic(request,widget.launch.html);
     } catch (_) {
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open music.')));
     } finally {providerBusy=false;}

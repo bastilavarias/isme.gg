@@ -4,6 +4,8 @@
 build/
 android/.gradle/
 android/.kotlin/
+android/music-filter/target/
+android/app/src/main/jniLibs/*/libisme_music_filter.so
 .kotlin/
 android/gradlew
 android/gradlew.bat

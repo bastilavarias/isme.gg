@@ -1,0 +1,4 @@
+Brave adblock-rust, version 0.12.6, Mozilla Public License 2.0.
+Corresponding upstream source: https://github.com/brave/adblock-rust/tree/ca7f9f4a24a439da99e052b4e4041c45d87687f5
+The upstream engine is unmodified. The isme.gg JNI integration source is in android/music-filter of https://github.com/bastilavarias/isme.gg (feature/addon-runtime branch).
+See brave-adblock-MPL-2.0.txt for license terms.

@@ -21,8 +21,55 @@ concurrency:
   group: android-check-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  music-filter-native:
+    if: github.ref == 'refs/heads/feature/addon-runtime'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/music-filter-target
+      NDK_VERSION: '28.2.13676358'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Rust and Android targets
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          rustup target add --toolchain 1.96.0 aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          sdkmanager "ndk;$NDK_VERSION"
+      - name: Resolve and test Brave engine
+        working-directory: android/music-filter
+        run: |
+          cargo +1.96.0 generate-lockfile
+          cargo +1.96.0 test --locked
+      - name: Build Android native libraries
+        working-directory: android/music-filter
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for row in 'aarch64-linux-android arm64-v8a aarch64-linux-android' 'armv7-linux-androideabi armeabi-v7a armv7a-linux-androideabi' 'x86_64-linux-android x86_64 x86_64-linux-android'; do
+            read -r target abi clang_target <<< "$row"
+            key="${target//-/_}"
+            export "CARGO_TARGET_${key^^}_LINKER=$bin/${clang_target}28-clang"
+            export "CC_${key}=$bin/${clang_target}28-clang"
+            export "AR_${key}=$bin/llvm-ar"
+            cargo +1.96.0 build --locked --release --target "$target"
+            mkdir -p "$RUNNER_TEMP/music-filter-jni/$abi"
+            cp "$CARGO_TARGET_DIR/$target/release/libisme_music_filter.so" "$RUNNER_TEMP/music-filter-jni/$abi/"
+            "$bin/llvm-readelf" -h "$RUNNER_TEMP/music-filter-jni/$abi/libisme_music_filter.so"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-filter-jni
+          path: ${{ runner.temp }}/music-filter-jni/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-filter-cargo-lock
+          path: android/music-filter/Cargo.lock
+          if-no-files-found: error
   windows:
-    if: github.ref != 'refs/heads/feature/playback-parity' && github.ref != 'refs/heads/feature/global-release-p2a' && github.ref != 'refs/heads/feature/global-release-p2b' && github.ref != 'refs/heads/feature/global-release-integrated'
+    needs: music-filter-native
+    if: always() && !cancelled() && (needs.music-filter-native.result == 'success' || needs.music-filter-native.result == 'skipped') && github.ref != 'refs/heads/feature/playback-parity' && github.ref != 'refs/heads/feature/global-release-p2a' && github.ref != 'refs/heads/feature/global-release-p2b' && github.ref != 'refs/heads/feature/global-release-integrated'
     runs-on: windows-latest
     timeout-minutes: 35
     steps:
@@ -67,6 +114,11 @@ jobs:
         run: |
           & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-${{ steps.toolchain.outputs.androidSdk }}" "build-tools;${{ steps.toolchain.outputs.androidBuildTools }}"
           if ($LASTEXITCODE -ne 0) { throw 'SDK installation failed.' }
+      - uses: actions/download-artifact@v4
+        if: github.ref == 'refs/heads/feature/addon-runtime'
+        with:
+          name: music-filter-jni
+          path: android/app/src/main/jniLibs/
       - name: Run actual Windows launcher without emulators
         shell: powershell
         run: |
@@ -107,6 +159,16 @@ jobs:
           Write-Host "Commit $env:GITHUB_SHA APK SHA256 $hash"
       - name: Verify ExoPlayer-only Android package
         run: python -c "import zipfile; z=zipfile.ZipFile('build/app/outputs/flutter-apk/app-debug.apk'); assert not any(n.endswith('/libmpv.so') for n in z.namelist()), 'Retired libmpv decoder bundled in Android preview'"
+      - name: Verify Brave native filter packaging and policy
+        if: github.ref == 'refs/heads/feature/addon-runtime'
+        shell: powershell
+        run: |
+          python -c "import zipfile; z=zipfile.ZipFile('build/app/outputs/flutter-apk/app-debug.apk'); assert all('lib/'+abi+'/libisme_music_filter.so' in z.namelist() for abi in ['arm64-v8a','armeabi-v7a','x86_64']), 'Missing Brave JNI library'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          javac -d "$env:RUNNER_TEMP" android/app/src/main/java/gg/isme/tv/MusicFilterPolicy.java tools/MusicFilterPolicyTest.java
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          java -cp "$env:RUNNER_TEMP" gg.isme.tv.MusicFilterPolicyTest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Test native storage budget
         shell: powershell
         run: |
