@@ -18,6 +18,7 @@ Use this index to find engineering documentation. Keep guides and test evidence 
 - [Design system](DESIGN.md)
 - [Add-on runtime beta](ADDON_BETA.md)
 - [Music Brave network filter preview](ADDON_MUSIC_FILTER.md)
+- [Music foreground player](ADDON_MUSIC_PLAYER.md)
 - [Offline DiceBear avatar assets](AVATAR_ASSETS.md)
 - [Playback engine v2](PLAYBACK_ENGINE_V2.md)
 - [Android playback v2](ANDROID_PLAYBACK_V2.md)

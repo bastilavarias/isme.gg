@@ -1,4 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
+import '../features/music/music_queue.dart';
+import '../features/music/now_playing_page.dart';
+import '../features/music/youtube_music_player.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'addon_store.dart';
@@ -73,10 +77,30 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
     if (!ready || !mounted || providerBusy) return;
     providerBusy = true;
     try {
-      final request = MusicAction.parse(message.message);
-      await openNativeMusic(request,widget.launch.html);
+      if(message.message.length>32768)throw const FormatException('Music request is too large');
+      final data=jsonDecode(message.message);
+      if(data is Map && data['action']=='play'){
+        final queue=MusicQueue.fromMessage(message.message);
+        final origin=await musicEmbedOrigin();
+        if(!mounted)return;
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder:(_)=>MusicNowPlayingPage(queue:queue,origin:origin),
+        ));
+      }else{
+        final request=MusicAction.parse(message.message);
+        final id=await openNativeMusic(request,widget.launch.html);
+        if(id!=null&&validMusicVideoId(id)&&mounted){
+          final origin=await musicEmbedOrigin();
+          if(!mounted)return;
+          await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>MusicNowPlayingPage(
+            queue:MusicQueue([MusicTrack(id,'YouTube track · $id')],0),origin:origin,
+          )));
+        }
+      }
+    } on FormatException catch(e) {
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.message)));
     } catch (_) {
-      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open music.')));
+      if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open music. Try again.')));
     } finally {providerBusy=false;}
   }
   @override void initState(){super.initState();unawaited(start());}

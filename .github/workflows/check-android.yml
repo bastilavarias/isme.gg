@@ -127,6 +127,18 @@ jobs:
         with:
           name: music-filter-jni
           path: android/app/src/main/jniLibs/
+      - name: Resolve Music preview dependencies on pinned Flutter
+        if: github.ref == 'refs/heads/feature/addon-runtime'
+        run: |
+          flutter pub get
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/feature/addon-runtime'
+        with:
+          name: reviewed-dependency-lockfile
+          path: pubspec.lock
+          if-no-files-found: error
+          retention-days: 7
       - name: Run actual Windows launcher without emulators
         shell: powershell
         run: |
@@ -248,6 +260,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B -m unittest discover -s tools -p 'test_*.py'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Restore only the resolved preview lockfile after preserving its artifact
+        if: always() && github.ref == 'refs/heads/feature/addon-runtime'
+        run: git restore --worktree -- pubspec.lock
       - name: Verify no tracked file was rewritten
         if: always()
         run: python tools/check_toolchain.py --clean
@@ -272,7 +287,7 @@ jobs:
           retention-days: 7
       - name: Preserve resolved dependency lockfile for review
         uses: actions/upload-artifact@v4
-        if: success()
+        if: success() && github.ref != 'refs/heads/feature/addon-runtime'
         with:
           name: reviewed-dependency-lockfile
           path: pubspec.lock

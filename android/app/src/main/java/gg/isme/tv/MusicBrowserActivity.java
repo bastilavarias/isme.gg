@@ -2,6 +2,8 @@ package gg.isme.tv;
 
 import android.app.Activity;
 import android.content.SharedPreferences;
+import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.ViewGroup;
@@ -44,6 +46,9 @@ public final class MusicBrowserActivity extends Activity {
         filtering=new Switch(this);filtering.setText("Filter");filtering.setTextColor(Color.WHITE);filtering.setChecked(enabled);
         filtering.setEnabled(engine.available());bar.addView(filtering,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
         root.addView(bar);
+        Button nowPlaying=new Button(this);nowPlaying.setText("Open selected track in player");
+        nowPlaying.setOnClickListener(v->selectTrack());
+        root.addView(nowPlaying);
         status=new TextView(this);status.setTextColor(0xffdddddd);status.setPadding(16,8,16,8);root.addView(status);
         web=new WebView(this);
         WebSettings settings=web.getSettings();
@@ -97,6 +102,24 @@ public final class MusicBrowserActivity extends Activity {
             enabled=engine.available()&&checked;prefs.edit().putBoolean("enabled",enabled).apply();reload();
         });
         load(initial);
+    }
+    private void selectTrack(){
+        String url=web==null?null:web.getUrl();
+        String id=null;
+        if(url!=null&&MusicFilterPolicy.allowedNavigation(url)&&!"about:blank".equals(url)){
+            try{
+                Uri uri=Uri.parse(url);
+                if("/watch".equals(uri.getPath())&&uri.getQueryParameters("v").size()==1)
+                    id=uri.getQueryParameter("v");
+            }catch(RuntimeException ignored){}
+        }
+        if(id==null||!id.matches("[A-Za-z0-9_-]{11}")){
+            Toast.makeText(this,"Select a track with a YouTube watch link first.",Toast.LENGTH_SHORT).show();return;
+        }
+        enabled=false;
+        web.stopLoading();web.loadUrl("about:blank");web.onPause();
+        setResult(RESULT_OK,new Intent().putExtra("videoId",id));
+        finish();
     }
     private void updateStatus(){
         if(status!=null)status.setText(!engine.available()?"Brave filtering unavailable · normal browsing":enabled?"Brave filter · "+blocked.get()+" blocked":"Filtering off");

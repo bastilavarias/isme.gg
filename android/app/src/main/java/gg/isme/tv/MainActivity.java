@@ -33,6 +33,8 @@ public final class MainActivity extends FlutterActivity {
     private boolean mediaLease,pipEnabled,mediaPlaying;
     private MethodChannel mediaChannel;
     private static final int PICK_SUBTITLE=4217;
+    private static final int PICK_MUSIC=4219;
+    private MethodChannel.Result musicBrowserResult;
     private static final int SAVE_HOLIDAY_QR=4218;
     private MethodChannel.Result holidayQrResult;
     private byte[] holidayQrBytes;
@@ -74,6 +76,14 @@ public final class MainActivity extends FlutterActivity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==PICK_MUSIC){
+            MethodChannel.Result pending=musicBrowserResult;musicBrowserResult=null;
+            if(pending!=null){
+                String id=resultCode==RESULT_OK&&data!=null?data.getStringExtra("videoId"):null;
+                pending.success(id!=null&&id.matches("[A-Za-z0-9_-]{11}")?id:null);
+            }
+            return;
+        }
         if(requestCode==SAVE_HOLIDAY_QR){
             byte[] bytes=holidayQrBytes;holidayQrBytes=null;
             if(holidayQrResult==null)return;
@@ -293,8 +303,10 @@ public final class MainActivity extends FlutterActivity {
                 intent.putExtra("destination",(String)destination);
                 if(fallback instanceof String && MusicFilterPolicy.allowedNavigation((String)fallback))intent.putExtra("fallback",(String)fallback);
                 if(rules instanceof String && ((String)rules).length()<=16384)intent.putExtra("rules",(String)rules);
-                startActivity(intent);result.success(null);
-            } catch(RuntimeException ex){result.error("MUSIC_BROWSER","Could not open Music browser",null);}
+                if(musicBrowserResult!=null){result.error("BUSY","Music browser already open",null);return;}
+                musicBrowserResult=result;
+                startActivityForResult(intent,PICK_MUSIC);
+            } catch(RuntimeException ex){musicBrowserResult=null;result.error("MUSIC_BROWSER","Could not open Music browser",null);}
         });
         new MethodChannel(engine.getDartExecutor().getBinaryMessenger(), "gg.isme/native")
             .setMethodCallHandler((call, result) -> {
@@ -400,6 +412,7 @@ public final class MainActivity extends FlutterActivity {
     }
     @Override protected void onDestroy() {
         if(subtitlePickerResult!=null){subtitlePickerResult.success(null);subtitlePickerResult=null;}
+        if(musicBrowserResult!=null){musicBrowserResult.success(null);musicBrowserResult=null;}
         foreground = false;
         screenLeaseUntil = 0;
         applyPlaybackScreenFlag();

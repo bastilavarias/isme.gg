@@ -1,0 +1,13 @@
+# Music foreground player / host API 4
+
+Scope: experimental Android mobile branch feature/addon-runtime. No public version change, production merge, or Cinema engine changes.
+
+Music 0.0.5 retains the signed HTML UI, existing saved links and recent history. Tapping a saved/recent track sends its selected ID and up to 50 labeled tracks from the selected list to the host. Old packages' single-ID messages remain supported. A pasted watch link opens one track. The existing provider discovery browser remains; a user can explicitly open its current supported watch URL in the Now Playing screen, without scraping provider DOM or extracting audio.
+
+The route uses a scoped Riverpod provider and a serialized playback session. A new official YouTube IFrame controller is created per selection; old events are generation-guarded and old WebViews are cleared before the next one. The visible player stays fixed above the scrolling queue, with native controls intact. Initial playback is cued; completion advances once and requests playback of the next track, subject to user gesture restrictions. Backgrounding or leaving the route retires the player and returning requires an explicit resume. No native audio service, lock-screen, download, extraction, hidden playback, or provider ad filtering. Existing general-purpose Brave discovery filtering remains separate. The library's original user-initiated YouTube branding links may open the official service; normal search, selection and playback do not automatically redirect.
+
+youtube_player_iframe 6.0.4 metadata declares Dart ^3.11 and Flutter >=3.38, Android/iOS support; flutter_riverpod 3.5.0 declares Dart ^3.12.0. Host pinned Dart 3.14 / Flutter 3.50.1. Actual dependency solving and analysis occur in preview CI. No iOS project exists. The musxph-specific audio and extraction packages are not installed here, so no native Music source switching is claimed.
+
+API 4 registry is beta/v4/registry.json. API 1–3 channels are retained. The old WebView storage origin remains unchanged. UI updates are independent; the new host player requires one APK update.
+
+Validation: queue parsing, selection, fake-port controls, generation invalidation, completion, suspension and retry tests, existing Flutter/Python/Java/Rust checks. Device QA must verify official embed playback, user gestures, unavailable/blocked embeds, route and app lifecycle, queue advancement and rapid switching, independent update and cinema regression. No iOS test, actual media playback, or device success claimed without evidence. Public distribution requires privacy/terms and dependency license review.

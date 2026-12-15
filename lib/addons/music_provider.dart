@@ -55,13 +55,13 @@ String? musicFilterRules(String html) {
 }
 
 /// Launches a non-exported Activity in the same app, not a browser Intent.
-Future<void> openNativeMusic(MusicAction request, String html) {
+Future<String?> openNativeMusic(MusicAction request, String html) {
   final fallback = switch (request.action) {
     'search' => Uri.https('m.youtube.com', '/results', {'search_query': request.value}),
     'play' => Uri.https('m.youtube.com', '/watch', {'v': request.value}),
     _ => Uri.https('m.youtube.com', '/'),
   };
-  return _channel.invokeMethod<void>('openBrowser', {
+  return _channel.invokeMethod<String>('openBrowser', {
     'destination': request.destination.toString(),
     'fallback': fallback.toString(),
     'rules': musicFilterRules(html),
