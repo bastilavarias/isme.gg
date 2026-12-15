@@ -38,6 +38,9 @@ final musicPlaybackProvider = Provider.autoDispose.family<MusicPlaybackSession,M
 class MusicPlaybackSession extends ChangeNotifier {
   final MusicQueue queue;
   final MusicPlayerFactory _factory;
+  late final List<MusicTrack> _tracks=List.of(queue.tracks);
+  List<MusicTrack> get tracks=>List.unmodifiable(_tracks);
+  bool repeat=false,shuffle=false;
   int index;
   int _generation=0;
   bool _disposed=false,_visible=true,_played=false,_ended=false;
@@ -50,9 +53,30 @@ class MusicPlaybackSession extends ChangeNotifier {
   String? error;
 
   MusicPlaybackSession(this.queue,this._factory):index=queue.selected;
-  MusicTrack get track=>queue.tracks[index];
+  MusicTrack get track=>_tracks[index];
   bool get canPrevious=>index>0;
-  bool get canNext=>index+1<queue.tracks.length;
+  bool get canNext=>index+1<_tracks.length;
+  void toggleRepeat(){repeat=!repeat;_emit();}
+  void toggleShuffle(){
+    shuffle=!shuffle;
+    final prefix=_tracks.take(index+1).toList();
+    final upcoming=_tracks.skip(index+1).toList();
+    if(shuffle){upcoming.shuffle();}
+    else{final order={for(var i=0;i<queue.tracks.length;i++)queue.tracks[i].id:i};upcoming.sort((a,b)=>(order[a.id]??999).compareTo(order[b.id]??999));}
+    _tracks..clear()..addAll(prefix)..addAll(upcoming);_emit();
+  }
+  void reorderUpcoming(int oldIndex,int newIndex){
+    final count=_tracks.length-index-1;
+    if(oldIndex<0||oldIndex>=count||newIndex<0||newIndex>count)return;
+    if(newIndex>oldIndex)newIndex--;
+    final item=_tracks.removeAt(index+1+oldIndex);
+    _tracks.insert(index+1+newIndex,item);_emit();
+  }
+  void removeUpcoming(int offset){
+    if(offset<0||index+1+offset>=_tracks.length)return;
+    _tracks.removeAt(index+1+offset);_emit();
+  }
+  void clearUpcoming(){_tracks.removeRange(index+1,_tracks.length);_emit();}
   bool get canControl=>player!=null && _visible &&
       const [MusicPhase.ready,MusicPhase.playing,MusicPhase.paused,MusicPhase.buffering,MusicPhase.ended].contains(phase);
 
@@ -71,7 +95,7 @@ class MusicPlaybackSession extends ChangeNotifier {
 
   Future<void> start()=>select(index);
   Future<void> select(int next,{bool autoplay=false}) async {
-    if(_disposed || !_visible || next<0 || next>=queue.tracks.length) return;
+    if(_disposed || !_visible || next<0 || next>=_tracks.length) return;
     final token=++_generation;
     final retired=_retire();
     index=next;phase=MusicPhase.loading;position=Duration.zero;duration=Duration.zero;
@@ -109,7 +133,8 @@ class MusicPlaybackSession extends ChangeNotifier {
       _ended=true;
       _emit();
       // Advance exactly once; the official player may require another tap.
-      if(canNext)unawaited(select(index+1,autoplay:true));
+      if(repeat)unawaited(select(index,autoplay:true));
+      else if(queue.autoplay&&canNext)unawaited(select(index+1,autoplay:true));
       return;
     }
     _emit();

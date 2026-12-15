@@ -75,18 +75,83 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
   WebViewController? controller;
   Timer? deadline;
   bool ready=false,failed=false,finishing=false,providerBusy=false;
+  bool _allowExit=false,_backBusy=false;
+  Future<void> _back()async{
+    if(_backBusy||!mounted)return;
+    _backBusy=true;
+    try{
+      final c=controller;
+      if(c!=null&&ready){
+        try{
+          final handled=await c.runJavaScriptReturningResult('typeof window.IsmeMusicBack==="function"&&window.IsmeMusicBack()');
+          if(handled==true||handled.toString()=='true')return;
+        }catch(_){}
+      }
+      if(!mounted)return;
+      setState(()=>_allowExit=true);
+      await WidgetsBinding.instance.endOfFrame;
+      if(mounted&&ModalRoute.of(context)?.isCurrent==true)Navigator.of(context).pop();
+    }finally{_backBusy=false;}
+  }
+  MusicCatalogRepository? _catalog;
+  Future<MusicCatalogRepository>? _catalogLoading;
+  int _catalogInflight=0;
+  Future<MusicCatalogRepository> _repository()async{
+    final existing=_catalog;
+    if(existing!=null)return existing;
+    final pending=_catalogLoading;
+    if(pending!=null)return pending;
+    final next=musicCatalogCredentials().then((credentials){
+      final repository=MusicCatalogRepository(credentials:credentials);
+      if(!mounted){repository.close();throw StateError('Music closed');}
+      return _catalog=repository;
+    });
+    _catalogLoading=next;
+    try{return await next;}finally{_catalogLoading=null;}
+  }
+  Future<void> _catalogReply(Map<String,dynamic> payload)async{
+    final c=controller;if(c==null||!mounted||!ready)return;
+    await c.runJavaScript('if(typeof window.IsmeCatalogResult==="function")window.IsmeCatalogResult(JSON.parse(${jsonEncode(jsonEncode(payload))}));');
+  }
+  Future<void> catalogAction(JavaScriptMessage message)async{
+    if(!ready||!mounted||message.message.length>1024||_catalogInflight>=8)return;
+    int? request;
+    var counted=false;
+    try{
+      final data=jsonDecode(message.message);
+      if(data is! Map||data['request'] is! int||data['query'] is! String)return;
+      request=data['request'] as int;
+      final query=data['query'] as String;
+      if(request<0||request>1000000000||query.length>160)return;
+      _catalogInflight++;counted=true;
+      final repository=await _repository();
+      final result=await repository.discover(query);
+      await _catalogReply({'request':request,'source':result.source,'notice':result.notice,
+        'tracks':result.tracks.take(100).map((t)=>{...t.track.saved,'category':t.category}).toList()});
+    }catch(_){
+      if(request!=null){try{await _catalogReply({'request':request,'error':'Music catalog unavailable. Check your connection and retry.'});}catch(_){}}
+    }finally{if(counted)_catalogInflight--;}
+  }
   Future<void> providerAction(JavaScriptMessage message) async {
     if (!ready || !mounted || providerBusy) return;
     providerBusy = true;
     try {
-      if(message.message.length>32768)throw const FormatException('Music request is too large');
+      if(message.message.length>65536)throw const FormatException('Music request is too large');
       final data=jsonDecode(message.message);
-      if(data is Map && data['action']=='play'){
+      if(data is Map&&data['action']=='updates'){
+        String notice;
+        try{
+          await AddonStore.instance.check();
+          final pending=await AddonStore.instance.pendingVersion();
+          notice=pending==null?'Music is up to date.':'Music $pending is ready. Reopen the add-on to activate.';
+        }catch(_){notice='Could not check updates. Try again.';}
+        if(mounted)await controller?.runJavaScript('if(typeof window.IsmeMusicUpdate==="function")window.IsmeMusicUpdate(${jsonEncode(notice)});');
+      }else if(data is Map && data['action']=='play'){
         final queue=MusicQueue.fromMessage(message.message);
         final origin=await musicEmbedOrigin();
         if(!mounted)return;
         await Navigator.of(context).push(MaterialPageRoute(
-          builder:(_)=>MusicNowPlayingPage(queue:queue,origin:origin),
+          builder:(_)=>MusicNowPlayingPage(queue:queue,origin:origin,onSave:(track)=>_trackUpdate(track,save:true),onOpened:(track)=>_trackUpdate(track,save:false)),
         ));
       }else{
         final request=MusicAction.parse(message.message);
@@ -108,7 +173,8 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open music. Try again.')));
     } finally {providerBusy=false;}
   }
-  Future<bool> _catalogUpdate(MusicCatalogTrack track,{required bool save})async{
+  Future<bool> _catalogUpdate(MusicCatalogTrack track,{required bool save})=>_trackUpdate(track.track,save:save);
+  Future<bool> _trackUpdate(MusicTrack track,{required bool save})async{
     final c=controller;
     if(c==null||!ready||!mounted)return false;
     // Only our verified, local package receives metadata. No provider page or remote JS.
@@ -134,10 +200,17 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
       await c.addJavaScriptChannel('IsmeAddonReady',onMessageReceived:(message)async{
         if(message.message!='ready'||failed||ready||finishing||!mounted)return;
         finishing=true;
-        try{await AddonStore.instance.ready(widget.launch);deadline?.cancel();if(mounted)setState(()=>ready=true);}
+        try{
+          await AddonStore.instance.ready(widget.launch);deadline?.cancel();
+          if(mounted){
+            setState(()=>ready=true);
+            try{await c.runJavaScript('if(typeof window.IsmeCatalogStart==="function")window.IsmeCatalogStart();');}catch(_){}
+          }
+        }
         catch(_){finishing=false;await fail();}
       });
       await c.addJavaScriptChannel('IsmeMusic',onMessageReceived:providerAction);
+      await c.addJavaScriptChannel('IsmeCatalog',onMessageReceived:catalogAction);
       if(!mounted)return;
       setState(()=>controller=c);
       deadline=Timer(const Duration(seconds:15),()=>unawaited(fail()));
@@ -149,10 +222,17 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
     failed=true;deadline?.cancel();
     try{await AddonStore.instance.reject(widget.launch);}finally{if(mounted)setState(()=>controller=null);}
   }
-  @override void dispose(){deadline?.cancel();if(!ready&&!finishing)unawaited(AddonStore.instance.reject(widget.launch));super.dispose();}
-  @override Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:Text('Music · ${widget.launch.version}')),
-    body:failed?const Center(child:Text('Music failed to initialize. Reopen to use the previous version.')):
-      controller==null?const Center(child:CircularProgressIndicator()):WebViewWidget(controller:controller!),
+  @override void dispose(){deadline?.cancel();_catalog?.close();if(!ready&&!finishing)unawaited(AddonStore.instance.reject(widget.launch));super.dispose();}
+  @override Widget build(BuildContext context)=>PopScope(
+    canPop:_allowExit,
+    onPopInvokedWithResult:(didPop,_) {if(!didPop)unawaited(_back());},
+    child:Scaffold(
+      backgroundColor:const Color(0xff121212),
+      appBar:AppBar(backgroundColor:const Color(0xff121212),foregroundColor:Colors.white,
+        leading:IconButton(tooltip:'Back',onPressed:()=>unawaited(_back()),icon:const Icon(Icons.arrow_back)),
+        title:Text('Music · ${widget.launch.version}',style:const TextStyle(fontSize:13)),toolbarHeight:40),
+      body:failed?const Center(child:Text('Music failed to initialize. Reopen to use the previous version.')):
+        controller==null?const Center(child:CircularProgressIndicator()):WebViewWidget(controller:controller!),
+    ),
   );
 }

@@ -20,23 +20,26 @@ String? musicVideoId(String value) {
 }
 
 class MusicTrack {
-  final String id,label;
-  const MusicTrack(this.id,this.label);
+  final String id,label,channel;
+  const MusicTrack(this.id,this.label,{this.channel=''});
+  String get thumbnail=>'https://i.ytimg.com/vi/$id/mqdefault.jpg';
+  Map<String,String> get saved=>{'id':id,'label':label,if(channel.isNotEmpty)'channel':channel};
 }
 
 /// Immutable route arguments. A legacy one-track request still works.
 class MusicQueue {
   final List<MusicTrack> tracks;
   final int selected;
-  MusicQueue(List<MusicTrack> tracks,this.selected):tracks=List.unmodifiable(tracks) {
+  final bool autoplay;
+  MusicQueue(List<MusicTrack> tracks,this.selected,{this.autoplay=true}):tracks=List.unmodifiable(tracks) {
     if(tracks.isEmpty || tracks.length>50 || selected<0 || selected>=tracks.length ||
-        tracks.any((t)=>!validMusicVideoId(t.id)||t.label.length>120) ||
+        tracks.any((t)=>!validMusicVideoId(t.id)||t.label.length>120||t.channel.length>120) ||
         tracks.map((t)=>t.id).toSet().length!=tracks.length) {
       throw const FormatException('Invalid music queue');
     }
   }
   factory MusicQueue.fromMessage(String raw) {
-    if(raw.length>32768) throw const FormatException('Music queue is too large');
+    if(raw.length>65536) throw const FormatException('Music queue is too large');
     final decoded=jsonDecode(raw);
     if(decoded is! Map || decoded['action']!='play' || decoded['value'] is! String) {
       throw const FormatException('Invalid music request');
@@ -52,8 +55,9 @@ class MusicQueue {
         throw const FormatException('Invalid track');
       }
       final trackId=item['id'] as String, label=(item['label'] as String).trim();
-      tracks.add(MusicTrack(trackId,label.isEmpty?'YouTube track · $trackId':label));
+      final channel=item['channel'] is String?item['channel'] as String:'';
+      tracks.add(MusicTrack(trackId,label.isEmpty?'YouTube track · $trackId':label,channel:channel));
     }
-    return MusicQueue(tracks,tracks.indexWhere((t)=>t.id==id));
+    return MusicQueue(tracks,tracks.indexWhere((t)=>t.id==id),autoplay:decoded['autoplay']!=false);
   }
 }

@@ -7,28 +7,74 @@ import 'music_queue.dart';
 import 'music_playback_provider.dart';
 import 'youtube_music_player.dart';
 
-/// A route-scoped session. Provider teardown never affects the cinema engine.
+typedef MusicTrackAction=Future<bool> Function(MusicTrack track);
+const _accent=Color(0xffff9b53);
+const _base=Color(0xff121212);
+const _muted=Color(0xffb8b3b9);
+const _tones=[Color(0xff44354d),Color(0xff22374a),Color(0xff29423c),Color(0xff54392e),Color(0xff34345a),Color(0xff4c3042)];
+Color _tone(MusicTrack track)=>_tones[track.id.codeUnits.fold<int>(0,(a,b)=>a+b)%_tones.length];
+
+class MusicTrackArtwork extends StatelessWidget{
+  final MusicTrack track;
+  final double size;
+  const MusicTrackArtwork({super.key,required this.track,this.size=48});
+  @override Widget build(BuildContext context)=>ClipRRect(
+    borderRadius:BorderRadius.circular(5),
+    child:SizedBox.square(dimension:size,child:Stack(fit:StackFit.expand,children:[
+      CustomPaint(painter:_ArtworkPainter(_tone(track))),
+      Image.network(track.thumbnail,fit:BoxFit.cover,errorBuilder:(_,_,_)=>const SizedBox.shrink()),
+    ])),
+  );
+}
+class _ArtworkPainter extends CustomPainter{
+  final Color tone;
+  const _ArtworkPainter(this.tone);
+  @override void paint(Canvas c,Size s){
+    c.drawRect(Offset.zero&s,Paint()..shader=LinearGradient(colors:[tone,_base],begin:Alignment.topLeft,end:Alignment.bottomRight).createShader(Offset.zero&s));
+    c.drawCircle(Offset(s.width*.64,s.height*.35),s.width*.23,Paint()..color=const Color(0xffe49a9b));
+    final p=Path()..moveTo(0,s.height*.82)..lineTo(s.width*.31,s.height*.39)..lineTo(s.width*.53,s.height*.66)..lineTo(s.width*.72,s.height*.34)..lineTo(s.width,s.height*.88)..lineTo(s.width,s.height)..lineTo(0,s.height)..close();
+    c.drawPath(p,Paint()..color=const Color(0xffa55ead));
+  }
+  @override bool shouldRepaint(_ArtworkPainter oldDelegate)=>tone!=oldDelegate.tone;
+}
+
+/// Route-scoped playback keeps the official embed visible. Leaving this route stops it.
 class MusicNowPlayingPage extends StatelessWidget {
   final MusicQueue queue;
   final String origin;
-  const MusicNowPlayingPage({super.key,required this.queue,required this.origin});
-  @override Widget build(BuildContext context)=>ProviderScope(
-    overrides:[musicPlayerFactoryProvider.overrideWithValue(()=>IframeMusicPlayer(origin))],
-    child:_MusicPlayerPage(queue:queue),
+  final MusicTrackAction? onSave,onOpened;
+  const MusicNowPlayingPage({super.key,required this.queue,required this.origin,this.onSave,this.onOpened});
+  @override Widget build(BuildContext context)=>Theme(
+    data:ThemeData.dark(useMaterial3:true).copyWith(
+      scaffoldBackgroundColor:_base,
+      colorScheme:const ColorScheme.dark(primary:_accent,surface:_base),
+      appBarTheme:const AppBarTheme(backgroundColor:Colors.transparent,foregroundColor:Colors.white),
+      dividerColor:const Color(0xff363136),
+    ),
+    child:ProviderScope(
+      overrides:[musicPlayerFactoryProvider.overrideWithValue(()=>IframeMusicPlayer(origin))],
+      child:_MusicPlayerPage(queue:queue,onSave:onSave,onOpened:onOpened),
+    ),
   );
 }
 
 class _MusicPlayerPage extends ConsumerStatefulWidget {
   final MusicQueue queue;
-  const _MusicPlayerPage({required this.queue});
+  final MusicTrackAction? onSave,onOpened;
+  const _MusicPlayerPage({required this.queue,this.onSave,this.onOpened});
   @override ConsumerState<_MusicPlayerPage> createState()=>_MusicPlayerPageState();
 }
 
 class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with WidgetsBindingObserver {
   late final MusicPlaybackSession session;
+  bool queueVisible=false;
+  String? _lastId;
+  final _saved=<String>{};
+  double? _drag;
   @override void initState(){
     super.initState();
     session=ref.read(musicPlaybackProvider(widget.queue));
+    session.addListener(_trackChanged);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_){
       if(!mounted)return;
@@ -36,11 +82,19 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
       else{session.suspend();}
     });
   }
+  void _trackChanged(){
+    final track=session.track;
+    if(track.id==_lastId)return;
+    _lastId=track.id;_drag=null;
+    final cb=widget.onOpened;
+    if(cb!=null)unawaited(cb(track).catchError((Object _)=>false));
+  }
   @override void didChangeAppLifecycleState(AppLifecycleState state){
     if(state!=AppLifecycleState.resumed)session.suspend();
   }
   @override void dispose(){
     WidgetsBinding.instance.removeObserver(this);
+    session.removeListener(_trackChanged);
     session.suspend(notify:false);
     super.dispose();
   }
@@ -50,6 +104,105 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
     MusicPhase.playing=>'Playing',MusicPhase.paused=>'Paused',MusicPhase.buffering=>'Buffering…',
     MusicPhase.ended=>'Finished',MusicPhase.error=>'Unavailable',MusicPhase.suspended=>'Playback stopped',
   };
+  String _channel(MusicTrack t)=>t.channel.isEmpty?'YouTube':t.channel;
+  Future<void> _save()async{
+    final cb=widget.onSave,track=session.track;
+    if(cb==null)return;
+    try{
+      final ok=await cb(track);
+      if(!mounted)return;
+      if(ok)setState(()=>_saved.add(track.id));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(ok?'Added to Liked Songs':'Could not save track.')));
+    }catch(_){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save track.')));
+    }
+  }
+  Widget _row(MusicTrack track,{Widget? trailing,VoidCallback? onTap,Color? color})=>ListTile(
+    contentPadding:EdgeInsets.zero,
+    leading:MusicTrackArtwork(track:track),
+    title:Text(track.label,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontWeight:FontWeight.w600,color:color,fontSize:14)),
+    subtitle:Text(_channel(track),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:_muted)),
+    trailing:trailing,onTap:onTap,
+  );
+  Widget _queuePanel(){
+    final tracks=session.tracks,upcoming=tracks.skip(session.index+1).toList();
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(children:[
+        const Expanded(child:Text('Queue',style:TextStyle(fontSize:22,fontWeight:FontWeight.w800))),
+        TextButton(onPressed:()=>setState(()=>queueVisible=false),child:const Text('Done')),
+      ]),
+      const Text('Current track',style:TextStyle(fontSize:16,fontWeight:FontWeight.w700)),
+      _row(session.track,color:_accent,trailing:Text(_label(session.phase),style:const TextStyle(fontSize:11,color:_muted))),
+      Row(children:[
+        const Expanded(child:Text('Next in queue',style:TextStyle(fontSize:17,fontWeight:FontWeight.w700))),
+        TextButton(onPressed:upcoming.isEmpty?null:session.clearUpcoming,child:const Text('Clear')),
+      ]),
+      if(upcoming.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:20),child:Text('No upcoming tracks',style:TextStyle(color:_muted))),
+      ReorderableListView.builder(
+        shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
+        buildDefaultDragHandles:false,itemCount:upcoming.length,
+        onReorder:session.reorderUpcoming,
+        itemBuilder:(context,i){
+          final t=upcoming[i];
+          return KeyedSubtree(key:ValueKey(t.id),child:_row(t,onTap:()=>unawaited(session.select(session.index+1+i)),trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+            IconButton(tooltip:'Remove from queue',onPressed:()=>session.removeUpcoming(i),icon:const Icon(Icons.close,size:18,color:_muted)),
+            ReorderableDragStartListener(index:i,child:const SizedBox(width:40,height:48,child:Icon(Icons.drag_handle,color:_muted))),
+          ])));
+        },
+      ),
+    ]);
+  }
+  Widget _controls(){
+    final track=session.track,duration=session.duration.inMilliseconds;
+    final position=session.position.inMilliseconds.clamp(0,math.max(0,duration));
+    final value=(_drag??position.toDouble()).clamp(0.0,math.max(1,duration).toDouble()).toDouble();
+    final playing=session.phase==MusicPhase.playing;
+    return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+      Row(crossAxisAlignment:CrossAxisAlignment.center,children:[
+        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text(track.label,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w800,height:1.13,letterSpacing:-.5)),
+          const SizedBox(height:5),Text(_channel(track),style:const TextStyle(color:_muted,fontSize:14)),
+        ])),
+        if(widget.onSave!=null)IconButton(tooltip:'Add to Liked Songs',onPressed:_saved.contains(track.id)?null:_save,icon:Icon(_saved.contains(track.id)?Icons.check_circle:Icons.add_circle_outline,size:32,color:_saved.contains(track.id)?_accent:Colors.white)),
+      ]),
+      if(session.phase==MusicPhase.error||session.phase==MusicPhase.suspended)...[
+        const SizedBox(height:8),
+        Text(session.error??'Playback stopped',style:TextStyle(fontSize:12,color:session.error==null?_muted:Colors.orangeAccent)),
+        OutlinedButton(onPressed:()=>unawaited(session.phase==MusicPhase.suspended?session.resume():session.retry()),child:Text(session.phase==MusicPhase.suspended?'Resume player':'Retry')),
+      ]else if(session.phase==MusicPhase.loading||session.phase==MusicPhase.buffering)...[
+        const SizedBox(height:8),Text(_label(session.phase),style:const TextStyle(color:_muted,fontSize:12)),
+      ],
+      const SizedBox(height:12),
+      SliderTheme(data:SliderTheme.of(context).copyWith(trackHeight:3,thumbShape:const RoundSliderThumbShape(enabledThumbRadius:6),
+        activeTrackColor:Colors.white,inactiveTrackColor:Colors.white30,thumbColor:Colors.white,overlayColor:Colors.white12),
+        child:Slider(value:value,max:math.max(1,duration).toDouble(),
+          onChanged:session.canControl&&duration>0?(v)=>setState(()=>_drag=v):null,
+          onChangeEnd:session.canControl&&duration>0?(v){setState(()=>_drag=null);unawaited(session.seek(Duration(milliseconds:v.round())));}:null)),
+      Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+        Text(_time(Duration(milliseconds:value.round())),style:const TextStyle(color:_muted,fontSize:11)),
+        Text(_time(session.duration),style:const TextStyle(color:_muted,fontSize:11)),
+      ]),
+      const SizedBox(height:14),
+      Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
+        IconButton(tooltip:'Shuffle upcoming tracks',onPressed:session.toggleShuffle,icon:Icon(Icons.shuffle,color:session.shuffle?_accent:Colors.white)),
+        IconButton(tooltip:'Previous track',onPressed:session.canPrevious?()=>unawaited(session.previous()):null,icon:const Icon(Icons.skip_previous,size:32)),
+        SizedBox.square(dimension:70,child:IconButton.filled(style:IconButton.styleFrom(backgroundColor:Colors.white,foregroundColor:_base,disabledBackgroundColor:Colors.white38),
+          tooltip:playing?'Pause':'Play',onPressed:session.canControl?()=>unawaited(session.toggle()):null,icon:Icon(playing?Icons.pause:Icons.play_arrow,size:38))),
+        IconButton(tooltip:'Next track',onPressed:session.canNext?()=>unawaited(session.next()):null,icon:const Icon(Icons.skip_next,size:32)),
+        IconButton(tooltip:'Repeat current track',onPressed:session.toggleRepeat,icon:Icon(session.repeat?Icons.repeat_one:Icons.repeat,color:session.repeat?_accent:Colors.white)),
+      ]),
+      const SizedBox(height:14),
+      Row(children:[
+        const Expanded(child:Text('YouTube · foreground',style:TextStyle(fontSize:12,color:_muted))),
+        IconButton(tooltip:'Open queue',onPressed:()=>setState(()=>queueVisible=true),icon:const Icon(Icons.queue_music)),
+      ]),
+      const Divider(),
+      if(session.canNext)...[
+        const SizedBox(height:6),const Text('Up next',style:TextStyle(fontWeight:FontWeight.w700,fontSize:16)),
+        _row(session.tracks[session.index+1],onTap:()=>unawaited(session.next()),trailing:const Icon(Icons.skip_next,color:_muted)),
+      ],
+    ]);
+  }
   @override Widget build(BuildContext context){
     ref.watch(musicPlaybackProvider(widget.queue));
     if(ModalRoute.of(context)?.isCurrent==false){
@@ -57,52 +210,36 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
     }
     return ListenableBuilder(listenable:session,builder:(context,_){
       final player=session.player;
-      final duration=session.duration.inMilliseconds;
-      final position=session.position.inMilliseconds.clamp(0,math.max(0,duration));
+      final showPlayer=player is IframeMusicPlayer && session.phase!=MusicPhase.suspended;
       return Scaffold(
-        appBar:AppBar(title:const Text('Now playing')),
-        body:SafeArea(child:LayoutBuilder(builder:(context,box){
-          // The embed is fixed and fully visible; the queue alone scrolls.
-          if(box.maxWidth<200||box.maxHeight<260){
-            WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)session.suspend();});
-            return const Center(child:Text('Expand the window to play YouTube.'));
-          }
-          final embedHeight=math.max(200.0,math.min(box.maxWidth*9/16,box.maxHeight*0.42));
-          final showPlayer=player is IframeMusicPlayer && session.phase!=MusicPhase.suspended;
-          return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-            SizedBox(height:embedHeight,child:showPlayer?
-              WebViewWidget(key:ObjectKey(player),controller:player.controller.webViewController):
-              ColoredBox(color:Colors.black,child:Center(child:Text(_label(session.phase))))),
-            Expanded(child:ListView(padding:const EdgeInsets.all(16),children:[
-              Text(session.track.label,maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.titleLarge),
-              const Text('YouTube · foreground playback'),
-              const SizedBox(height:8),
-              Text(session.error??_label(session.phase),style:TextStyle(color:session.error==null?null:Theme.of(context).colorScheme.error)),
-              if(session.phase==MusicPhase.loading||session.phase==MusicPhase.buffering)const LinearProgressIndicator(),
-              if(session.phase==MusicPhase.suspended)
-                OutlinedButton(onPressed:()=>unawaited(session.resume()),child:const Text('Resume player'))
-              else if(session.phase==MusicPhase.error)
-                OutlinedButton(onPressed:()=>unawaited(session.retry()),child:const Text('Retry')),
-              Slider(value:position.toDouble(),max:math.max(1,duration).toDouble(),
-                onChanged:session.canControl&&duration>0?(v)=>unawaited(session.seek(Duration(milliseconds:v.round()))):null),
-              Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(_time(session.position)),Text(_time(session.duration))]),
-              Row(mainAxisAlignment:MainAxisAlignment.center,children:[
-                IconButton(tooltip:'Previous track',onPressed:session.canPrevious?()=>unawaited(session.previous()):null,icon:const Icon(Icons.skip_previous)),
-                IconButton.filled(tooltip:session.phase==MusicPhase.playing?'Pause':'Play',onPressed:session.canControl?()=>unawaited(session.toggle()):null,
-                  icon:Icon(session.phase==MusicPhase.playing?Icons.pause:Icons.play_arrow)),
-                IconButton(tooltip:'Next track',onPressed:session.canNext?()=>unawaited(session.next()):null,icon:const Icon(Icons.skip_next)),
-              ]),
-              const SizedBox(height:12),
-              Text('Queue · ${session.index+1} of ${session.queue.tracks.length}',style:Theme.of(context).textTheme.titleMedium),
-              for(var i=0;i<session.queue.tracks.length;i++)
-                ListTile(contentPadding:EdgeInsets.zero,selected:i==session.index,
-                  leading:Icon(i==session.index?Icons.equalizer:Icons.music_note),
-                  title:Text(session.queue.tracks[i].label,maxLines:1,overflow:TextOverflow.ellipsis),
-                  onTap:()=>unawaited(session.select(i))),
-              const Text('Playback, ads and availability are provided by YouTube.'),
-            ])),
-          ]);
-        })),
+        body:DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(
+          colors:[_tone(session.track),_base],begin:Alignment.topCenter,end:Alignment.bottomCenter)),
+          child:SafeArea(child:LayoutBuilder(builder:(context,box){
+            if(box.maxWidth<200||box.maxHeight<260){
+              WidgetsBinding.instance.addPostFrameCallback((_){if(mounted)session.suspend();});
+              return const Center(child:Text('Expand the window to play YouTube.'));
+            }
+            final embedHeight=math.max(200.0,math.min((box.maxWidth-32)*9/16,box.maxHeight*.48));
+            return Column(children:[
+              Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
+                IconButton(tooltip:'Back',onPressed:(){if(queueVisible){setState(()=>queueVisible=false);}else{session.suspend();Navigator.of(context).pop();}},icon:const Icon(Icons.keyboard_arrow_down,size:30)),
+                const Expanded(child:Column(children:[
+                  Text('PLAYING FROM',style:TextStyle(color:_muted,fontSize:10,letterSpacing:1.3)),
+                  Text('Music queue',style:TextStyle(fontSize:13,fontWeight:FontWeight.w700)),
+                ])),
+                IconButton(tooltip:'Queue',onPressed:()=>setState(()=>queueVisible=!queueVisible),icon:const Icon(Icons.more_horiz)),
+              ])),
+              Padding(padding:const EdgeInsets.fromLTRB(16,8,16,0),child:ClipRRect(borderRadius:BorderRadius.circular(8),
+                child:SizedBox(height:embedHeight,width:double.infinity,child:showPlayer?
+                  WebViewWidget(key:ObjectKey(player),controller:player.controller.webViewController):
+                  Stack(fit:StackFit.expand,children:[
+                    CustomPaint(painter:_ArtworkPainter(_tone(session.track))),
+                    Center(child:Text(_label(session.phase),style:const TextStyle(fontWeight:FontWeight.w700,shadows:[Shadow(blurRadius:6,color:Colors.black)]))),
+                  ])))),
+              Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(16,20,16,16),children:[queueVisible?_queuePanel():_controls()])),
+            ]);
+          })),
+        ),
       );
     });
   }

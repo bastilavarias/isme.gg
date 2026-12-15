@@ -21,6 +21,29 @@ MusicQueue queue()=>MusicQueue(const [MusicTrack(a,'First'),MusicTrack(b,'Second
 Future<void> flush()=>Future<void>.delayed(Duration.zero);
 
 void main(){
+  test('upcoming queue edits preserve the current track and ordering',()async{
+    final ports=<FakeMusicPlayer>[];
+    final s=MusicPlaybackSession(queue(),(){final p=FakeMusicPlayer();ports.add(p);return p;});
+    addTearDown(s.dispose);
+    await s.start();
+    s.reorderUpcoming(0,2);
+    expect(s.tracks.map((t)=>t.id),[a,c,b]);
+    expect(s.track.id,a);
+    s.removeUpcoming(0);
+    expect(s.tracks.map((t)=>t.id),[a,b]);
+    s.clearUpcoming();
+    expect(s.canNext,isFalse);expect(s.track.id,a);
+  });
+  test('autoplay setting is honored and repeat reloads the current track',()async{
+    final ports=<FakeMusicPlayer>[];
+    final s=MusicPlaybackSession(MusicQueue(queue().tracks,0,autoplay:false),(){final p=FakeMusicPlayer();ports.add(p);return p;});
+    addTearDown(s.dispose);
+    await s.start();
+    await s.toggle();ports.first.emit(MusicPhase.ended);
+    await flush();expect(s.index,0);expect(ports.length,1);
+    s.toggleRepeat();await s.retry();await s.toggle();ports.last.emit(MusicPhase.ended);
+    await flush();expect(s.index,0);expect(ports.last.commands.single,'prepare:$a:true');
+  });
   test('controls, time state, completion advances once with autoplay',()async{
     final ports=<FakeMusicPlayer>[];
     final s=MusicPlaybackSession(queue(),(){final p=FakeMusicPlayer();ports.add(p);return p;});

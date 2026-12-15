@@ -10,7 +10,7 @@ class MusicCatalogTrack {
   final DateTime? published;
   const MusicCatalogTrack(this.id,this.title,this.channel,{this.category='',this.published});
   String get thumbnail=>'https://i.ytimg.com/vi/$id/mqdefault.jpg';
-  MusicTrack get track=>MusicTrack(id,title.length>120?title.substring(0,120):title);
+  MusicTrack get track=>MusicTrack(id,title.length>120?title.substring(0,120):title,channel:channel.length>120?channel.substring(0,120):channel);
   Map<String,String> get saved=>{'id':id,'label':track.label};
 }
 
