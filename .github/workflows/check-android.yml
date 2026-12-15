@@ -35,11 +35,14 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;28.2.13676358'
+          log-accepted-android-sdk-licenses: 'false'
       - name: Set up Rust and Android targets
         run: |
           rustup toolchain install 1.96.0 --profile minimal
           rustup target add --toolchain 1.96.0 aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          test -x "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android28-clang"
       - name: Resolve and test Brave engine
         working-directory: android/music-filter
         run: |
