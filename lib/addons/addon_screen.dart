@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import '../features/music/music_queue.dart';
+import '../features/music/music_catalog_page.dart';
+import '../features/music/music_catalog_repository.dart';
 import '../features/music/now_playing_page.dart';
 import '../features/music/youtube_music_player.dart';
 import 'package:flutter/material.dart';
@@ -47,7 +49,7 @@ class _AddonScreenState extends State<AddonScreen> {
           Text(version==null?'Beta · Not installed':'Beta · $version'),
         ]))]),
         const SizedBox(height:12),
-        Text(version == null || version == '0.0.1' || version == '0.0.2' ? 'Optional Music beta. Install the latest compatible package to explore.' : 'Discover music, save links and open the official YouTube player.'),
+        Text(version == null || version == '0.0.1' || version == '0.0.2' ? 'Optional Music beta. Install the latest compatible package to explore.' : 'Search and play tracks inside Music, with your saved library and queue.'),
         if(pending!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text('Ready to activate: $pending')),
         if(status!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(status!)),
         const SizedBox(height:12),
@@ -88,20 +90,37 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
         ));
       }else{
         final request=MusicAction.parse(message.message);
-        final id=await openNativeMusic(request,widget.launch.html);
-        if(id!=null&&validMusicVideoId(id)&&mounted){
-          final origin=await musicEmbedOrigin();
-          if(!mounted)return;
-          await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>MusicNowPlayingPage(
-            queue:MusicQueue([MusicTrack(id,'YouTube track · $id')],0),origin:origin,
-          )));
-        }
+        if(request.action!='browse'&&request.action!='search')throw const FormatException('Unsupported music request');
+        final origin=await musicEmbedOrigin();
+        final credentials=await musicCatalogCredentials();
+        if(!mounted)return;
+        final repository=MusicCatalogRepository(credentials:credentials);
+        await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>MusicCatalogPage(
+          query:request.action=='search'?request.value:'',
+          origin:origin,repository:repository,
+          onSave:(track)=>_catalogUpdate(track,save:true),
+          onOpened:(track)=>_catalogUpdate(track,save:false),
+        )));
       }
     } on FormatException catch(e) {
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.message)));
     } catch (_) {
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open music. Try again.')));
     } finally {providerBusy=false;}
+  }
+  Future<bool> _catalogUpdate(MusicCatalogTrack track,{required bool save})async{
+    final c=controller;
+    if(c==null||!ready||!mounted)return false;
+    // Only our verified, local package receives metadata. No provider page or remote JS.
+    final item=jsonEncode(jsonEncode(track.saved));
+    final handler=save?'IsmeCatalogSave':'IsmeCatalogRecent';
+    final legacy=save
+      ? 'if(typeof window.save==="function"){window.save(item);return true;}'
+      : 'if(typeof recent!=="undefined"&&typeof persist==="function"&&typeof render==="function"){recent=[item,...recent.filter(x=>x.id!==item.id)].slice(0,30);persist("recent",recent);render();return true;}';
+    final result=await c.runJavaScriptReturningResult(
+      '(function(){const item=JSON.parse($item);if(typeof window.$handler==="function")return window.$handler(item);$legacy return false;})()',
+    );
+    return result==true||result.toString()=='true';
   }
   @override void initState(){super.initState();unawaited(start());}
   Future<void> start() async {

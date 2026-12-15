@@ -292,6 +292,24 @@ public final class MainActivity extends FlutterActivity {
         new EmbeddedSubtitleBridge(engine).install();
         new MethodChannel(messenger,"gg.isme/music_addon").setMethodCallHandler((call,result)->{
             if ("appId".equals(call.method)) { result.success(getPackageName()); return; }
+            if ("catalogCredentials".equals(call.method)) {
+                Map<String,String> config=new HashMap<>();
+                if(!tv&&!BuildConfig.MUSIC_CATALOG_KEY.isEmpty()){
+                    try{
+                        android.content.pm.PackageInfo info=getPackageManager().getPackageInfo(getPackageName(),android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES);
+                        android.content.pm.Signature[] signers=info.signingInfo==null?null:info.signingInfo.getApkContentsSigners();
+                        if(signers!=null&&signers.length==1){
+                            byte[] digest=java.security.MessageDigest.getInstance("SHA-1").digest(signers[0].toByteArray());
+                            StringBuilder cert=new StringBuilder();
+                            for(byte b:digest)cert.append(String.format(java.util.Locale.ROOT,"%02X",b&0xff));
+                            config.put("key",BuildConfig.MUSIC_CATALOG_KEY);
+                            config.put("packageName",getPackageName());
+                            config.put("certificate",cert.toString());
+                        }
+                    }catch(Exception ignored){}
+                }
+                result.success(config);return;
+            }
             if (!"openBrowser".equals(call.method)) {result.notImplemented();return;}
             Object destination=call.argument("destination"), fallback=call.argument("fallback"), rules=call.argument("rules");
             if(tv || !foreground || !(destination instanceof String) ||

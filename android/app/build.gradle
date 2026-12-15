@@ -31,6 +31,12 @@ if (metadataCredential && (metadataCredential.length() > 2048 || !(metadataCrede
     throw new GradleException("Invalid TMDB build credential. Check android/metadata.properties or the CI secret.")
 }
 
+// Optional client-distributable YouTube Data API key; never use a server/admin credential.
+def musicCatalogKey = (System.getenv("YOUTUBE_DATA_API_KEY") ?: metadataProperties.getProperty("YOUTUBE_DATA_API_KEY") ?: "").trim()
+if (musicCatalogKey && !(musicCatalogKey ==~ /[A-Za-z0-9_-]{20,128}/)) {
+    throw new GradleException("Invalid YouTube Data API key format.")
+}
+
 android {
     namespace "gg.isme.tv"
     compileSdk 36
@@ -45,6 +51,7 @@ android {
         manifestPlaceholders = [ismeAppLabel: "isme.gg"]
         buildConfigField "String", "RELEASE_REPO", '""'
         buildConfigField "String", "TMDB_CREDENTIAL", '"' + metadataCredential + '"'
+        buildConfigField "String", "MUSIC_CATALOG_KEY", '"' + musicCatalogKey + '"'
     }
     buildFeatures { buildConfig true }
     signingConfigs {
