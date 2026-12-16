@@ -46,7 +46,7 @@ void main(){
     expect(find.text('Add to playlist'),findsOneWidget);
     expect(find.text('Share link'),findsOneWidget);
     expect(find.byType(WebViewWidget),findsNothing);
-    await tester.pageBack();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox.shrink());
   });
