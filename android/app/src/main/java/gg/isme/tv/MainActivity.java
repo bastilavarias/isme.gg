@@ -316,9 +316,9 @@ public final class MainActivity extends FlutterActivity {
         new EmbeddedSubtitleBridge(engine).install();
         musicStreamChannel=new MethodChannel(messenger,"gg.isme/stream_music");
         MusicStreamService.attach((id,response)->musicStreamChannel.invokeMethod("resolve",id,new MethodChannel.Result(){
-            @Override public void success(Object value){if(value instanceof String)response.success((String)value);else response.failure();}
-            @Override public void error(String code,String message,Object details){response.failure();}
-            @Override public void notImplemented(){response.failure();}
+            @Override public void success(Object value){if(value instanceof String)response.success((String)value);else response.failure("AUDIO_RESOLUTION_FAILED");}
+            @Override public void error(String code,String message,Object details){response.failure(code);}
+            @Override public void notImplemented(){response.failure("AUDIO_RESOLUTION_FAILED");}
         }));
         musicStreamChannel.setMethodCallHandler((call,result)->{
             if(tv){result.error("MUSIC","Music is mobile only.",null);return;}
@@ -331,6 +331,7 @@ public final class MainActivity extends FlutterActivity {
                         startForegroundService(new Intent(this,MusicStreamService.class).setAction("queue").putExtra("queue",raw));result.success(null);
                     }catch(RuntimeException e){result.error("MUSIC","Could not start music.",null);}
                     return;
+                case "enqueueNext":result.success(MusicStreamService.enqueueNext(call.argument("track")));return;
                 case "state":result.success(MusicStreamService.snapshot());return;
                 case "command":
                     String action=call.argument("action");Number value=call.argument("value"),other=call.argument("other");

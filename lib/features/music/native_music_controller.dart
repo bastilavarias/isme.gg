@@ -6,6 +6,16 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'music_queue.dart';
 
 typedef MusicAudioResolver=Future<Uri> Function(String id);
+
+/// Do not expose provider responses or signed URLs in UI errors.
+String musicResolutionErrorCode(Object error){
+  if(error is TimeoutException)return 'AUDIO_TIMEOUT';
+  if(error is VideoRequiresPurchaseException)return 'AUDIO_RESTRICTED';
+  final message=error.toString().toLowerCase();
+  if(message.contains('403')||message.contains('forbidden'))return 'AUDIO_ACCESS_DENIED';
+  if(error is VideoUnplayableException||error is VideoUnavailableException)return 'AUDIO_UNAVAILABLE';
+  return 'AUDIO_RESOLUTION_FAILED';
+}
 bool validMusicAudioUri(Uri uri)=>uri.scheme=='https'&&
   (uri.host=='googlevideo.com'||uri.host.endsWith('.googlevideo.com'))&&
   uri.userInfo.isEmpty&&!uri.hasPort&&!uri.hasFragment&&uri.toString().length<=16384;
@@ -80,7 +90,7 @@ class NativeMusicController extends ChangeNotifier{
         final uri=await resolver(id);
         if(!validMusicAudioUri(uri))throw const FormatException('Invalid audio stream');
         return uri.toString();
-      }catch(_){throw PlatformException(code:'AUDIO_UNAVAILABLE',message:'No available audio stream');}
+      }catch(error){throw PlatformException(code:musicResolutionErrorCode(error));}
     });
   }
   void observe(){
@@ -148,6 +158,14 @@ class NativeMusicController extends ChangeNotifier{
     }
     try{await _channel.invokeMethod<void>('command',{'action':action,'value':value,'other':other});await refresh();}
     catch(_){}
+  }
+  Future<bool> enqueueNext(MusicTrack track)async{
+    if(_closed||!validMusicVideoId(track.id)||track.label.length>120||track.channel.length>120)return false;
+    try{
+      final added=await _channel.invokeMethod<bool>('enqueueNext',{'track':jsonEncode(track.saved)})??false;
+      if(added)await refresh();
+      return added;
+    }catch(_){return false;}
   }
   void stopObserving(){_poll?.cancel();_poll=null;}
   @override void dispose(){_closed=true;_poll?.cancel();super.dispose();}

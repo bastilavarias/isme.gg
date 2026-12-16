@@ -98,7 +98,7 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
   Future<void> _openPlayer(MusicQueue queue,{bool existing=false})async{
     if(!mounted)return;
     final action=await Navigator.of(context).push<MusicPlayerAction>(MaterialPageRoute(
-      builder:(_)=>MusicNowPlayingPage(queue:queue,controller:_music,startImmediately:!existing,onSave:(track)=>_trackUpdate(track,save:true)),
+      builder:(_)=>MusicNowPlayingPage(queue:queue,controller:_music,startImmediately:!existing,onSave:_toggleSaved,onIsSaved:_isSaved),
     ));
     if(action!=null&&mounted){
       await controller?.runJavaScript('if(typeof window.IsmeTrackMenu==="function")window.IsmeTrackMenu(JSON.parse(${jsonEncode(jsonEncode(action.track.saved))}),${jsonEncode(action.action)});');
@@ -207,7 +207,16 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
         await _openPlayer(queue);
       }else if(data is Map&&data['action']=='openPlayer'){
         final state=_music.state;
-        if(state.track!=null)await _openPlayer(MusicQueue(state.tracks,state.index,source:state.source),existing:true);
+        if(state.track!=null)await _openPlayer(MusicQueue(state.tracks,state.index,source:state.source,autoplay:state.autoplay),existing:true);
+      }else if(data is Map&&data['action']=='queueNext'){
+        final item=data['value'];
+        if(item is! Map||item['id'] is! String||item['label'] is! String)throw const FormatException('Invalid track');
+        final track=MusicTrack(item['id'] as String,item['label'] as String,channel:item['channel'] is String?item['channel'] as String:'');
+        final added=await _music.enqueueNext(track);
+        await _sendUi('IsmeQueueNotice',added?'Added to queue':'Cannot add this track to the current queue.');
+      }else if(data is Map&&data['action']=='setAutoplay'){
+        if(data['value'] is! bool)throw const FormatException('Invalid autoplay setting');
+        await _music.command('autoplay',value:data['value']==true?1:0);
       }else if(data is Map&&data['action']=='audioToggle'){
         await _music.command(_music.state.phase=='error'?'retry':'toggle');
       }else{
@@ -228,6 +237,22 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
     } catch (_) {
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open music. Try again.')));
     } finally {providerBusy=false;}
+  }
+  Future<bool> _isSaved(MusicTrack track)async{
+    if(!mounted||!ready||controller==null)return false;
+    try{
+      final result=await controller!.runJavaScriptReturningResult('typeof window.IsmeCatalogIsSaved==="function"&&window.IsmeCatalogIsSaved(${jsonEncode(track.id)})');
+      return result==true||result.toString()=='true';
+    }catch(_){return false;}
+  }
+  Future<bool> _toggleSaved(MusicTrack track)async{
+    if(!mounted||!ready||controller==null)return false;
+    final item=jsonEncode(jsonEncode(track.saved));
+    try{
+      final result=await controller!.runJavaScriptReturningResult(
+        '(function(){const item=JSON.parse($item);if(typeof window.IsmeCatalogToggleSaved==="function")return window.IsmeCatalogToggleSaved(item);if(typeof window.IsmeCatalogSave==="function")return window.IsmeCatalogSave(item);return false;})()');
+      return result==true||result.toString()=='true';
+    }catch(_){return false;}
   }
   Future<bool> _catalogUpdate(MusicCatalogTrack track,{required bool save})=>_trackUpdate(track.track,save:save);
   Future<bool> _trackUpdate(MusicTrack track,{required bool save})async{

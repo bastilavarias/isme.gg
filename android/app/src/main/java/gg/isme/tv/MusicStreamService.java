@@ -18,7 +18,7 @@ public final class MusicStreamService extends Service {
     private static final int NOTIFICATION=5231;
     private static MusicStreamService instance;
     private final Handler main=new Handler(Looper.getMainLooper());
-    interface Resolution { void success(String url); void failure(); }
+    interface Resolution { void success(String url); void failure(String code); }
     interface Resolver { void resolve(String id,Resolution result); }
     private static Resolver resolver;
     static void attach(Resolver value){resolver=value;}
@@ -85,6 +85,7 @@ public final class MusicStreamService extends Service {
             case "select":if(value>=0&&value<s.tracks.size())s.load(value,true);break;
             case "retry":if(s.track()!=null)s.load(s.index,true);break;
             case "repeat":s.repeat=!s.repeat;s.refresh();break;
+            case "autoplay":s.autoplay=value!=0;s.refresh();break;
             case "shuffle":
                 s.shuffle=!s.shuffle;
                 if(s.shuffle)Collections.shuffle(s.tracks.subList(s.index+1,s.tracks.size()));
@@ -94,6 +95,23 @@ public final class MusicStreamService extends Service {
             case "remove":if(value>s.index&&value<s.tracks.size()){s.tracks.remove(value);s.refresh();}break;
             case "reorder":if(value>s.index&&other>s.index&&value<s.tracks.size()&&other<s.tracks.size()){Track t=s.tracks.remove(value);s.tracks.add(other,t);s.refresh();}break;
         }
+    }
+    static boolean enqueueNext(String raw){
+        MusicStreamService s=instance;
+        if(s==null||s.track()==null||raw==null||raw.length()>2048)return false;
+        try{
+            Track t=new Track(new JSONObject(raw));
+            int existing=-1;
+            for(int i=0;i<s.tracks.size();i++)if(s.tracks.get(i).id.equals(t.id)){existing=i;break;}
+            if(existing>=0&&existing<=s.index)return false;
+            if(existing<0&&s.tracks.size()>=50)return false;
+            if(existing>=0)s.tracks.remove(existing);
+            s.tracks.add(s.index+1,t);
+            s.originalOrder.remove(t.id);
+            int current=s.originalOrder.indexOf(s.track().id);
+            s.originalOrder.add(current<0?s.originalOrder.size():current+1,t.id);
+            s.refresh();return true;
+        }catch(Exception e){return false;}
     }
     static boolean active(){return instance!=null&&instance.track()!=null;}
     @Override public void onCreate(){
@@ -153,8 +171,13 @@ public final class MusicStreamService extends Service {
                     if(!validAudioUrl(url)){fail("No supported audio stream for this track.");return;}
                     prepare(url,token);
                 });}
-                @Override public void failure(){main.post(()->{
-                    if(instance==MusicStreamService.this&&token==generation)fail("YouTube audio is unavailable for this track. Try another song or retry.");
+                @Override public void failure(String code){main.post(()->{
+                    if(instance!=MusicStreamService.this||token!=generation)return;
+                    if("AUDIO_ACCESS_DENIED".equals(code))fail("YouTube refused audio access (403).");
+                    else if("AUDIO_RESTRICTED".equals(code))fail("This track requires authorized access.");
+                    else if("AUDIO_TIMEOUT".equals(code))fail("Audio source timed out. Retry.");
+                    else if("AUDIO_UNAVAILABLE".equals(code))fail("No playable audio is available for this track.");
+                    else fail("Could not resolve the audio source. Retry.");
                 });}
             });
         }catch(RuntimeException e){fail("Audio resolution failed.");}
@@ -207,7 +230,7 @@ public final class MusicStreamService extends Service {
     private void releaseFocus(){if(focused){audio.abandonAudioFocusRequest(focus);focused=false;}}
     private void releaseLoadingLock(){if(loadingLock!=null&&loadingLock.isHeld())loadingLock.release();}
     private void releasePlayer(){releaseLoadingLock();ready=false;playing=false;wantPlay=false;releaseFocus();MediaPlayer old=player;player=null;if(old!=null)old.release();}
-    private void fail(String message){releasePlayer();phase="error";error=message;refresh();}
+    private void fail(String message){generation++;releasePlayer();phase="error";error=message;refresh();}
     private PendingIntent action(String name,int code){return PendingIntent.getService(this,code,new Intent(this,MusicStreamService.class).setAction(name),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
     private Notification notification(){
         Track t=track();PendingIntent open=PendingIntent.getActivity(this,5232,new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);

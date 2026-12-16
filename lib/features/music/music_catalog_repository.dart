@@ -2,9 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'music_queue.dart';
 
-/// Public metadata only. Playback always uses the official visible IFrame.
+/// Public metadata only, independent of the native audio transport.
 class MusicCatalogTrack {
   final String id,title,channel,category;
   final DateTime? published;
@@ -97,15 +98,31 @@ List<MusicCatalogTrack> filterMusicCatalog(Iterable<MusicCatalogTrack> items,Str
   }).toList(growable:false);
 }
 
+typedef PublicMusicSearch=Future<List<MusicCatalogTrack>> Function(String query);
+
+/// Search the public YouTube video index rather than treating a few channel
+/// feeds as a global catalog. Results remain metadata, not playable promises.
+Future<List<MusicCatalogTrack>> searchPublicMusic(String query)async{
+  final yt=YoutubeExplode();
+  try{
+    final hits=await yt.search.search('$query music').timeout(const Duration(seconds:18));
+    final seen=<String>{};
+    return hits.where((v)=>!v.isLive&&validMusicVideoId(v.id.value)&&
+      v.title.trim().isNotEmpty&&seen.add(v.id.value)).take(40).map((v)=>
+        MusicCatalogTrack(v.id.value,_text(v.title),_text(v.author),published:v.uploadDate)).toList();
+  }finally{yt.close();}
+}
+
 class MusicCatalogRepository {
   final http.Client _client;
   final MusicCatalogCredentials credentials;
+  final PublicMusicSearch publicSearch;
   List<MusicCatalogTrack>? _cached;
   DateTime? _loadedAt;
   Future<List<MusicCatalogTrack>>? _loading;
   String? _feedNotice;
   bool _closed=false;
-  MusicCatalogRepository({required this.credentials,http.Client? client}):_client=client??http.Client();
+  MusicCatalogRepository({required this.credentials,http.Client? client,this.publicSearch=searchPublicMusic}):_client=client??http.Client();
 
   Future<String> _get(Uri url,{Map<String,String> headers=const {}})async{
     final request=http.Request('GET',url)..followRedirects=false..headers.addAll(headers);
@@ -162,9 +179,13 @@ class MusicCatalogRepository {
           'X-Android-Cert':credentials.certificate,
         }));
         return MusicCatalogResult(result,'YouTube music videos');
-      }catch(_){notice='Full catalog search is temporarily unavailable. Showing public channel results.';}
-    }else if(!credentials.configured&&query.isNotEmpty){
-      notice='Searching recent releases from selected music channels, not the full YouTube catalog.';
+      }catch(_){/* Fall back to public video search, never forward API credentials. */}
+    }
+    if(query.isNotEmpty){
+      try{
+        final results=await publicSearch(query).timeout(const Duration(seconds:20));
+        return MusicCatalogResult(results,'YouTube search');
+      }catch(_){notice='YouTube search is temporarily unavailable. Showing recent channel matches only.';}
     }
     final tracks=filterMusicCatalog(await _publicCatalog(),query);
     return MusicCatalogResult(tracks,'Recent music-channel uploads',notice:[notice,_feedNotice].whereType<String>().join(' ').trim().isEmpty?null:[notice,_feedNotice].whereType<String>().join(' '));

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +16,12 @@ void main(){
       'https://evil.test/a','https://user@googlevideo.com/a','https://googlevideo.com:444/a']){
       expect(validMusicAudioUri(Uri.parse(url)),isFalse);
     }
+  });
+  test('audio resolution failures distinguish access denial and network timeouts',(){
+    expect(musicResolutionErrorCode(StateError('HTTP 403')), 'AUDIO_ACCESS_DENIED');
+    expect(musicResolutionErrorCode(StateError('Forbidden')), 'AUDIO_ACCESS_DENIED');
+    expect(musicResolutionErrorCode(TimeoutException('timeout')), 'AUDIO_TIMEOUT');
+    expect(musicResolutionErrorCode(StateError('Other error')), 'AUDIO_RESOLUTION_FAILED');
   });
   testWidgets('Selected track starts native audio, retains square artwork, and route pop does not stop playback',(tester)async{
     const channel=MethodChannel('gg.isme/stream_music');

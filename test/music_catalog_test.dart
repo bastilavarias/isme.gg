@@ -23,9 +23,10 @@ void main(){
     expect(filterMusicCatalog(tracks,'other'),isEmpty);
     expect(()=>parseMusicFeed('<!DOCTYPE feed [<!ENTITY x SYSTEM "file:///tmp/x">]><feed/>',''),throwsFormatException);
   });
-  test('keyless discovery stays in direct public metadata feeds and queues real IDs',()async{
+  test('when public search fails, keyless discovery uses cached channel feeds and queues real IDs',()async{
     final requests=<Uri>[];
     final repo=MusicCatalogRepository(credentials:const MusicCatalogCredentials('','',''),
+      publicSearch:(_)async=>throw StateError('Search offline'),
       client:MockClient((request)async{
         requests.add(request.url);
         expect(request.url.host,'www.youtube.com');
@@ -36,11 +37,23 @@ void main(){
     addTearDown(repo.close);
     final result=await repo.discover('Artist');
     expect(result.tracks.length,1);
-    expect(result.notice,contains('not the full YouTube catalog'));
+    expect(result.notice,contains('recent channel matches only'));
     final queue=MusicQueue(result.tracks.map((t)=>t.track).toList(),0);
     expect(queue.tracks.single.id,_id);
     await repo.discover('Song');
     expect(requests.length,5); // second search uses cached feed results
+  });
+  test('keyless search queries the public YouTube index without channel-feed filtering',()async{
+    final repo=MusicCatalogRepository(credentials:const MusicCatalogCredentials('','',''),
+      publicSearch:(query)async{
+        expect(query,'uncle dags');
+        return const [MusicCatalogTrack('igTTPDwxP_w','Uncle Dags - 1990 (Official Music Video)','Uncle Dags')];
+      },client:MockClient((_)async=>throw StateError('Unexpected feed request')));
+    addTearDown(repo.close);
+    final result=await repo.discover('uncle dags');
+    expect(result.tracks.single.id,'igTTPDwxP_w');
+    expect(result.source,'YouTube search');
+    expect(result.notice,isNull);
   });
   test('configured official search requests embeddable music videos with isolated credentials',()async{
     final repo=MusicCatalogRepository(credentials:const MusicCatalogCredentials('test-key','gg.isme.test','CERT'),
@@ -61,8 +74,9 @@ void main(){
     expect(result.tracks.single.title,'A & B');
     expect(result.notice,isNull);
   });
-  test('failed full search falls back to public feeds without forwarding API credentials',()async{
+  test('failed full and public search falls back to feeds without forwarding API credentials',()async{
     final repo=MusicCatalogRepository(credentials:const MusicCatalogCredentials('test-key','gg.isme.test','CERT'),
+      publicSearch:(_)async=>throw StateError('Search offline'),
       client:MockClient((request)async{
         if(request.url.host=='www.googleapis.com')return http.Response('quota exceeded',403);
         expect(request.headers.containsKey('X-Goog-Api-Key'),isFalse);
@@ -71,6 +85,6 @@ void main(){
     addTearDown(repo.close);
     final result=await repo.discover('Artist');
     expect(result.tracks.length,1);
-    expect(result.notice,contains('Full catalog search is temporarily unavailable'));
+    expect(result.notice,contains('YouTube search is temporarily unavailable'));
   });
 }

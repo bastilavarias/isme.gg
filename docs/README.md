@@ -24,6 +24,7 @@ Use this index to find engineering documentation. Keep guides and test evidence 
 - [Music player refinement](ADDON_MUSIC_PLAYER_LAYOUT.md)
 - [Music standalone shell](ADDON_MUSIC_STANDALONE.md)
 - [Music native audio playback](ADDON_MUSIC_AUTOSTART.md)
+- [Music functionality QA](ADDON_MUSIC_QA.md)
 - [Music provider restoration](ADDON_MUSIC_PROVIDER_RESTORE.md)
 - [Retired audio streaming experiment](ADDON_MUSIC_AUDIO_STREAM.md)
 - [Offline DiceBear avatar assets](AVATAR_ASSETS.md)

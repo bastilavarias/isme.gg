@@ -46,17 +46,19 @@ class _ArtworkPainter extends CustomPainter{
 /// a video player, a WebView or a background lifecycle suspension.
 class MusicNowPlayingPage extends StatefulWidget {
   final MusicQueue queue;
-  final MusicTrackAction? onSave,onOpened;
+  final MusicTrackAction? onSave,onOpened,onIsSaved;
   final MusicPositionAction? onPosition;
   final bool startImmediately;
   final NativeMusicController? controller;
-  const MusicNowPlayingPage({super.key,required this.queue,this.onSave,this.onOpened,this.onPosition,this.startImmediately=true,this.controller});
+  const MusicNowPlayingPage({super.key,required this.queue,this.onSave,this.onOpened,this.onIsSaved,this.onPosition,this.startImmediately=true,this.controller});
   @override State<MusicNowPlayingPage> createState()=>_MusicNowPlayingPageState();
 }
 class _MusicNowPlayingPageState extends State<MusicNowPlayingPage>{
   late final NativeMusicController controller=widget.controller??NativeMusicController.instance;
   bool _queueOpen=false;
   final _saved=<String>{};
+  bool _saving=false;
+  int _savedGeneration=0;
   String? _lastId;
   double? _drag;
   @override void initState(){
@@ -64,7 +66,9 @@ class _MusicNowPlayingPageState extends State<MusicNowPlayingPage>{
     controller.addListener(_changed);
     controller.observe();
     WidgetsBinding.instance.addPostFrameCallback((_){
-      if(mounted&&widget.startImmediately)unawaited(controller.start(widget.queue));
+      if(!mounted)return;
+      unawaited(_refreshSaved());
+      if(widget.startImmediately)unawaited(controller.start(widget.queue));
     });
   }
   MusicTrack get _track=>controller.state.track??widget.queue.tracks[widget.queue.selected];
@@ -73,6 +77,7 @@ class _MusicNowPlayingPageState extends State<MusicNowPlayingPage>{
     final t=controller.state.track;
     if(t!=null&&t.id!=_lastId){
       _lastId=t.id;_drag=null;
+      unawaited(_refreshSaved());
       final cb=widget.onOpened;
       if(cb!=null)unawaited(cb(t).catchError((Object _)=>false));
     }
@@ -87,9 +92,26 @@ class _MusicNowPlayingPageState extends State<MusicNowPlayingPage>{
   }
   String _time(int ms){final s=math.max(0,ms)~/1000;return '${s~/60}:${(s%60).toString().padLeft(2,'0')}';}
   String _channel(MusicTrack t)=>t.channel.isEmpty?'YouTube':t.channel;
+  Future<void> _refreshSaved()async{
+    final cb=widget.onIsSaved,track=_track;if(cb==null)return;
+    final generation=++_savedGeneration;
+    try{
+      final saved=await cb(track);
+      if(mounted&&generation==_savedGeneration)setState(()=>saved?_saved.add(track.id):_saved.remove(track.id));
+    }catch(_){}
+  }
   Future<void> _save()async{
-    final cb=widget.onSave,track=_track;if(cb==null)return;
-    try{if(await cb(track)&&mounted)setState(()=>_saved.add(track.id));}catch(_){}
+    final cb=widget.onSave,track=_track;if(cb==null||_saving)return;
+    setState(()=>_saving=true);
+    try{
+      final ok=await cb(track);
+      if(!mounted)return;
+      if(ok){
+        if(widget.onIsSaved!=null){await _refreshSaved();}
+        else{setState(()=>_saved.add(track.id));}
+      }else{ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save library changes.')));}
+    }catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not save library changes.')));}
+    finally{if(mounted)setState(()=>_saving=false);}
   }
   Future<void> _share()async{
     try{await const MethodChannel('gg.isme/music_addon').invokeMethod<void>('shareTrack',{'id':_track.id});}
@@ -153,7 +175,7 @@ class _MusicNowPlayingPageState extends State<MusicNowPlayingPage>{
         padding:const EdgeInsets.fromLTRB(16,0,16,16),child:Column(mainAxisSize:MainAxisSize.min,children:[
           _row(t),const Divider(color:Color(0xff353535)),
           for(final option in <(String,IconData,String)>[
-            ('share',Icons.ios_share,'Share link'),('save',Icons.favorite_outline,'Add to Liked Songs'),
+            ('share',Icons.ios_share,'Share link'),('save',_saved.contains(t.id)?Icons.favorite:Icons.favorite_outline,_saved.contains(t.id)?'Remove from Liked Songs':'Add to Liked Songs'),
             ('playlist',Icons.add_circle_outline,'Add to playlist'),('queue',Icons.queue_music,'View queue'),
             if(t.channel.isNotEmpty)('artist',Icons.person_outline,'Go to artist / channel'),
             ('release',Icons.album_outlined,'Go to release'),('stop',Icons.stop_circle_outlined,'Stop playback'),
@@ -184,7 +206,7 @@ class _MusicNowPlayingPageState extends State<MusicNowPlayingPage>{
       Row(children:[Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(_track.label,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:23,fontWeight:FontWeight.w700,height:1.15,letterSpacing:-.35)),
         const SizedBox(height:7),Text(_channel(_track),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:_muted,fontSize:15)),
-      ])),if(widget.onSave!=null)IconButton(tooltip:'Add to Liked Songs',onPressed:_saved.contains(_track.id)?null:_save,
+      ])),if(widget.onSave!=null)IconButton(tooltip:_saved.contains(_track.id)?'Remove from Liked Songs':'Add to Liked Songs',onPressed:_saving||(_saved.contains(_track.id)&&widget.onIsSaved==null)?null:_save,
         icon:Icon(_saved.contains(_track.id)?Icons.check_circle:Icons.add_circle_outline,size:31,color:_saved.contains(_track.id)?_accent:Colors.white))]),
       const SizedBox(height:16),
       SliderTheme(data:SliderTheme.of(context).copyWith(trackHeight:4,thumbShape:const RoundSliderThumbShape(enabledThumbRadius:6),
