@@ -52,7 +52,9 @@ class MusicNowPlayingPage extends StatelessWidget {
   final String origin;
   final MusicTrackAction? onSave,onOpened;
   final MusicPositionAction? onPosition;
-  const MusicNowPlayingPage({super.key,required this.queue,required this.origin,this.onSave,this.onOpened,this.onPosition});
+  final bool startImmediately;
+  final MusicPlayerFactory? playerFactory;
+  const MusicNowPlayingPage({super.key,required this.queue,required this.origin,this.onSave,this.onOpened,this.onPosition,this.startImmediately=true,this.playerFactory});
   @override Widget build(BuildContext context)=>Theme(
     data:ThemeData(brightness:Brightness.dark,useMaterial3:true,fontFamily:'Poppins').copyWith(
       scaffoldBackgroundColor:_base,
@@ -61,8 +63,8 @@ class MusicNowPlayingPage extends StatelessWidget {
       dividerColor:const Color(0xff363136),
     ),
     child:ProviderScope(
-      overrides:[musicPlayerFactoryProvider.overrideWithValue(()=>IframeMusicPlayer(origin))],
-      child:_MusicPlayerPage(queue:queue,onSave:onSave,onOpened:onOpened,onPosition:onPosition),
+      overrides:[musicPlayerFactoryProvider.overrideWithValue(playerFactory??()=>IframeMusicPlayer(origin))],
+      child:_MusicPlayerPage(queue:queue,onSave:onSave,onOpened:onOpened,onPosition:onPosition,startImmediately:startImmediately),
     ),
   );
 }
@@ -71,13 +73,15 @@ class _MusicPlayerPage extends ConsumerStatefulWidget {
   final MusicQueue queue;
   final MusicTrackAction? onSave,onOpened;
   final MusicPositionAction? onPosition;
-  const _MusicPlayerPage({required this.queue,this.onSave,this.onOpened,this.onPosition});
+  final bool startImmediately;
+  const _MusicPlayerPage({required this.queue,this.onSave,this.onOpened,this.onPosition,required this.startImmediately});
   @override ConsumerState<_MusicPlayerPage> createState()=>_MusicPlayerPageState();
 }
 
 class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with WidgetsBindingObserver {
   late final MusicPlaybackSession session;
-  bool queueVisible=false,_videoRequested=false,_openingLocal=false;
+  bool queueVisible=false,_videoRequested=false,_openingLocal=false,_initialStartPending=false,_starting=false;
+  Animation<double>? _entryAnimation;
   String? _lastId;
   final _saved=<String>{};
   double? _drag;
@@ -86,8 +90,35 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
     session=ref.read(musicPlaybackProvider(widget.queue));
     session.addListener(_trackChanged);
     WidgetsBinding.instance.addObserver(this);
-    // A poster is the initial view. No video is initialized before explicit playback.
+    _initialStartPending=widget.startImmediately;
+    if(!widget.startImmediately)session.preview(session.index);
     _lastId=session.track.id;
+  }
+  @override void didChangeDependencies(){
+    super.didChangeDependencies();
+    if(!_initialStartPending)return;
+    final animation=ModalRoute.of(context)?.animation;
+    if(animation!=_entryAnimation){
+      _entryAnimation?.removeStatusListener(_entryStatus);
+      _entryAnimation=animation;
+      _entryAnimation?.addStatusListener(_entryStatus);
+    }
+    if(animation==null||animation.status==AnimationStatus.completed)_scheduleInitialStart();
+  }
+  void _entryStatus(AnimationStatus status){
+    if(status==AnimationStatus.completed)_scheduleInitialStart();
+  }
+  void _scheduleInitialStart(){
+    if(!_initialStartPending)return;
+    _initialStartPending=false;
+    _entryAnimation?.removeStatusListener(_entryStatus);
+    _entryAnimation=null;
+    WidgetsBinding.instance.addPostFrameCallback((_){
+      if(!mounted||ModalRoute.of(context)?.isCurrent==false||WidgetsBinding.instance.lifecycleState!=AppLifecycleState.resumed||_videoRequested)return;
+      final cb=widget.onOpened;
+      if(cb!=null)unawaited(cb(session.track).catchError((Object _)=>false));
+      unawaited(_select(session.index));
+    });
   }
   void _trackChanged(){
     final track=session.track;
@@ -101,6 +132,7 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
   }
   @override void dispose(){
     WidgetsBinding.instance.removeObserver(this);
+    _entryAnimation?.removeStatusListener(_entryStatus);
     session.removeListener(_trackChanged);
     final report=widget.onPosition;
     if(report!=null)unawaited(report(session.track,session.position,session.duration).catchError((Object _){}));
@@ -212,22 +244,29 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
     else if(choice=='local'){await _localAudio();}
     else{Navigator.of(context).pop(MusicPlayerAction(choice,track));}
   }
+  bool get _canStart=>mounted&&ModalRoute.of(context)?.isCurrent!=false&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed;
   Future<void> _play()async{
-    if(!_videoRequested){
-      setState(()=>_videoRequested=true);
-      // Mount the visible embed before preparing playback.
-      await WidgetsBinding.instance.endOfFrame;
-      if(mounted&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)await session.select(session.index,autoplay:true);
-    }else if(session.phase==MusicPhase.suspended){await session.resume(autoplay:true);}
-    else if(session.phase==MusicPhase.error){await session.retry();}
-    else{await session.toggle();}
+    if(_starting||!_canStart)return;
+    if(!_videoRequested||session.phase==MusicPhase.suspended||session.phase==MusicPhase.error){
+      await _select(session.index);
+    }else{await session.toggle();}
   }
   Future<void> _select(int index)async{
-    if(!mounted)return;
-    if(!_videoRequested||session.phase==MusicPhase.suspended){
-      setState(()=>_videoRequested=false);session.preview(index);return;
-    }
-    if(WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)await session.select(index);
+    if(!_canStart||_starting||index<0||index>=session.tracks.length)return;
+    _initialStartPending=false;
+    _starting=true;
+    try{
+      if(!_videoRequested){
+        setState(()=>_videoRequested=true);
+        await WidgetsBinding.instance.endOfFrame;
+      }
+      if(!_canStart)return;
+      if(session.phase==MusicPhase.suspended){
+        await session.resume(at:index,autoplay:true);
+      }else{
+        await session.select(index,autoplay:true);
+      }
+    }finally{_starting=false;}
   }
   Future<void> _localAudio()async{
     if(_openingLocal)return;
@@ -265,7 +304,7 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
       if(_videoRequested&&(session.phase==MusicPhase.error||session.phase==MusicPhase.suspended))...[
         const SizedBox(height:8),
         Text(session.error??'Playback stopped',style:TextStyle(fontSize:12,color:session.error==null?_muted:Colors.orangeAccent)),
-        OutlinedButton(onPressed:()=>unawaited(session.phase==MusicPhase.suspended?session.resume():session.retry()),child:Text(session.phase==MusicPhase.suspended?'Resume player':'Retry')),
+        OutlinedButton(onPressed:()=>unawaited(_play()),child:Text(session.phase==MusicPhase.suspended?'Resume player':'Retry')),
       ]else if(_videoRequested&&(session.phase==MusicPhase.loading||session.phase==MusicPhase.buffering))...[
         const SizedBox(height:8),Text(_label(session.phase),style:const TextStyle(color:_muted,fontSize:12)),
       ],
@@ -293,7 +332,7 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
       ]),
       const SizedBox(height:14),
       Row(children:[
-        const Expanded(child:Text('YouTube · video',style:TextStyle(fontSize:12,color:_muted))),
+        const Expanded(child:Text('YouTube',style:TextStyle(fontSize:12,color:_muted))),
         TextButton.icon(onPressed:()=>unawaited(_localAudio()),icon:const Icon(Icons.headphones_outlined,size:18),label:const Text('Local audio',style:TextStyle(fontSize:12))),
         IconButton(tooltip:'Share track',onPressed:()=>unawaited(_share()),icon:const Icon(Icons.ios_share)),
         IconButton(tooltip:'Open queue',onPressed:()=>unawaited(_showQueue()),icon:const Icon(Icons.queue_music)),

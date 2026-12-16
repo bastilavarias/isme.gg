@@ -70,9 +70,8 @@ class IframeMusicPlayer implements MusicPlayerPort {
 
   @override Future<void> prepare(String id,{bool autoplay=false}) async {
     if(_closed)return;
-    // Initialize the documented controller with a visible WebView and cue the ID.
-    // Do not load autoplaying audio or rewrite provider resources.
-    // Give the route a frame to mount the visible native WebView before loading.
+    // Mount the official visible embed before requesting playback. A selected
+    // track uses loadVideoById; preview-only callers can still cue without playing.
     await WidgetsBinding.instance.endOfFrame;
     if(_closed)return;
     _init=controller.initWithParams(params:controller.params,baseUrl:origin);
