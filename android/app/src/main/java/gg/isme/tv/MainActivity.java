@@ -31,7 +31,7 @@ public final class MainActivity extends FlutterActivity {
     private UpdateFlow updater;
     private boolean tv;
     private boolean mediaLease,pipEnabled,mediaPlaying;
-    private MethodChannel mediaChannel;
+    private MethodChannel mediaChannel,musicStreamChannel;
     private static final int PICK_SUBTITLE=4217;
     private static final int PICK_MUSIC=4219;
     private static final int PICK_LOCAL_AUDIO=4220;
@@ -289,6 +289,8 @@ public final class MainActivity extends FlutterActivity {
                 switch(call.method){
                     case "start":
                         if(!mediaLease){
+                            MusicStreamService.control(this,"stop",0,0);
+                            MusicAudioService.control(this,"stop",0);
                             BackgroundPlaybackService.attach(action->mediaChannel.invokeMethod("command",action));
                             mediaLease=true;
                             startForegroundService(new Intent(this,BackgroundPlaybackService.class));
@@ -312,11 +314,37 @@ public final class MainActivity extends FlutterActivity {
             }catch(RuntimeException e){stopMediaLease();result.success(false);}
         });
         new EmbeddedSubtitleBridge(engine).install();
+        musicStreamChannel=new MethodChannel(messenger,"gg.isme/stream_music");
+        MusicStreamService.attach((id,response)->musicStreamChannel.invokeMethod("resolve",id,new MethodChannel.Result(){
+            @Override public void success(Object value){if(value instanceof String)response.success((String)value);else response.failure();}
+            @Override public void error(String code,String message,Object details){response.failure();}
+            @Override public void notImplemented(){response.failure();}
+        }));
+        musicStreamChannel.setMethodCallHandler((call,result)->{
+            if(tv){result.error("MUSIC","Music is mobile only.",null);return;}
+            switch(call.method){
+                case "start":
+                    String raw=call.argument("queue");
+                    if(!foreground||mediaLease||!MusicStreamService.validQueue(raw)){result.error("MUSIC","Invalid or unavailable music queue.",null);return;}
+                    try{
+                        MusicAudioService.control(this,"stop",0);
+                        startForegroundService(new Intent(this,MusicStreamService.class).setAction("queue").putExtra("queue",raw));result.success(null);
+                    }catch(RuntimeException e){result.error("MUSIC","Could not start music.",null);}
+                    return;
+                case "state":result.success(MusicStreamService.snapshot());return;
+                case "command":
+                    String action=call.argument("action");Number value=call.argument("value"),other=call.argument("other");
+                    if(action==null){result.error("MUSIC","Invalid command",null);return;}
+                    MusicStreamService.control(this,action,value==null?0:value.intValue(),other==null?0:other.intValue());result.success(null);return;
+                default:result.notImplemented();
+            }
+        });
         new MethodChannel(messenger,"gg.isme/local_music").setMethodCallHandler((call,result)->{
             if(tv){result.error("AUDIO","Local audio is mobile only.",null);return;}
             switch(call.method){
                 case "pick":
                     if(!foreground||localAudioResult!=null||mediaLease){result.error("AUDIO","Audio picker unavailable during another playback session.",null);return;}
+                    MusicStreamService.control(this,"stop",0,0);
                     localAudioResult=result;
                     try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),PICK_LOCAL_AUDIO);}
@@ -486,6 +514,9 @@ public final class MainActivity extends FlutterActivity {
         screenLeaseUntil = 0;
         applyPlaybackScreenFlag();
         screenHandler.removeCallbacks(screenCheck);
+        MusicStreamService.control(this,"stop",0,0);
+        MusicStreamService.detach();
+        if(musicStreamChannel!=null)musicStreamChannel.setMethodCallHandler(null);
         stopMediaLease();
         if(mediaChannel!=null)mediaChannel.setMethodCallHandler(null);
         if (updater != null) updater.close();

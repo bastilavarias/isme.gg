@@ -5,7 +5,7 @@ import '../features/music/music_queue.dart';
 import '../features/music/music_catalog_page.dart';
 import '../features/music/music_catalog_repository.dart';
 import '../features/music/now_playing_page.dart';
-import '../features/music/youtube_music_player.dart';
+import '../features/music/native_music_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'addon_package.dart';
@@ -80,9 +80,35 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
   Timer? deadline;
   bool ready=false,failed=false,finishing=false,providerBusy=false;
   bool _allowExit=false,_backBusy=false;
+  final _music=NativeMusicController.instance;
+  bool _sendingState=false;
+  String? _reportedTrack;
+  Future<void> _musicChanged()async{
+    if(!mounted||!ready||_sendingState)return;
+    _sendingState=true;
+    try{
+      final state=_music.state,track=state.track;
+      if(track!=null&&_reportedTrack!=track.id){
+        _reportedTrack=track.id;
+        await _trackUpdate(track,save:false);
+      }
+      await _sendUi('IsmeAudioState',state.ui);
+    }catch(_){}finally{_sendingState=false;}
+  }
+  Future<void> _openPlayer(MusicQueue queue,{bool existing=false})async{
+    if(!mounted)return;
+    final action=await Navigator.of(context).push<MusicPlayerAction>(MaterialPageRoute(
+      builder:(_)=>MusicNowPlayingPage(queue:queue,controller:_music,startImmediately:!existing,onSave:(track)=>_trackUpdate(track,save:true)),
+    ));
+    if(action!=null&&mounted){
+      await controller?.runJavaScript('if(typeof window.IsmeTrackMenu==="function")window.IsmeTrackMenu(JSON.parse(${jsonEncode(jsonEncode(action.track.saved))}),${jsonEncode(action.action)});');
+    }
+  }
   bool get _standalone=>compareAddonVersions(widget.launch.version,'0.0.8')>=0;
   Future<void> _exit()async{
     if(!mounted||ModalRoute.of(context)?.isCurrent!=true)return;
+    await _music.command('stop');
+    if(!mounted)return;
     setState(()=>_allowExit=true);
     await WidgetsBinding.instance.endOfFrame;
     if(mounted&&ModalRoute.of(context)?.isCurrent==true)Navigator.of(context).pop();
@@ -178,25 +204,21 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
         if(mounted)await controller?.runJavaScript('if(typeof window.IsmeMusicUpdate==="function")window.IsmeMusicUpdate(${jsonEncode(notice)});');
       }else if(data is Map && data['action']=='play'){
         final queue=MusicQueue.fromMessage(message.message);
-        final origin=await musicEmbedOrigin();
-        if(!mounted)return;
-        final action=await Navigator.of(context).push<MusicPlayerAction>(MaterialPageRoute(
-          builder:(_)=>MusicNowPlayingPage(queue:queue,origin:origin,onSave:(track)=>_trackUpdate(track,save:true),onOpened:(track)=>_trackUpdate(track,save:false),
-            onPosition:(track,position,duration)=>_sendUi('IsmeMusicPosition',{'id':track.id,'position':position.inMilliseconds,'duration':duration.inMilliseconds})),
-        ));
-        if(action!=null&&mounted){
-          await controller?.runJavaScript('if(typeof window.IsmeTrackMenu==="function")window.IsmeTrackMenu(JSON.parse(${jsonEncode(jsonEncode(action.track.saved))}),${jsonEncode(action.action)});');
-        }
+        await _openPlayer(queue);
+      }else if(data is Map&&data['action']=='openPlayer'){
+        final state=_music.state;
+        if(state.track!=null)await _openPlayer(MusicQueue(state.tracks,state.index,source:state.source),existing:true);
+      }else if(data is Map&&data['action']=='audioToggle'){
+        await _music.command(_music.state.phase=='error'?'retry':'toggle');
       }else{
         final request=MusicAction.parse(message.message);
         if(request.action!='browse'&&request.action!='search')throw const FormatException('Unsupported music request');
-        final origin=await musicEmbedOrigin();
         final credentials=await musicCatalogCredentials();
         if(!mounted)return;
         final repository=MusicCatalogRepository(credentials:credentials);
         await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>MusicCatalogPage(
           query:request.action=='search'?request.value:'',
-          origin:origin,repository:repository,
+          origin:'',repository:repository,
           onSave:(track)=>_catalogUpdate(track,save:true),
           onOpened:(track)=>_catalogUpdate(track,save:false),
         )));
@@ -222,7 +244,8 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
     );
     return result==true||result.toString()=='true';
   }
-  @override void initState(){super.initState();unawaited(start());}
+  @override void initState(){super.initState();_music.addListener(_onMusicState);_music.observe();unawaited(start());}
+  void _onMusicState()=>unawaited(_musicChanged());
   Future<void> start() async {
     try {
       final c=WebViewController();
@@ -239,6 +262,7 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
           if(mounted){
             setState(()=>ready=true);
             unawaited(_applyMusicFonts(c));
+            unawaited(_musicChanged());
             try{await c.runJavaScript('if(typeof window.IsmeCatalogStart==="function")window.IsmeCatalogStart();');}catch(_){}
           }
         }
@@ -257,7 +281,7 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
     failed=true;deadline?.cancel();
     try{await AddonStore.instance.reject(widget.launch);}finally{if(mounted)setState(()=>controller=null);}
   }
-  @override void dispose(){deadline?.cancel();_catalog?.close();if(!ready&&!finishing)unawaited(AddonStore.instance.reject(widget.launch));super.dispose();}
+  @override void dispose(){deadline?.cancel();_music.removeListener(_onMusicState);_music.stopObserving();unawaited(_music.command('stop'));_catalog?.close();if(!ready&&!finishing)unawaited(AddonStore.instance.reject(widget.launch));super.dispose();}
   @override Widget build(BuildContext context)=>PopScope(
     canPop:_allowExit,
     onPopInvokedWithResult:(didPop,_) {if(!didPop)unawaited(_back());},

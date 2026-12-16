@@ -51,7 +51,7 @@ class _MusicCatalogPageState extends State<MusicCatalogPage>{
       final start=selected>=50?selected-25:0;
       final queue=MusicQueue(items.skip(start).take(50).map((t)=>t.track).toList(),selected-start);
       unawaited(widget.onOpened(items[selected]).catchError((Object _)=>false));
-      await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>MusicNowPlayingPage(queue:queue,origin:widget.origin)));
+      await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>MusicNowPlayingPage(queue:queue)));
     }finally{_opening=false;}
   }
   Future<void> _save(MusicCatalogTrack track)async{
