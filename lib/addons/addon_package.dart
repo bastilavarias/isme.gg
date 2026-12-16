@@ -3,8 +3,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as hashes;
 import 'package:cryptography/cryptography.dart';
 
-const addonRegistryUrl = 'https://raw.githubusercontent.com/bastilavarias/isme-addons-dist/main/beta/v6/registry.json';
-const addonHostApi = 6;
+const addonRegistryUrl = 'https://raw.githubusercontent.com/bastilavarias/isme-addons-dist/main/beta/v7/registry.json';
+const addonHostApi = 7;
 const addonPublicKey = 'MO+bXHqERoEW3buhi66PlBtKDchQxvjJr+ZnPdo6PBc=';
 const maxAddonBytes = 2 * 1024 * 1024;
 const maxRegistryBytes = 8192;

@@ -18,6 +18,12 @@ void main(){
     final next=MusicQueue.fromMessage(jsonEncode({'action':'play','value':b,'queue':[{'id':a,'label':'First'},{'id':b,'label':'Second'}]}));
     expect(next.selected,1);expect(next.tracks.last.label,'Second');
   });
+  test('playlist source is bounded and legacy requests keep a default',(){
+    final q=MusicQueue.fromMessage(jsonEncode({'action':'play','value':a,'source':'My playlist','queue':[{'id':a,'label':'Track'}]}));
+    expect(q.source,'My playlist');
+    expect(MusicQueue.fromMessage(jsonEncode({'action':'play','value':a})).source,'Music queue');
+    expect(()=>MusicQueue.fromMessage(jsonEncode({'action':'play','value':a,'source':'x'*121,'queue':[{'id':a,'label':'Track'}]})),throwsFormatException);
+  });
   test('reject malformed queue, duplicate IDs and missing selection',(){
     String message(Object queue)=>jsonEncode({'action':'play','value':a,'queue':queue});
     for(final queue in [[],[{'id':b,'label':'B'}],[{'id':a,'label':'A'},{'id':a,'label':'Duplicate'}],[{'id':a,'label':'x'*121}],[{'id':'invalid','label':'Invalid'}]]){

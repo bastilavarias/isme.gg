@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'local_audio_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -9,6 +10,12 @@ import 'music_playback_provider.dart';
 import 'youtube_music_player.dart';
 
 typedef MusicTrackAction=Future<bool> Function(MusicTrack track);
+typedef MusicPositionAction=Future<void> Function(MusicTrack track,Duration position,Duration duration);
+class MusicPlayerAction {
+  final String action;
+  final MusicTrack track;
+  const MusicPlayerAction(this.action,this.track);
+}
 const _accent=Color(0xffff9b53);
 const _base=Color(0xff121212);
 const _muted=Color(0xffb8b3b9);
@@ -44,9 +51,10 @@ class MusicNowPlayingPage extends StatelessWidget {
   final MusicQueue queue;
   final String origin;
   final MusicTrackAction? onSave,onOpened;
-  const MusicNowPlayingPage({super.key,required this.queue,required this.origin,this.onSave,this.onOpened});
+  final MusicPositionAction? onPosition;
+  const MusicNowPlayingPage({super.key,required this.queue,required this.origin,this.onSave,this.onOpened,this.onPosition});
   @override Widget build(BuildContext context)=>Theme(
-    data:ThemeData.dark(useMaterial3:true).copyWith(
+    data:ThemeData(brightness:Brightness.dark,useMaterial3:true,fontFamily:'Poppins').copyWith(
       scaffoldBackgroundColor:_base,
       colorScheme:const ColorScheme.dark(primary:_accent,surface:_base),
       appBarTheme:const AppBarTheme(backgroundColor:Colors.transparent,foregroundColor:Colors.white),
@@ -54,7 +62,7 @@ class MusicNowPlayingPage extends StatelessWidget {
     ),
     child:ProviderScope(
       overrides:[musicPlayerFactoryProvider.overrideWithValue(()=>IframeMusicPlayer(origin))],
-      child:_MusicPlayerPage(queue:queue,onSave:onSave,onOpened:onOpened),
+      child:_MusicPlayerPage(queue:queue,onSave:onSave,onOpened:onOpened,onPosition:onPosition),
     ),
   );
 }
@@ -62,7 +70,8 @@ class MusicNowPlayingPage extends StatelessWidget {
 class _MusicPlayerPage extends ConsumerStatefulWidget {
   final MusicQueue queue;
   final MusicTrackAction? onSave,onOpened;
-  const _MusicPlayerPage({required this.queue,this.onSave,this.onOpened});
+  final MusicPositionAction? onPosition;
+  const _MusicPlayerPage({required this.queue,this.onSave,this.onOpened,this.onPosition});
   @override ConsumerState<_MusicPlayerPage> createState()=>_MusicPlayerPageState();
 }
 
@@ -93,6 +102,8 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
   @override void dispose(){
     WidgetsBinding.instance.removeObserver(this);
     session.removeListener(_trackChanged);
+    final report=widget.onPosition;
+    if(report!=null)unawaited(report(session.track,session.position,session.duration).catchError((Object _){}));
     session.suspend(notify:false);
     super.dispose();
   }
@@ -122,33 +133,84 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
     subtitle:Text(_channel(track),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:12,color:_muted)),
     trailing:trailing,onTap:onTap,
   );
-  Widget _queuePanel(){
+  Widget _queuePanel(BuildContext sheetContext){
     final tracks=session.tracks,upcoming=tracks.skip(session.index+1).toList();
     return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(children:[
         const Expanded(child:Text('Queue',style:TextStyle(fontSize:22,fontWeight:FontWeight.w800))),
-        TextButton(onPressed:()=>setState(()=>queueVisible=false),child:const Text('Done')),
+        TextButton(onPressed:()=>Navigator.pop(sheetContext),child:const Text('Done')),
       ]),
-      const Text('Current track',style:TextStyle(fontSize:16,fontWeight:FontWeight.w700)),
-      _row(session.track,color:_accent,trailing:Text(_label(session.phase),style:const TextStyle(fontSize:11,color:_muted))),
+      Text('Playing ${widget.queue.source}',maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:14,color:_muted)),
+      const SizedBox(height:12),
+      _row(session.track,color:_accent,trailing:IconButton.filled(style:IconButton.styleFrom(backgroundColor:Colors.white,foregroundColor:_base),tooltip:'Play current track',onPressed:()=>Navigator.pop(sheetContext,-1),icon:const Icon(Icons.play_arrow))),
+      const SizedBox(height:16),
       Row(children:[
-        const Expanded(child:Text('Next in queue',style:TextStyle(fontSize:17,fontWeight:FontWeight.w700))),
+        Expanded(child:Text('Next from ${widget.queue.source}',maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w700))),
         TextButton(onPressed:upcoming.isEmpty?null:session.clearUpcoming,child:const Text('Clear')),
       ]),
       if(upcoming.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:20),child:Text('No upcoming tracks',style:TextStyle(color:_muted))),
-      ReorderableListView.builder(
-        shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),
+      Expanded(child:ReorderableListView.builder(
         buildDefaultDragHandles:false,itemCount:upcoming.length,
         onReorder:session.reorderUpcoming,
         itemBuilder:(context,i){
           final t=upcoming[i];
-          return KeyedSubtree(key:ValueKey(t.id),child:_row(t,onTap:()=>unawaited(_select(session.index+1+i)),trailing:Row(mainAxisSize:MainAxisSize.min,children:[
+          return KeyedSubtree(key:ValueKey(t.id),child:_row(t,onTap:()=>Navigator.pop(sheetContext,session.index+1+i),trailing:Row(mainAxisSize:MainAxisSize.min,children:[
             IconButton(tooltip:'Remove from queue',onPressed:()=>session.removeUpcoming(i),icon:const Icon(Icons.close,size:18,color:_muted)),
             ReorderableDragStartListener(index:i,child:const SizedBox(width:40,height:48,child:Icon(Icons.drag_handle,color:_muted))),
           ])));
         },
-      ),
+      )),
+      const SizedBox(height:8),
+      Row(children:[
+        Expanded(child:_queueToggle('Shuffle',Icons.shuffle,session.shuffle,session.toggleShuffle)),
+        const SizedBox(width:10),
+        Expanded(child:_queueToggle('Repeat',session.repeat?Icons.repeat_one:Icons.repeat,session.repeat,session.toggleRepeat)),
+      ]),
     ]);
+  }
+  Widget _queueToggle(String label,IconData icon,bool active,VoidCallback action)=>FilledButton(
+    style:FilledButton.styleFrom(backgroundColor:const Color(0xff2b2b2b),foregroundColor:active?_accent:Colors.white,padding:const EdgeInsets.symmetric(vertical:12),shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))),
+    onPressed:action,child:Column(mainAxisSize:MainAxisSize.min,children:[Icon(icon,size:26),const SizedBox(height:5),Text(label)]));
+  Future<void> _showQueue()async{
+    if(queueVisible)return;
+    queueVisible=true;
+    // The official video must not play beneath a covering sheet.
+    if(_videoRequested)session.suspend();
+    try{
+      final selected=await showModalBottomSheet<int>(context:context,isScrollControlled:true,useSafeArea:true,
+        backgroundColor:const Color(0xff202020),showDragHandle:true,
+        builder:(sheetContext)=>FractionallySizedBox(heightFactor:.88,child:SafeArea(top:false,
+          child:Padding(padding:const EdgeInsets.fromLTRB(16,0,16,12),child:ListenableBuilder(listenable:session,builder:(context,_)=>_queuePanel(sheetContext))))));
+      if(!mounted||selected==null)return;
+      if(selected==-1){await _play();}
+      else{await _select(selected);}
+    }finally{queueVisible=false;}
+  }
+  Future<void> _share()async{
+    if(_videoRequested)session.suspend();
+    try{await const MethodChannel('gg.isme/music_addon').invokeMethod<void>('shareTrack',{'id':session.track.id});}
+    catch(_){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Sharing unavailable.')));}
+  }
+  Future<void> _showOptions()async{
+    if(_videoRequested)session.suspend();
+    final track=session.track;
+    final choice=await showModalBottomSheet<String>(context:context,isScrollControlled:true,useSafeArea:true,
+      backgroundColor:const Color(0xff202020),showDragHandle:true,
+      builder:(sheetContext)=>SafeArea(top:false,child:SingleChildScrollView(child:Padding(padding:const EdgeInsets.fromLTRB(16,0,16,16),child:Column(mainAxisSize:MainAxisSize.min,children:[
+        _row(track),const Divider(color:Color(0xff353535)),
+        for(final option in <(String,IconData,String)>[
+          ('share',Icons.ios_share,'Share link'),('save',Icons.favorite_outline,'Add to Liked Songs'),
+          ('playlist',Icons.add_circle_outline,'Add to playlist'),('queue',Icons.queue_music,'View queue'),
+          if(track.channel.isNotEmpty)('artist',Icons.person_outline,'Go to artist / channel'),
+          ('release',Icons.album_outlined,'Go to release'),('local',Icons.headphones_outlined,'Local audio'),
+        ])ListTile(contentPadding:EdgeInsets.zero,leading:Icon(option.$2,color:_muted,size:26),title:Text(option.$3),onTap:()=>Navigator.pop(sheetContext,option.$1)),
+      ])))));
+    if(!mounted||choice==null)return;
+    if(choice=='share'){await _share();}
+    else if(choice=='save'){await _save();}
+    else if(choice=='queue'){await _showQueue();}
+    else if(choice=='local'){await _localAudio();}
+    else{Navigator.of(context).pop(MusicPlayerAction(choice,track));}
   }
   Future<void> _play()async{
     if(!_videoRequested){
@@ -156,19 +218,16 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
       // Mount the visible embed before preparing playback.
       await WidgetsBinding.instance.endOfFrame;
       if(mounted&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)await session.select(session.index,autoplay:true);
-    }else if(session.phase==MusicPhase.suspended){await session.resume();}
+    }else if(session.phase==MusicPhase.suspended){await session.resume(autoplay:true);}
     else if(session.phase==MusicPhase.error){await session.retry();}
     else{await session.toggle();}
   }
   Future<void> _select(int index)async{
-    if(!_videoRequested){
-      setState(()=>_videoRequested=true);
-      await WidgetsBinding.instance.endOfFrame;
+    if(!mounted)return;
+    if(!_videoRequested||session.phase==MusicPhase.suspended){
+      setState(()=>_videoRequested=false);session.preview(index);return;
     }
-    if(mounted&&WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed){
-      if(session.phase==MusicPhase.suspended)await session.resume();
-      if(mounted)await session.select(index);
-    }
+    if(WidgetsBinding.instance.lifecycleState==AppLifecycleState.resumed)await session.select(index);
   }
   Future<void> _localAudio()async{
     if(_openingLocal)return;
@@ -183,7 +242,7 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
     duration:MediaQuery.disableAnimationsOf(context)?Duration.zero:const Duration(milliseconds:240),
     child:ClipRRect(key:ValueKey(track.id),borderRadius:BorderRadius.circular(8),child:Stack(fit:StackFit.expand,children:[
       CustomPaint(painter:_ArtworkPainter(_tone(track))),
-      Image.network(track.thumbnail,fit:BoxFit.contain,errorBuilder:(_,_,_)=>const SizedBox.shrink()),
+      Image.network(track.thumbnail,fit:BoxFit.cover,errorBuilder:(_,_,_)=>const SizedBox.shrink()),
     ])),
   ));
   Widget _controls(){
@@ -218,7 +277,7 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
           onChangeEnd:session.canControl&&duration>0?(v){setState(()=>_drag=null);unawaited(session.seek(Duration(milliseconds:v.round())));}:null)),
       Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
         Text(_time(Duration(milliseconds:value.round())),style:const TextStyle(color:_muted,fontSize:11)),
-        Text(_time(session.duration),style:const TextStyle(color:_muted,fontSize:11)),
+        Text('-${_time(Duration(milliseconds:math.max(0,duration-value.round())))}',style:const TextStyle(color:_muted,fontSize:11)),
       ]),
       const SizedBox(height:14),
       Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[
@@ -236,7 +295,8 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
       Row(children:[
         const Expanded(child:Text('YouTube · video',style:TextStyle(fontSize:12,color:_muted))),
         TextButton.icon(onPressed:()=>unawaited(_localAudio()),icon:const Icon(Icons.headphones_outlined,size:18),label:const Text('Local audio',style:TextStyle(fontSize:12))),
-        IconButton(tooltip:'Open queue',onPressed:()=>setState(()=>queueVisible=true),icon:const Icon(Icons.queue_music)),
+        IconButton(tooltip:'Share track',onPressed:()=>unawaited(_share()),icon:const Icon(Icons.ios_share)),
+        IconButton(tooltip:'Open queue',onPressed:()=>unawaited(_showQueue()),icon:const Icon(Icons.queue_music)),
       ]),
     ]);
   }
@@ -261,19 +321,19 @@ class _MusicPlayerPageState extends ConsumerState<_MusicPlayerPage> with Widgets
             final posterSize=math.max(112.0,math.min(box.maxWidth-48,box.maxHeight*.49));
             return Column(children:[
               Padding(padding:const EdgeInsets.symmetric(horizontal:8),child:Row(children:[
-                IconButton(tooltip:'Back',onPressed:(){if(queueVisible){setState(()=>queueVisible=false);}else{session.suspend();Navigator.of(context).pop();}},icon:const Icon(Icons.keyboard_arrow_down,size:30)),
-                const Expanded(child:Column(children:[
-                  Text('PLAYING FROM',style:TextStyle(color:_muted,fontSize:10,letterSpacing:1.3)),
-                  Text('Music queue',style:TextStyle(fontSize:13,fontWeight:FontWeight.w700)),
+                IconButton(tooltip:'Back',onPressed:(){session.suspend();Navigator.of(context).pop();},icon:const Icon(Icons.keyboard_arrow_down,size:30)),
+                Expanded(child:Column(children:[
+                  const Text('PLAYING FROM',style:TextStyle(color:_muted,fontSize:10,letterSpacing:1.3)),
+                  Text(widget.queue.source,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:13,fontWeight:FontWeight.w700)),
                 ])),
-                IconButton(tooltip:'Queue',onPressed:()=>setState(()=>queueVisible=!queueVisible),icon:const Icon(Icons.more_horiz)),
+                IconButton(tooltip:'Track options',onPressed:()=>unawaited(_showOptions()),icon:const Icon(Icons.more_horiz)),
               ])),
               if(showPlayer)
                 Padding(padding:const EdgeInsets.fromLTRB(24,12,24,0),child:ClipRRect(borderRadius:BorderRadius.circular(6),
                   child:SizedBox(height:embedHeight,width:double.infinity,child:WebViewWidget(key:ObjectKey(player),controller:player.controller.webViewController))))
-              else if(!queueVisible)
+              else
                 Padding(padding:const EdgeInsets.only(top:12),child:Center(child:_poster(session.track,posterSize))),
-              Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(24,22,24,16),children:[queueVisible?_queuePanel():_controls()])),
+              Expanded(child:ListView(padding:const EdgeInsets.fromLTRB(24,22,24,16),children:[_controls()])),
             ]);
           })),
         ),

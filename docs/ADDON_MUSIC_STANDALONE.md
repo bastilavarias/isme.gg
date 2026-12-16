@@ -1,0 +1,18 @@
+# Music standalone shell — owner screenshot reference, host API 7
+
+The owner supplied ten mobile screenshots and approved the 18-surface plan. These supersede the earlier conceptual board for navigation and layout. Music remains an optional signed package within the existing APK, with its own full-screen shell; no second installation is required. The API 7 host removes the Cinema-style version app bar after compatible package readiness, retains the legacy fallback header, applies safe areas and bundled Poppins, and provides a neutral Exit action back to the existing Add-ons/Cinema screen. Android Back dismisses Music sheets and subpages first.
+
+## Reference screens
+- Home: time-based greeting, local Liked Songs and playlist shortcuts, actually played playlists and recent tracks, artwork shelves for available releases.
+- Search: white search field, mood and genre grid; focused search shows recent queries, per-query removal and clear history. Results show Songs, Artists/channels, Releases and local Playlists. Search submission uses keyboard Search rather than repeated remote requests per keystroke.
+- Library: dedicated title, avatar, find/create, filters, list/grid, Recents/Recently added/Alphabetical sort sheet; preserve local saved and playlist data.
+- Create: short choice sheet, then full-height gradient naming form with keyboard, Cancel and Create. Playlist details, editing, searchable Add to playlist, Liked Songs, artist/channel and release details share the artwork system.
+- Now Playing: source-aware heading, square artwork preview, gradient, title/artist, progress, animated controls and share/queue actions. Queue and track options are rounded bottom sheets with drag handle; queue shows the current item and draggable upcoming rows with fixed Shuffle and Repeat controls. For official video, stop the embed before any covering sheet; playback never continues invisibly.
+- Track options: share via Android chooser, save, choose playlist, stage next queue entries from the catalog, navigate to channel/release. The native player's option sheet can return to the corresponding signed UI. A local-audio option is separate. No unsupported YouTube Download action.
+- Mini bar: artwork, title/channel, save, reopen controls and last reported position, not a live background YouTube session. The progress is session-local and does not promise resume from that position. Local audio can play when the app is minimized while its own route remains open; leaving that route stops the service.
+
+## Design contract
+Dark #121212 shell, #202020 sheets, white selected navigation and existing #FF9B53 active accent. Compact 16-unit gutters, original geometric genre art, square thumbnails, gradient heart cover and playlist mosaics. No Spotify branding or fabricated album metadata. Poppins is supplied from the existing bundled fonts by trusted host code as inline font data; signed HTML allows only data fonts and the fixed thumbnail image host. No remote scripts or new arbitrary URLs. Reduced-motion settings disable decorative transitions.
+
+## Scope and verification
+Music 0.0.8 is isolated to beta/v7; previous registries and existing local origin/storage keys remain compatible. The app's public version, production main and Cinema playback are unchanged. Existing metadata source does not identify actual album memberships, full catalog requires an optional restricted Data API key, and YouTube playback remains official visible foreground video; local files use the independent service. Verify signed package tests, Python regressions, Flutter tests/analysis, Android packaging, then compare actual emulator screens with supplied references. No claim of pixel-perfect matching before device visual QA.

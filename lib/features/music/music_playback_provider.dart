@@ -93,6 +93,12 @@ class MusicPlaybackSession extends ChangeNotifier {
     return _retirement;
   }
 
+  void preview(int next){
+    if(_disposed||next<0||next>=_tracks.length)return;
+    _generation++;unawaited(_retire());_visible=true;
+    index=next;phase=MusicPhase.ready;position=Duration.zero;duration=Duration.zero;
+    error=null;_played=false;_ended=false;_emit();
+  }
   Future<void> start()=>select(index);
   Future<void> select(int next,{bool autoplay=false}) async {
     if(_disposed || !_visible || next<0 || next>=_tracks.length) return;
@@ -157,10 +163,10 @@ class MusicPlaybackSession extends ChangeNotifier {
     _visible=false;_generation++;
     unawaited(_retire());phase=MusicPhase.suspended;error=null;if(notify)_emit();
   }
-  Future<void> resume() async {
+  Future<void> resume({int? at,bool autoplay=false}) async {
     if(_disposed)return;
     _visible=true;
-    await select(index);
+    await select(at??index,autoplay:autoplay);
   }
 
   @override void dispose(){

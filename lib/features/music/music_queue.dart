@@ -31,8 +31,9 @@ class MusicQueue {
   final List<MusicTrack> tracks;
   final int selected;
   final bool autoplay;
-  MusicQueue(List<MusicTrack> tracks,this.selected,{this.autoplay=true}):tracks=List.unmodifiable(tracks) {
-    if(tracks.isEmpty || tracks.length>50 || selected<0 || selected>=tracks.length ||
+  final String source;
+  MusicQueue(List<MusicTrack> tracks,this.selected,{this.autoplay=true,this.source='Music queue'}):tracks=List.unmodifiable(tracks) {
+    if(source.length>120 || tracks.isEmpty || tracks.length>50 || selected<0 || selected>=tracks.length ||
         tracks.any((t)=>!validMusicVideoId(t.id)||t.label.length>120||t.channel.length>120) ||
         tracks.map((t)=>t.id).toSet().length!=tracks.length) {
       throw const FormatException('Invalid music queue');
@@ -58,6 +59,7 @@ class MusicQueue {
       final channel=item['channel'] is String?item['channel'] as String:'';
       tracks.add(MusicTrack(trackId,label.isEmpty?'YouTube track · $trackId':label,channel:channel));
     }
-    return MusicQueue(tracks,tracks.indexWhere((t)=>t.id==id),autoplay:decoded['autoplay']!=false);
+    final source=decoded['source'] is String?(decoded['source'] as String).trim():'Music queue';
+    return MusicQueue(tracks,tracks.indexWhere((t)=>t.id==id),autoplay:decoded['autoplay']!=false,source:source.isEmpty?'Music queue':source);
   }
 }

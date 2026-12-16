@@ -23,6 +23,34 @@ void main(){
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('Queue and track options open as sheets without creating a hidden player',(tester)async{
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home:MusicNowPlayingPage(
+      queue:MusicQueue(const [MusicTrack('W4mhDURYxYc','First song'),MusicTrack('M7lc1UVf-VE','Second song')],0,source:'Test playlist'),
+      origin:'https://gg.isme.test',
+    )));
+    await tester.pump();
+    await tester.ensureVisible(find.byTooltip('Open queue'));
+    await tester.tap(find.byTooltip('Open queue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Playing Test playlist'),findsOneWidget);
+    expect(find.text('Next from Test playlist'),findsOneWidget);
+    expect(find.text('Second song'),findsOneWidget);
+    expect(find.text('Shuffle'),findsOneWidget);
+    expect(find.byType(WebViewWidget),findsNothing);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Track options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add to playlist'),findsOneWidget);
+    expect(find.text('Share link'),findsOneWidget);
+    expect(find.byType(WebViewWidget),findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('Local audio controls use the independent service channel',(tester)async{
     const channel=MethodChannel('gg.isme/local_music');
     final calls=<String>[];

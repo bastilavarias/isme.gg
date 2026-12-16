@@ -331,6 +331,18 @@ public final class MainActivity extends FlutterActivity {
         });
         new MethodChannel(messenger,"gg.isme/music_addon").setMethodCallHandler((call,result)->{
             if ("appId".equals(call.method)) { result.success(getPackageName()); return; }
+            if ("shareTrack".equals(call.method)) {
+                String id=call.argument("id");
+                if(tv||!foreground||id==null||!id.matches("[A-Za-z0-9_-]{11}")){
+                    result.error("MUSIC_SHARE","Invalid track",null);return;
+                }
+                try{
+                    Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT,"https://www.youtube.com/watch?v="+id);
+                    startActivity(Intent.createChooser(share,"Share track"));result.success(null);
+                }catch(RuntimeException e){result.error("MUSIC_SHARE","Sharing unavailable",null);}
+                return;
+            }
             if ("catalogCredentials".equals(call.method)) {
                 Map<String,String> config=new HashMap<>();
                 if(!tv&&!BuildConfig.MUSIC_CATALOG_KEY.isEmpty()){

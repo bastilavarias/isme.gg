@@ -6,6 +6,9 @@ import '../features/music/music_catalog_repository.dart';
 import '../features/music/now_playing_page.dart';
 import '../features/music/youtube_music_player.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'addon_package.dart';
+import '../features/music/local_audio_page.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'addon_store.dart';
 import 'music_provider.dart';
@@ -76,6 +79,27 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
   Timer? deadline;
   bool ready=false,failed=false,finishing=false,providerBusy=false;
   bool _allowExit=false,_backBusy=false;
+  bool get _standalone=>compareAddonVersions(widget.launch.version,'0.0.8')>=0;
+  Future<void> _exit()async{
+    if(!mounted||ModalRoute.of(context)?.isCurrent!=true)return;
+    setState(()=>_allowExit=true);
+    await WidgetsBinding.instance.endOfFrame;
+    if(mounted&&ModalRoute.of(context)?.isCurrent==true)Navigator.of(context).pop();
+  }
+  Future<void> _applyMusicFonts(WebViewController c)async{
+    if(!_standalone)return;
+    try{
+      final normal=await rootBundle.load('assets/fonts/Poppins-Regular.ttf');
+      final bold=await rootBundle.load('assets/fonts/Poppins-SemiBold.ttf');
+      String face(ByteData bytes,String weight)=>"@font-face{font-family:Poppins;src:url(data:font/ttf;base64,${base64Encode(bytes.buffer.asUint8List(bytes.offsetInBytes,bytes.lengthInBytes))}) format('truetype');font-weight:$weight;font-display:swap;}";
+      final css=face(normal,'100 500')+face(bold,'600 900');
+      if(mounted)await c.runJavaScript('(function(){const s=document.createElement("style");s.textContent=${jsonEncode(css)};document.head.appendChild(s);})()');
+    }catch(_){}
+  }
+  Future<void> _sendUi(String name,Object data)async{
+    if(!mounted||!ready)return;
+    try{await controller?.runJavaScript('if(typeof window.$name==="function")window.$name(JSON.parse(${jsonEncode(jsonEncode(data))}));');}catch(_){}
+  }
   Future<void> _back()async{
     if(_backBusy||!mounted)return;
     _backBusy=true;
@@ -87,10 +111,7 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
           if(handled==true||handled.toString()=='true')return;
         }catch(_){}
       }
-      if(!mounted)return;
-      setState(()=>_allowExit=true);
-      await WidgetsBinding.instance.endOfFrame;
-      if(mounted&&ModalRoute.of(context)?.isCurrent==true)Navigator.of(context).pop();
+      await _exit();
     }finally{_backBusy=false;}
   }
   MusicCatalogRepository? _catalog;
@@ -138,7 +159,15 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
     try {
       if(message.message.length>65536)throw const FormatException('Music request is too large');
       final data=jsonDecode(message.message);
-      if(data is Map&&data['action']=='updates'){
+      if(data is Map&&data['action']=='exit'){
+        await _exit();
+      }else if(data is Map&&data['action']=='share'){
+        final id=data['value'];
+        if(id is! String||!validMusicVideoId(id))throw const FormatException('Invalid track');
+        await const MethodChannel('gg.isme/music_addon').invokeMethod<void>('shareTrack',{'id':id});
+      }else if(data is Map&&data['action']=='localAudio'){
+        await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>Theme(data:ThemeData.dark(useMaterial3:true),child:const MusicLocalAudioPage())));
+      }else if(data is Map&&data['action']=='updates'){
         String notice;
         try{
           await AddonStore.instance.check();
@@ -150,9 +179,13 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
         final queue=MusicQueue.fromMessage(message.message);
         final origin=await musicEmbedOrigin();
         if(!mounted)return;
-        await Navigator.of(context).push(MaterialPageRoute(
-          builder:(_)=>MusicNowPlayingPage(queue:queue,origin:origin,onSave:(track)=>_trackUpdate(track,save:true),onOpened:(track)=>_trackUpdate(track,save:false)),
+        final action=await Navigator.of(context).push<MusicPlayerAction>(MaterialPageRoute(
+          builder:(_)=>MusicNowPlayingPage(queue:queue,origin:origin,onSave:(track)=>_trackUpdate(track,save:true),onOpened:(track)=>_trackUpdate(track,save:false),
+            onPosition:(track,position,duration)=>_sendUi('IsmeMusicPosition',{'id':track.id,'position':position.inMilliseconds,'duration':duration.inMilliseconds})),
         ));
+        if(action!=null&&mounted){
+          await controller?.runJavaScript('if(typeof window.IsmeTrackMenu==="function")window.IsmeTrackMenu(JSON.parse(${jsonEncode(jsonEncode(action.track.saved))}),${jsonEncode(action.action)});');
+        }
       }else{
         final request=MusicAction.parse(message.message);
         if(request.action!='browse'&&request.action!='search')throw const FormatException('Unsupported music request');
@@ -204,6 +237,7 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
           await AddonStore.instance.ready(widget.launch);deadline?.cancel();
           if(mounted){
             setState(()=>ready=true);
+            unawaited(_applyMusicFonts(c));
             try{await c.runJavaScript('if(typeof window.IsmeCatalogStart==="function")window.IsmeCatalogStart();');}catch(_){}
           }
         }
@@ -228,11 +262,11 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
     onPopInvokedWithResult:(didPop,_) {if(!didPop)unawaited(_back());},
     child:Scaffold(
       backgroundColor:const Color(0xff121212),
-      appBar:AppBar(backgroundColor:const Color(0xff121212),foregroundColor:Colors.white,
+      appBar:_standalone&&ready&&!failed?null:AppBar(backgroundColor:const Color(0xff121212),foregroundColor:Colors.white,
         leading:IconButton(tooltip:'Back',onPressed:()=>unawaited(_back()),icon:const Icon(Icons.arrow_back)),
         title:Text('Music · ${widget.launch.version}',style:const TextStyle(fontSize:13)),toolbarHeight:40),
-      body:failed?const Center(child:Text('Music failed to initialize. Reopen to use the previous version.')):
-        controller==null?const Center(child:CircularProgressIndicator()):WebViewWidget(controller:controller!),
+      body:AnnotatedRegion<SystemUiOverlayStyle>(value:SystemUiOverlayStyle.light.copyWith(statusBarColor:const Color(0xff121212),systemNavigationBarColor:const Color(0xff121212)),child:failed?const Center(child:Text('Music failed to initialize. Reopen to use the previous version.')):
+        controller==null?const Center(child:CircularProgressIndicator()):SafeArea(top:_standalone&&ready,bottom:true,child:WebViewWidget(controller:controller!))),
     ),
   );
 }
