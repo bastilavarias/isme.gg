@@ -312,36 +312,11 @@ public final class MainActivity extends FlutterActivity {
             }catch(RuntimeException e){stopMediaLease();result.success(false);}
         });
         new EmbeddedSubtitleBridge(engine).install();
-        new MethodChannel(messenger,"gg.isme/stream_music").setMethodCallHandler((call,result)->{
-            if(tv){result.error("MUSIC","Mobile only",null);return;}
-            switch(call.method){
-                case "start":
-                    String raw=call.argument("queue");
-                    if(!foreground||mediaLease||!MusicStreamService.validQueue(raw)){result.error("MUSIC","Invalid or unavailable audio queue",null);return;}
-                    try{
-                        MusicAudioService.control(this,"stop",0);
-                        startForegroundService(new Intent(this,MusicStreamService.class).setAction("queue").putExtra("queue",raw));result.success(null);
-                    }catch(RuntimeException e){result.error("MUSIC","Could not start audio",null);}
-                    return;
-                case "state":result.success(MusicStreamService.snapshot());return;
-                case "command":
-                    String action=call.argument("action");Number value=call.argument("value"),other=call.argument("other");
-                    if(action==null){result.error("MUSIC","Invalid action",null);return;}
-                    MusicStreamService.control(this,action,value==null?0:value.intValue(),other==null?0:other.intValue());result.success(null);return;
-                case "share":
-                    String item=call.argument("item");
-                    if(!foreground||item==null||!item.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]{0,99}")){result.error("MUSIC","Invalid release",null);return;}
-                    try{startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"https://archive.org/details/"+item),"Share release"));result.success(null);}
-                    catch(RuntimeException e){result.error("MUSIC","Sharing unavailable",null);}return;
-                default:result.notImplemented();
-            }
-        });
         new MethodChannel(messenger,"gg.isme/local_music").setMethodCallHandler((call,result)->{
             if(tv){result.error("AUDIO","Local audio is mobile only.",null);return;}
             switch(call.method){
                 case "pick":
                     if(!foreground||localAudioResult!=null||mediaLease){result.error("AUDIO","Audio picker unavailable during another playback session.",null);return;}
-                    MusicStreamService.control(this,"stop",0,0);
                     localAudioResult=result;
                     try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),PICK_LOCAL_AUDIO);}

@@ -1,4 +1,6 @@
-# Music audio-only transport — API 8 / package 0.0.9
+# Retired experiment: Music audio-only transport — API 8 / package 0.0.9
+
+**Superseded by API 9 / v0.0.10.** The owner did not approve changing the catalog provider. This document records the retired experiment only. Do not implement or activate its provider or service; the approved YouTube catalog is restored.
 
 Owner requested keeping the approved standalone design while replacing video playback with actual poster-only background audio. API 8 is an isolated preview and leaves Cinema untouched. Earlier signed packages retain their original compatibility path; API 8 package does not initiate any YouTube IFrame playback.
 

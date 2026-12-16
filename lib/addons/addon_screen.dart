@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import '../features/music/music_queue.dart';
-import '../features/music/archive_music_catalog.dart';
 import '../features/music/music_catalog_page.dart';
 import '../features/music/music_catalog_repository.dart';
 import '../features/music/now_playing_page.dart';
@@ -41,7 +40,7 @@ class _AddonScreenState extends State<AddonScreen> {
       final launch=await store.launch();
       if(!mounted)return;
       await Navigator.of(context).push(MaterialPageRoute(builder:(_)=>_MusicRuntime(launch:launch)));
-    }catch(_){if(mounted)setState(()=>status='Music could not launch. Check for an update.');}
+    }catch(_){if(mounted)setState(()=>status='Music could not launch. Check for an update to restore YouTube.');}
     finally {if(mounted){setState(()=>busy=false);unawaited(refresh());}}
   }
   @override Widget build(BuildContext context)=>ListView(
@@ -81,27 +80,9 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
   Timer? deadline;
   bool ready=false,failed=false,finishing=false,providerBusy=false;
   bool _allowExit=false,_backBusy=false;
-  bool get _audioOnly=>compareAddonVersions(widget.launch.version,'0.0.9')>=0;
-  final _archive=ArchiveMusicCatalog();
-  static const _audio=MethodChannel('gg.isme/stream_music');
-  Timer? _audioPoll;
-  bool _pollingAudio=false;
-  Future<void> _pollAudio()async{
-    if(!mounted||!ready||_pollingAudio)return;
-    _pollingAudio=true;
-    try{
-      final state=await _audio.invokeMapMethod<String,dynamic>('state');
-      if(state!=null)await _sendUi('IsmeAudioState',state);
-    }catch(_){}finally{_pollingAudio=false;}
-  }
-  Future<void> _stopAudio()async{
-    if(_audioOnly){try{await _audio.invokeMethod<void>('command',{'action':'stop'});}catch(_){}}
-  }
   bool get _standalone=>compareAddonVersions(widget.launch.version,'0.0.8')>=0;
   Future<void> _exit()async{
     if(!mounted||ModalRoute.of(context)?.isCurrent!=true)return;
-    await _stopAudio();
-    if(!mounted)return;
     setState(()=>_allowExit=true);
     await WidgetsBinding.instance.endOfFrame;
     if(mounted&&ModalRoute.of(context)?.isCurrent==true)Navigator.of(context).pop();
@@ -165,11 +146,6 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
       final query=data['query'] as String;
       if(request<0||request>1000000000||query.length>160)return;
       _catalogInflight++;counted=true;
-      if(_audioOnly){
-        final tracks=await _archive.discover(query);
-        await _catalogReply({'request':request,'source':'Internet Archive · Creative Commons netlabels','tracks':tracks,'notice':tracks.isEmpty?'No licensed audio matches this search.':null});
-        return;
-      }
       final repository=await _repository();
       final result=await repository.discover(query);
       await _catalogReply({'request':request,'source':result.source,'notice':result.notice,
@@ -184,17 +160,7 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
     try {
       if(message.message.length>65536)throw const FormatException('Music request is too large');
       final data=jsonDecode(message.message);
-      if(_audioOnly&&data is Map&&data['action']=='streamPlay'){
-        await _audio.invokeMethod<void>('start',{'queue':message.message});
-        await _pollAudio();
-      }else if(_audioOnly&&data is Map&&data['action']=='streamCommand'){
-        final value=data['value'];
-        if(value is! Map||value['action'] is! String||!const ['play','pause','toggle','seek','next','previous','select','retry','repeat','shuffle','remove','reorder','stop'].contains(value['action']))throw const FormatException('Invalid audio command');
-        await _audio.invokeMethod<void>('command',{'action':value['action'],'value':value['value'] is int?value['value']:0,'other':value['other'] is int?value['other']:0});
-        await _pollAudio();
-      }else if(_audioOnly&&data is Map&&data['action']=='streamShare'){
-        await _audio.invokeMethod<void>('share',{'item':data['value']});
-      }else if(data is Map&&data['action']=='exit'){
+      if(data is Map&&data['action']=='exit'){
         await _exit();
       }else if(data is Map&&data['action']=='share'){
         final id=data['value'];
@@ -211,7 +177,6 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
         }catch(_){notice='Could not check updates. Try again.';}
         if(mounted)await controller?.runJavaScript('if(typeof window.IsmeMusicUpdate==="function")window.IsmeMusicUpdate(${jsonEncode(notice)});');
       }else if(data is Map && data['action']=='play'){
-        if(_audioOnly)throw const FormatException('Saved YouTube links are not available in audio-only mode.');
         final queue=MusicQueue.fromMessage(message.message);
         final origin=await musicEmbedOrigin();
         if(!mounted)return;
@@ -223,7 +188,6 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
           await controller?.runJavaScript('if(typeof window.IsmeTrackMenu==="function")window.IsmeTrackMenu(JSON.parse(${jsonEncode(jsonEncode(action.track.saved))}),${jsonEncode(action.action)});');
         }
       }else{
-        if(_audioOnly)throw const FormatException('Unsupported audio action');
         final request=MusicAction.parse(message.message);
         if(request.action!='browse'&&request.action!='search')throw const FormatException('Unsupported music request');
         final origin=await musicEmbedOrigin();
@@ -240,7 +204,6 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
     } on FormatException catch(e) {
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.message)));
     } catch (_) {
-      if(_audioOnly)await _sendUi('IsmeAudioError','Could not start audio. Try again.');
       if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not open music. Try again.')));
     } finally {providerBusy=false;}
   }
@@ -276,7 +239,6 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
           if(mounted){
             setState(()=>ready=true);
             unawaited(_applyMusicFonts(c));
-            if(_audioOnly){_audioPoll=Timer.periodic(const Duration(milliseconds:700),(_)=>unawaited(_pollAudio()));}
             try{await c.runJavaScript('if(typeof window.IsmeCatalogStart==="function")window.IsmeCatalogStart();');}catch(_){}
           }
         }
@@ -295,7 +257,7 @@ class _MusicRuntimeState extends State<_MusicRuntime> {
     failed=true;deadline?.cancel();
     try{await AddonStore.instance.reject(widget.launch);}finally{if(mounted)setState(()=>controller=null);}
   }
-  @override void dispose(){deadline?.cancel();_audioPoll?.cancel();_archive.close();unawaited(_stopAudio());_catalog?.close();if(!ready&&!finishing)unawaited(AddonStore.instance.reject(widget.launch));super.dispose();}
+  @override void dispose(){deadline?.cancel();_catalog?.close();if(!ready&&!finishing)unawaited(AddonStore.instance.reject(widget.launch));super.dispose();}
   @override Widget build(BuildContext context)=>PopScope(
     canPop:_allowExit,
     onPopInvokedWithResult:(didPop,_) {if(!didPop)unawaited(_back());},

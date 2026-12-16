@@ -63,9 +63,16 @@ class AddonStore {
   Future<void> _check({required bool install}) async {
     final state=await _state();
     if(state['active']==null && state['pending']==null && !install)return;
+    // Retire the unapproved provider-switch package without clearing library data.
+    if(state['pending']==retiredMusicVersion||state['trying']==retiredMusicVersion){
+      if(state['pending']==retiredMusicVersion)state.remove('pending');
+      if(state['trying']==retiredMusicVersion)state.remove('trying');
+      await _save(state);
+    }
     if(state['pending']!=null)return;
     final raw=utf8.decode(await _fetch(addonRegistryUrl,maxRegistryBytes));
     final manifest=await AddonPackage.verifyRegistry(raw);
+    if(manifest.version==retiredMusicVersion)throw const FormatException('Music correction required. Check for updates.');
     final active=state['active'] as String?, rejected=state['rejected'] as String?;
     if(active!=null&&compareAddonVersions(manifest.version,active)<=0)return;
     if(rejected!=null&&compareAddonVersions(manifest.version,rejected)<=0) {
@@ -83,6 +90,7 @@ class AddonStore {
   }
 
   Future<AddonLaunch> _open(String version,bool trial) async {
+    if(version==retiredMusicVersion)throw const FormatException('Music 0.0.9 is retired. Update to restore YouTube.');
     final file=await _file(version);
     if(await file.length()>maxAddonBytes*2+maxRegistryBytes*2)throw const FormatException('Stored package too large');
     final data=jsonDecode(await file.readAsString()) as Map<String,dynamic>;
@@ -105,6 +113,10 @@ class AddonStore {
     }
     final active=s['active'] as String?;
     if(active==null)throw StateError('No working Music package. Check for an update.');
+    if(active==retiredMusicVersion){
+      // If offline, the earlier signed design is a safe fallback when cached.
+      try{return await _open('0.0.8',false);}catch(_){throw StateError('Update Music to restore YouTube.');}
+    }
     return _open(active,false);
   }
   Future<void> ready(AddonLaunch launch) async {

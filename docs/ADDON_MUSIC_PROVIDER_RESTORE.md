@@ -1,0 +1,5 @@
+# Music provider restoration — API 9 / beta 0.0.10
+
+Owner correction: restore YouTube Music discovery and the previous YouTube playback path. Preserve all approved v0.0.8 UI screens, standalone shell, navigation, playlist and queue interactions, signed package origin and storage keys. Do not replace, supplement or automatically map the catalog to another provider without explicit approval. Retire the unapproved API 8 / v0.0.9 provider switch. The new host rejects that package at launch; a cached signed v0.0.8 package can be used as an offline fallback until the correction downloads. No uninstall or data reset is required. The older YouTube catalog remains the public channel feed / optional YouTube Data API implementation, not an unrestricted full YouTube Music index.
+
+The official YouTube IFrame remains visible during playback and suspends when backgrounded. Local-file background audio is independent. Poster-only streaming and background playback of YouTube tracks remain unresolved; do not claim those capabilities are fixed. No changes to Cinema, app version or production release.
