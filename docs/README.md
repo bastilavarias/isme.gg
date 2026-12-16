@@ -21,6 +21,7 @@ Use this index to find engineering documentation. Keep guides and test evidence 
 - [Music foreground player](ADDON_MUSIC_PLAYER.md)
 - [Music native catalog](ADDON_MUSIC_CATALOG.md)
 - [Music mobile design](ADDON_MUSIC_DESIGN.md)
+- [Music player refinement](ADDON_MUSIC_PLAYER_LAYOUT.md)
 - [Offline DiceBear avatar assets](AVATAR_ASSETS.md)
 - [Playback engine v2](PLAYBACK_ENGINE_V2.md)
 - [Android playback v2](ANDROID_PLAYBACK_V2.md)

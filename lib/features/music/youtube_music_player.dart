@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart';
 import 'music_playback_provider.dart';
 
@@ -71,6 +72,9 @@ class IframeMusicPlayer implements MusicPlayerPort {
     if(_closed)return;
     // Initialize the documented controller with a visible WebView and cue the ID.
     // Do not load autoplaying audio or rewrite provider resources.
+    // Give the route a frame to mount the visible native WebView before loading.
+    await WidgetsBinding.instance.endOfFrame;
+    if(_closed)return;
     _init=controller.initWithParams(params:controller.params,baseUrl:origin);
     await _init;
     if(_closed)return;

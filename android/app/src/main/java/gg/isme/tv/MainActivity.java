@@ -34,6 +34,8 @@ public final class MainActivity extends FlutterActivity {
     private MethodChannel mediaChannel;
     private static final int PICK_SUBTITLE=4217;
     private static final int PICK_MUSIC=4219;
+    private static final int PICK_LOCAL_AUDIO=4220;
+    private MethodChannel.Result localAudioResult;
     private MethodChannel.Result musicBrowserResult;
     private static final int SAVE_HOLIDAY_QR=4218;
     private MethodChannel.Result holidayQrResult;
@@ -76,6 +78,26 @@ public final class MainActivity extends FlutterActivity {
     }
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
         super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==PICK_LOCAL_AUDIO){
+            MethodChannel.Result pending=localAudioResult;localAudioResult=null;
+            if(pending==null)return;
+            Uri uri=resultCode==RESULT_OK&&data!=null?data.getData():null;
+            if(uri==null){pending.success(false);return;}
+            if(!"content".equals(uri.getScheme())){pending.error("AUDIO","Choose an audio document.",null);return;}
+            try{
+                String mime=getContentResolver().getType(uri);
+                if(mime==null||!mime.startsWith("audio/")){pending.error("AUDIO","Choose an audio document.",null);return;}
+                String name="Local audio";
+                try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){
+                    if(cursor!=null&&cursor.moveToFirst()&&cursor.getString(0)!=null)name=cursor.getString(0);
+                }
+                if(name.length()>180)name=name.substring(0,180);
+                Intent open=new Intent(this,MusicAudioService.class).setAction("open").setData(uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra("title",name);
+                startForegroundService(open);pending.success(true);
+            }catch(Exception e){pending.error("AUDIO","Could not open audio document.",null);}
+            return;
+        }
         if(requestCode==PICK_MUSIC){
             MethodChannel.Result pending=musicBrowserResult;musicBrowserResult=null;
             if(pending!=null){
@@ -290,6 +312,23 @@ public final class MainActivity extends FlutterActivity {
             }catch(RuntimeException e){stopMediaLease();result.success(false);}
         });
         new EmbeddedSubtitleBridge(engine).install();
+        new MethodChannel(messenger,"gg.isme/local_music").setMethodCallHandler((call,result)->{
+            if(tv){result.error("AUDIO","Local audio is mobile only.",null);return;}
+            switch(call.method){
+                case "pick":
+                    if(!foreground||localAudioResult!=null||mediaLease){result.error("AUDIO","Audio picker unavailable during another playback session.",null);return;}
+                    localAudioResult=result;
+                    try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),PICK_LOCAL_AUDIO);}
+                    catch(RuntimeException e){localAudioResult=null;result.error("AUDIO","Audio picker unavailable.",null);}
+                    return;
+                case "state":result.success(MusicAudioService.snapshot());return;
+                case "play":case "pause":case "stop":case "seek":
+                    Number at=call.argument("position");
+                    MusicAudioService.control(this,call.method,at==null?0:at.longValue());result.success(true);return;
+                default:result.notImplemented();
+            }
+        });
         new MethodChannel(messenger,"gg.isme/music_addon").setMethodCallHandler((call,result)->{
             if ("appId".equals(call.method)) { result.success(getPackageName()); return; }
             if ("catalogCredentials".equals(call.method)) {

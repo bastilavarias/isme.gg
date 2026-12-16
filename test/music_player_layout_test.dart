@@ -1,0 +1,60 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'package:ismegg/features/music/music_queue.dart';
+import 'package:ismegg/features/music/now_playing_page.dart';
+import 'package:ismegg/features/music/local_audio_page.dart';
+
+void main(){
+  testWidgets('Now Playing opens with artwork and never creates a hidden video player',(tester)async{
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home:MusicNowPlayingPage(
+      queue:MusicQueue(const [MusicTrack('W4mhDURYxYc','Example song',channel:'Example artist')],0),
+      origin:'https://gg.isme.test',
+    )));
+    await tester.pump();
+    expect(find.byType(WebViewWidget),findsNothing);
+    expect(find.byType(Image),findsOneWidget);
+    expect(find.text('Example song'),findsOneWidget);
+    expect(find.byTooltip('Play video'),findsOneWidget);
+    expect(find.text('Local audio'),findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Local audio controls use the independent service channel',(tester)async{
+    const channel=MethodChannel('gg.isme/local_music');
+    final calls=<String>[];
+    var phase='stopped';
+    final messenger=TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel,(call)async{
+      calls.add(call.method);
+      switch(call.method){
+        case 'state':return {'phase':phase,'title':'Example.mp3','position':0,'duration':100000};
+        case 'pick':phase='playing';return true;
+        case 'pause':phase='paused';return true;
+        case 'stop':phase='stopped';return true;
+        default:return true;
+      }
+    });
+    addTearDown(()=>messenger.setMockMethodCallHandler(channel,null));
+    await tester.binding.setSurfaceSize(const Size(390,844));
+    addTearDown(()=>tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(theme:ThemeData.dark(),home:const MusicLocalAudioPage()));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Choose audio file'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:550));
+    expect(calls,contains('pick'));
+    expect(find.byTooltip('Pause'),findsOneWidget);
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds:550));
+    expect(calls,contains('pause'));
+    expect(find.byTooltip('Play'),findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(calls,contains('stop'));
+  });
+}

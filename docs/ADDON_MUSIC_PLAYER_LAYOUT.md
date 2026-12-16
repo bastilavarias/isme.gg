@@ -1,0 +1,10 @@
+# Music player refinement
+
+Owner review of Music beta 0.0.7 requested artwork-first Now Playing, compact Spotify-inspired controls, subtle animation and background listening. Scope is player only; Home/Search/Library and the signed API 6 package remain unchanged.
+
+- Initial YouTube Now Playing displays square artwork, title, channel and controls without creating an embedded player. Explicit playback mounts the visible official IFrame, then starts playback. The IFrame remains visible while playing; it is stopped when the route loses visibility or the app backgrounds. No video/audio extraction, concealment, or ad modification.
+- Animated gradient changes, artwork crossfade, metadata transition and play/pause icon transition respect reduced-motion settings. Queue is accessible rather than permanently occupying the bottom of the screen.
+- The independent Local audio option opens an Android document picker for user-selected audio files. Only audio MIME types and content URIs from the picker are accepted, and video tracks are rejected. A non-exported mediaPlayback foreground service owns MediaPlayer, audio focus, media session and notification controls. Screen lock/minimizing does not depend on the Flutter view or a video WebView. Closing the local player or removing the task stops playback. This is a single-file player; no automatic mapping from YouTube titles to audio files, no catalog or playlist integration for local files, and no promise of background playback for YouTube.
+- Local audio uses original geometric cover art, file name, progress, seek, play/pause, and stop. Embedded file artwork is not yet loaded.
+
+The official YouTube API prohibits audio-only separation and hidden/background embedded players. A licensed audio provider that supports those capabilities is necessary for catalog-wide poster-only/background listening. See https://developers.google.com/youtube/terms/developer-policies/ . Device testing is required to verify service startup, lock-screen controls and actual background audio. The cinema playback engine, main navigation, production release and add-on version are unchanged.
