@@ -161,6 +161,7 @@ public final class MusicStreamService extends Service {
     private void load(int next,boolean auto){
         if(next<0||next>=tracks.size())return;
         releasePlayer();index=next;wantPlay=auto;phase="loading";error="";final int token=++generation;final Track t=track();refresh();
+        android.util.Log.i("IsmeMusic", "track="+t.id+" stage=native_resolution_start");
         if(loadingLock!=null)loadingLock.acquire(50000L);
         final Resolver r=resolver;
         if(r==null){fail("Audio resolver is unavailable. Reopen Music.");return;}
@@ -169,11 +170,13 @@ public final class MusicStreamService extends Service {
                 @Override public void success(String url){main.post(()->{
                     if(instance!=MusicStreamService.this||token!=generation)return;
                     if(!validAudioUrl(url)){fail("No supported audio stream for this track.");return;}
+                    android.util.Log.i("IsmeMusic", "track="+t.id+" stage=native_open host=googlevideo.com");
                     prepare(url,token);
                 });}
                 @Override public void failure(String code){main.post(()->{
                     if(instance!=MusicStreamService.this||token!=generation)return;
-                    if("AUDIO_ACCESS_DENIED".equals(code))fail("YouTube refused audio access (403).");
+                    android.util.Log.i("IsmeMusic", "track="+t.id+" stage=native_resolution result="+(code!=null&&code.matches("AUDIO_[A-Z_]{1,40}")?code:"UNKNOWN"));
+                    if("AUDIO_ACCESS_DENIED".equals(code))fail("YouTube refused audio access (403). Choose another track.");
                     else if("AUDIO_RESTRICTED".equals(code))fail("This track requires authorized access.");
                     else if("AUDIO_TIMEOUT".equals(code))fail("Audio source timed out. Retry.");
                     else if("AUDIO_UNAVAILABLE".equals(code))fail("No playable audio is available for this track.");
@@ -198,7 +201,7 @@ public final class MusicStreamService extends Service {
                     }
                     if(!hasAudio){fail("No audio track available.");return;}
                 }catch(RuntimeException e){fail("Audio unavailable.");return;}
-                ready=true;phase="paused";if(wantPlay)play();else refresh();releaseLoadingLock();
+                ready=true;phase="paused";android.util.Log.i("IsmeMusic", "track="+track().id+" stage=native_prepared duration_ms="+duration());if(wantPlay)play();else refresh();releaseLoadingLock();
             });
             p.setOnCompletionListener(completed->{if(player==completed){
                 playing=false;wantPlay=false;
@@ -206,7 +209,7 @@ public final class MusicStreamService extends Service {
                 else if(autoplay&&index+1<tracks.size())load(index+1,true);
                 else{phase="ended";releaseFocus();refresh();}
             }});
-            p.setOnErrorListener((failed,what,extra)->{if(player==failed)fail("Audio stream failed. Retry or choose another track.");return true;});
+            p.setOnErrorListener((failed,what,extra)->{if(player==failed){android.util.Log.i("IsmeMusic","track="+track().id+" stage=native_error what="+what+" extra="+extra);fail("Audio stream failed. Retry or choose another track.");}return true;});
             // Use the native URI/HTTP transport; never create a video surface.
             p.setDataSource(url);p.prepareAsync();
         }catch(Exception e){fail("Audio could not prepare.");}

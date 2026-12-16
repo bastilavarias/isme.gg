@@ -10,4 +10,11 @@ Preserves the approved standalone shell, YouTube IDs, playlist data and stable s
 - Node tests cover runtime reload, rename/delete/remove, storage errors, active queue bridge and existing UI behavior. These are mocked storage/bridge tests, not device-level persistence proof.
 - Dependency lockfile is the resolved artifact from successful run 49720589618; Windows CI uses the enforced lockfile.
 
-No change to Cinema, no app version bump, no production main merge. The Android preview and physical-device test remain separate validation gates.
+## Audio resolver follow-up (2026-12-17)
+The independent Android QA run on Music 0.0.12 demonstrated working audio for some tracks, background/screen-off playback and persisted library edits. It also reproduced multiple 403s. The pinned library's manifest method validated the first representation (which can be a video) before exposing audio. The replacement validates only the selected direct audio representation from the same provider response, requires an OK playability status and matching ID, rejects protected/cipher-only representations, and does not retry or ignore selected-audio denial. It uses pinned internal APIs; upgrades require compatibility review.
+
+Live SEBASTECH comparison: metadata and player-response requests returned 200 and playability was OK for all three IDs. Selected-audio HEAD returned 200 for Rick Astley (dQw4w9WgXcQ), 403 for Ben Lepper (JoWQUVvAoYE), and 403 for Queen (fJ9rUzIMcZQ). These are source validation results, not device playback results. The two actual audio-CDN denials remain unresolved. Do not describe this correction as universal streaming support.
+
+Redacted IsmeMusic diagnostics identify track ID, stage, host category, HTTP method/status, and native player error codes, without signed URLs or response bodies. Mocked tests verify selected-audio-only validation, hard rejection of 403, mismatched IDs, protected formats and foreign hosts. Existing Music 0.0.12 package and library storage remain unchanged.
+
+No change to Cinema, no app version bump, no production main merge. Android preview and emulator retest remain separate validation gates.

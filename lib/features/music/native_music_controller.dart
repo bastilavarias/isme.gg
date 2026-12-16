@@ -2,43 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:youtube_explode_dart/youtube_explode_dart.dart';
+import 'music_audio_resolver.dart';
 import 'music_queue.dart';
+export 'music_audio_resolver.dart' show MusicAudioResolver, musicResolutionErrorCode, validMusicAudioUri;
 
-typedef MusicAudioResolver=Future<Uri> Function(String id);
-
-/// Do not expose provider responses or signed URLs in UI errors.
-String musicResolutionErrorCode(Object error){
-  if(error is TimeoutException)return 'AUDIO_TIMEOUT';
-  if(error is VideoRequiresPurchaseException)return 'AUDIO_RESTRICTED';
-  final message=error.toString().toLowerCase();
-  if(message.contains('403')||message.contains('forbidden'))return 'AUDIO_ACCESS_DENIED';
-  if(error is VideoUnplayableException||error is VideoUnavailableException)return 'AUDIO_UNAVAILABLE';
-  return 'AUDIO_RESOLUTION_FAILED';
-}
-bool validMusicAudioUri(Uri uri)=>uri.scheme=='https'&&
-  (uri.host=='googlevideo.com'||uri.host.endsWith('.googlevideo.com'))&&
-  uri.userInfo.isEmpty&&!uri.hasPort&&!uri.hasFragment&&uri.toString().length<=16384;
-
-/// Same video IDs as the existing catalog. No different provider or video fallback.
-/// Only accepts an actual audio-only stream; unavailable streams fail normally.
-Future<Uri> resolveMusicAudio(String id)async{
-  if(!validMusicVideoId(id))throw const FormatException('Invalid track ID');
-  final yt=YoutubeExplode();
-  try{
-    final manifest=await yt.videos.streams.getManifest(id,
-      ytClients:[YoutubeApiClient.androidSdkless]).timeout(const Duration(seconds:25));
-    final audio=manifest.audioOnly.where((s)=>s.fragments.isEmpty&&validMusicAudioUri(s.url)).toList();
-    if(audio.isEmpty)throw StateError('No audio-only stream available');
-    // Prefer the Android-supported AAC/MP4 representation, then the best audio bitrate.
-    audio.sort((a,b){
-      final aacA=a.audioCodec.startsWith('mp4a'),aacB=b.audioCodec.startsWith('mp4a');
-      if(aacA!=aacB)return aacB?1:-1;
-      return b.bitrate.bitsPerSecond.compareTo(a.bitrate.bitsPerSecond);
-    });
-    return audio.first.url;
-  }finally{yt.close();}
-}
+Future<Uri> _resolveWithDiagnostics(String id)=>resolveMusicAudio(id,diagnostic:(event)=>debugPrint('IsmeMusic $event'));
 
 class NativeMusicState{
   final String phase,source,error;
@@ -72,7 +40,7 @@ class NativeMusicController extends ChangeNotifier{
   static final instance=NativeMusicController();
   static const _channel=MethodChannel('gg.isme/stream_music');
   final MusicAudioResolver resolver;
-  NativeMusicController({this.resolver=resolveMusicAudio});
+  NativeMusicController({this.resolver=_resolveWithDiagnostics});
   NativeMusicState state=const NativeMusicState();
   Timer? _poll;
   bool _refreshing=false,_bound=false,_starting=false,_closed=false;
