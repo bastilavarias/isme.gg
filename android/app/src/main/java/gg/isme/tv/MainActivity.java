@@ -284,6 +284,8 @@ public final class MainActivity extends FlutterActivity {
             .setMethodCallHandler((call, result) -> {
                 if ("connect".equals(call.method)) {
                     try {
+                        String sourcesBaseUrl = call.argument("sourcesBaseUrl");
+                        if (sourcesBaseUrl != null) SourceProviders.configureBaseUrl(sourcesBaseUrl);
                         if (cinema == null) cinema = new LocalCinemaServer(this, false);
                         Map<String,Object> info = new HashMap<>();
                         info.put("origin", cinema.url()); info.put("token", cinema.token()); info.put("tv", tv);

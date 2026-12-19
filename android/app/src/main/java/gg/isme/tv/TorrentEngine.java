@@ -54,6 +54,7 @@ final class TorrentEngine {
     private String message = "";
     private String error = "";
     private int selectedSource = 0;
+    private MediaCatalog.Source activeHttpSource;
     private List<MediaCatalog.Source> choices = new ArrayList<>();
     // One in-memory candidate snapshot; never persisted to disk.
     private String choiceId = "";
@@ -282,6 +283,14 @@ final class TorrentEngine {
                     }
                     imdbId = resolvedImdb;
                     selectedSource = selection;
+                    if (chosen.isHttp()) {
+                        activeHttpSource = chosen;
+                        status = "ready";
+                        readyAt = elapsed();
+                        message = "Ready to stream over HTTP";
+                        return;
+                    }
+                    activeHttpSource = null;
                     status = "loading";
                     message = "Connecting to torrent peers...";
                     activePath = new File(root, "session-" + token);
@@ -366,14 +375,29 @@ final class TorrentEngine {
                     data.put("progress", Math.round(st.progress() * 100f));
                 } catch (Throwable ignored) {}
             }
-            if ("ready".equals(status)) {
+            if ("ready".equals(status) && activeHttpSource != null) {
+                data.put("transport", "http");
+                data.put("streamUrl", activeHttpSource.streamUrl);
+                data.put("fileName", activeHttpSource.name);
+                data.put("bytes", activeHttpSource.bytes > 0 ? activeHttpSource.bytes : JSONObject.NULL);
+                JSONObject hdrs = new JSONObject();
+                for (java.util.Map.Entry<String, String> entry : activeHttpSource.httpHeaders.entrySet()) {
+                    hdrs.put(entry.getKey(), entry.getValue());
+                }
+                data.put("httpHeaders", hdrs);
+                if (!imdbId.isEmpty()) data.put("imdbId", imdbId);
+            } else if ("ready".equals(status)) {
+                data.put("transport", "torrent");
                 data.put("streamUrl", "/stream/video?session=" + sequence);
                 data.put("fileName", movieFile.getName());
                 data.put("bytes", movieLength);
                 if(selectedIndex>=0&&selectedSource>=0&&selectedSource<choices.size())
                     data.put("fileIdentity",choices.get(selectedSource).hash+":"+selectedIndex+":"+movieLength);
                 if (!imdbId.isEmpty()) data.put("imdbId", imdbId);
-            } else data.put("streamUrl", JSONObject.NULL);
+            } else {
+                data.put("transport", activeHttpSource != null ? "http" : "torrent");
+                data.put("streamUrl", JSONObject.NULL);
+            }
             if (!error.isEmpty()) data.put("error", error);
             return data;
         }
@@ -889,6 +913,7 @@ final class TorrentEngine {
     void stop() { synchronized (lock) { discardPreparationLocked(); stopLocked(); sequence++; } }
 
     private void stopLocked() {
+        activeHttpSource = null;
         fastStartup = false;
         adaptiveBuffering = false;
         runtimeUrgentUntil = 0;

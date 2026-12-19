@@ -655,24 +655,47 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             debugPrint('IsmePlayback: runtimeGateWaitMs=${clock.elapsedMilliseconds} runtimeAvailable=${expected!=null}');
           }
         }
+        final isHttp = state['transport'] == 'http';
         final path=state['streamUrl'] as String?;
-        if(path==null||!path.startsWith('/stream/video'))throw const PlaybackFailure(PlaybackFault.internal,'Invalid media endpoint');
-        final directUri=Uri.tryParse(state['directUri']?.toString()??'');
-        if(directUri==null||directUri.scheme!='content'||!directUri.host.endsWith('.directmedia')){
-          throw const PlaybackFailure(PlaybackFault.internal,'Native Direct unavailable');
+        final CinemaDecoder c;
+        if (isHttp) {
+          final streamUri = Uri.tryParse(path ?? '');
+          if (streamUri == null || streamUri.scheme != 'https' || streamUri.host.isEmpty) {
+            throw const PlaybackFailure(PlaybackFault.internal, 'Invalid media endpoint');
+          }
+          final rawHeaders = state['httpHeaders'];
+          final httpHeaders = <String, String>{};
+          if (rawHeaders is Map) {
+            for (final entry in rawHeaders.entries) {
+              final k = entry.key.toString().trim();
+              final v = entry.value?.toString().trim() ?? '';
+              if (k.isNotEmpty && v.isNotEmpty) httpHeaders[k] = v;
+            }
+          }
+          setState(()=>phase='Initializing player');
+          if(kDebugMode)debugPrint('IsmePlayback: transport=http stage=initialize attempt=${recovery.total} sourceIndex=$index readyMs=$nativeReadyMs');
+          c=ExoPlayerDecoder(VideoPlayerController.networkUrl(streamUri,
+            httpHeaders:httpHeaders,
+            videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:!widget.engine.tv,mixWithOthers:_mediaLease)));
+        } else {
+          if(path==null||!path.startsWith('/stream/video'))throw const PlaybackFailure(PlaybackFault.internal,'Invalid media endpoint');
+          final directUri=Uri.tryParse(state['directUri']?.toString()??'');
+          if(directUri==null||directUri.scheme!='content'||!directUri.host.endsWith('.directmedia')){
+            throw const PlaybackFailure(PlaybackFault.internal,'Native Direct unavailable');
+          }
+          setState(()=>phase='Initializing player');
+          if(kDebugMode)debugPrint('IsmePlayback: transport=$transport stage=initialize attempt=${recovery.total} sourceIndex=$index selectedBytes=${state['bytes']} readyMs=$nativeReadyMs probeMs=$probeMs');
+          if(kDebugMode){
+            final selected=sources.where((row)=>row['index']==state['selectedSource']).firstOrNull;
+            final codec=selected?['codecHint'];
+            final support=selected?['codecSupportHint'];
+            const codecs=['AVC','HEVC','AV1','MPEG4','VP9','UNKNOWN'];
+            const supportHints=['HARDWARE','SUPPORTED','LIMITED','UNKNOWN'];
+            debugPrint('IsmePlayback: codecHint=${codecs.contains(codec)?codec:'UNKNOWN'} codecSupportHint=${supportHints.contains(support)?support:'UNKNOWN'}');
+          }
+          c=ExoPlayerDecoder(VideoPlayerController.contentUri(directUri,
+            videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:!widget.engine.tv,mixWithOthers:_mediaLease)));
         }
-        setState(()=>phase='Initializing player');
-        if(kDebugMode)debugPrint('IsmePlayback: transport=$transport stage=initialize attempt=${recovery.total} sourceIndex=$index selectedBytes=${state['bytes']} readyMs=$nativeReadyMs probeMs=$probeMs');
-        if(kDebugMode){
-          final selected=sources.where((row)=>row['index']==state['selectedSource']).firstOrNull;
-          final codec=selected?['codecHint'];
-          final support=selected?['codecSupportHint'];
-          const codecs=['AVC','HEVC','AV1','MPEG4','VP9','UNKNOWN'];
-          const supportHints=['HARDWARE','SUPPORTED','LIMITED','UNKNOWN'];
-          debugPrint('IsmePlayback: codecHint=${codecs.contains(codec)?codec:'UNKNOWN'} codecSupportHint=${supportHints.contains(support)?support:'UNKNOWN'}');
-        }
-        final CinemaDecoder c=ExoPlayerDecoder(VideoPlayerController.contentUri(directUri,
-          videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:!widget.engine.tv,mixWithOthers:_mediaLease)));
         bool adopted=false;
         try{
           await cancellable(c.initialize().timeout(PlaybackCore.decoderOpenTimeout),cancel);
@@ -710,7 +733,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             catch(_){if(!active(n))return;playbackVolume=100;}
           }
           if(!active(n))return;
-          if(fastStartup&&!adaptiveBuffering)await cancellable(finishPriority(c),cancel);
+          if(!isHttp&&fastStartup&&!adaptiveBuffering)await cancellable(finishPriority(c),cancel);
           if(!active(n))return;
           final resuming=resume>Duration.zero&&resume<c.value.duration;
           if(resuming){
@@ -720,9 +743,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             if(kDebugMode)debugPrint('IsmePlayback: resume seekCompleteMs=${seekClock.elapsedMilliseconds}');
           }
           if(!active(n))return;
-          if(adaptiveBuffering)await prepareAdaptiveBuffer(c,n,cancel,overall,resuming);
+          if(!isHttp&&adaptiveBuffering)await prepareAdaptiveBuffer(c,n,cancel,overall,resuming);
           if(!active(n))return;
-          if(fastStartup&&adaptiveBuffering&&!wantsPlayback)await cancellable(finishPriority(c),cancel);
+          if(!isHttp&&fastStartup&&adaptiveBuffering&&!wantsPlayback)await cancellable(finishPriority(c),cancel);
           if(!active(n))return;
           // Subtitle discovery and audio preference are applied after adoption; neither blocks startup.
           if(!active(n))return;

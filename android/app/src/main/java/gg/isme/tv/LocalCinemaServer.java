@@ -252,12 +252,15 @@ final class LocalCinemaServer {
                 String title=body.optString("title","");
                 java.util.List<MediaCatalog.Source> rows=MediaCatalog.resolve(id,title);
                 if(!id.contains(":"))rows=MediaCatalog.eligibleMovieSources(rows,title,body.optString("year"));
-                for(MediaCatalog.Source source:rows)sources.put(source.publicJson());
+                for(MediaCatalog.Source source:rows){
+                    if(!source.isHttp())sources.put(source.publicJson());
+                }
                 sendJson(out,200,new JSONObject().put("sources",sources));return;
             }
             if (path.equals("/api/status") && method.equals("GET")) {
                 JSONObject state = torrents.state();
-                if (directPlayback && "ready".equals(state.optString("status"))) {
+                if (directPlayback && "ready".equals(state.optString("status"))
+                        && !"http".equals(state.optString("transport"))) {
                     String stream = state.optString("streamUrl");
                     if (stream.startsWith("/stream/video?session=")) {
                         long generation = Long.parseLong(stream.substring("/stream/video?session=".length()));
@@ -306,7 +309,8 @@ final class LocalCinemaServer {
                     sendJson(out,422,new JSONObject().put("error","Media has not been released"));return;
                 }
                 String sourceKey=body.optString("sourceKey","");
-                if(!sourceKey.isEmpty()&&(!magnet.isEmpty()||!sourceKey.matches("[a-f0-9]{40}:(?:-1|[0-9]{1,10})"))){
+                if(!sourceKey.isEmpty()&&(!magnet.isEmpty()||
+                    (!sourceKey.matches("[a-f0-9]{40}:(?:-1|[0-9]{1,10})")&&!sourceKey.matches("http:[a-f0-9]{16,64}")))){
                     sendJson(out,422,new JSONObject().put("error","Invalid playback source key"));return;
                 }
                 subtitles.reset();

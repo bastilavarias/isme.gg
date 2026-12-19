@@ -98,6 +98,10 @@ class WatchProvider {
 class NativeEngine {
   final sourceHealth=SourceHealth();
   static const channel = MethodChannel('gg.isme/native');
+  static const configuredSourcesUrl = String.fromEnvironment(
+    'ISME_SOURCES_BASE_URL',
+    defaultValue: 'https://isme-sources.techisnotconstant.shop',
+  );
   final http.Client _client = http.Client();
   late final Uri origin;
   late final String token;
@@ -165,7 +169,9 @@ class NativeEngine {
   }
   Map<String,String> get headers => {'x-isme-token': token};
   Future<void> connect() async {
-    final result = await channel.invokeMapMethod<String,dynamic>('connect');
+    final result = await channel.invokeMapMethod<String,dynamic>('connect', {
+      if (configuredSourcesUrl.trim().isNotEmpty) 'sourcesBaseUrl': configuredSourcesUrl.trim(),
+    });
     if (result == null) throw StateError('Native engine unavailable');
     origin = Uri.parse(result['origin'] as String);
     if (origin.host != '127.0.0.1' || origin.scheme != 'http') throw StateError('Invalid local origin');

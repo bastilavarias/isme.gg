@@ -272,8 +272,10 @@ jobs:
         env:
           ISME_PRIVATE_PREVIEW: '1'
           ISME_METADATA_BASE_URL: ${{ vars.ISME_METADATA_BASE_URL }}
+          ISME_SOURCES_BASE_URL: ${{ vars.ISME_SOURCES_BASE_URL }}
         run: |
-          flutter build apk --release --no-pub --target-platform android-arm,android-arm64 --dart-define=ISME_PERFORMANCE_PREVIEW=true "--dart-define=ISME_METADATA_BASE_URL=$env:ISME_METADATA_BASE_URL"
+          $sourcesDefine = if ($env:ISME_SOURCES_BASE_URL) { "--dart-define=ISME_SOURCES_BASE_URL=$env:ISME_SOURCES_BASE_URL" } else { $null }
+          flutter build apk --release --no-pub --target-platform android-arm,android-arm64 --dart-define=ISME_PERFORMANCE_PREVIEW=true "--dart-define=ISME_METADATA_BASE_URL=$env:ISME_METADATA_BASE_URL" @($sourcesDefine | Where-Object { $_ })
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $apk = 'build/app/outputs/flutter-apk/app-release.apk'
           $tools = "$env:ANDROID_HOME\build-tools\${{ steps.toolchain.outputs.androidBuildTools }}"

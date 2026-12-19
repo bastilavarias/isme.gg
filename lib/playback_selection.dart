@@ -2,8 +2,8 @@
 /// candidate. Keep file metadata separate from measured decoder dimensions.
 class ActivePlaybackSource {
   final int? index;
-  final String fileName, name, advertisedQuality;
-  const ActivePlaybackSource({this.index,this.fileName='',this.name='',this.advertisedQuality=''});
+  final String fileName, name, advertisedQuality, transport;
+  const ActivePlaybackSource({this.index,this.fileName='',this.name='',this.advertisedQuality='',this.transport='torrent'});
 
   static ActivePlaybackSource? fromState(Map<String,dynamic> state) {
     if(state['status']!='ready')return null;
@@ -12,8 +12,10 @@ class ActivePlaybackSource {
     final row=rows is List&&index is int
       ?rows.whereType<Map>().where((r)=>r['index']==index).firstOrNull:null;
     String text(Object? value)=>value is String?value.trim():'';
+    final t=text(state['transport']);
     return ActivePlaybackSource(index:index is int&&index>=0?index:null,
-      fileName:text(state['fileName']),name:text(row?['name']),advertisedQuality:text(row?['quality']));
+      fileName:text(state['fileName']),name:text(row?['name']),advertisedQuality:text(row?['quality']),
+      transport:t=='http'?'http':'torrent');
   }
 
   String get label=>fileName.isNotEmpty?fileName:name.isNotEmpty?name:'File name unavailable';

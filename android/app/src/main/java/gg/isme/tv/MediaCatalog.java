@@ -146,7 +146,9 @@ final class MediaCatalog {
     }
 
     static final class Source {
-        final String name, magnet, hash, quality;
+        final String name, magnet, hash, quality, transport, streamUrl, provider;
+        private final String customDownloadKey;
+        final java.util.Map<String, String> httpHeaders;
         final int seeders, index, fileIndex;
         final long bytes;
         final CodecRanking.Codec codec;
@@ -159,16 +161,35 @@ final class MediaCatalog {
         }
         Source(String name,String magnet,String hash,String quality,int seeders,long bytes,int index,int fileIndex,
                 CodecRanking.Codec codec,CodecRanking.Support support){
+            this(name,magnet,hash,quality,seeders,bytes,index,fileIndex,codec,support,"torrent","","",
+                java.util.Collections.emptyMap(),"");
+        }
+        Source(String name,String magnet,String hash,String quality,int seeders,long bytes,int index,int fileIndex,
+                CodecRanking.Codec codec,CodecRanking.Support support,String transport,String streamUrl,
+                String customDownloadKey,java.util.Map<String,String> httpHeaders,String provider){
             this.name = name; this.magnet = magnet; this.hash = hash;
             this.quality = quality; this.seeders = seeders; this.bytes = bytes; this.index = index;
             this.fileIndex=fileIndex;this.codec=codec;this.support=support;
+            this.transport="http".equals(transport)?"http":"torrent";
+            this.streamUrl=streamUrl==null?"":streamUrl;
+            this.customDownloadKey=customDownloadKey==null?"":customDownloadKey;
+            this.httpHeaders=httpHeaders==null?java.util.Collections.emptyMap()
+                :java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(httpHeaders));
+            this.provider=provider==null?"":provider;
         }
-        String downloadKey() { return hash.toLowerCase(Locale.ROOT)+":"+fileIndex; }
+        boolean isHttp() { return "http".equals(transport) && !streamUrl.isEmpty(); }
+        String downloadKey() {
+            if (!customDownloadKey.isEmpty()) return customDownloadKey;
+            return hash.toLowerCase(Locale.ROOT)+":"+fileIndex;
+        }
         JSONObject publicJson() throws Exception {
-            return new JSONObject().put("name", name).put("index", index).put("downloadKey",downloadKey())
+            JSONObject row = new JSONObject().put("name", name).put("index", index).put("downloadKey",downloadKey())
+                .put("transport", transport)
                 .put("quality", quality).put("seeders", seeders)
                 .put("codecHint",codec.name()).put("codecSupportHint",support.name())
                 .put("bytes", bytes > 0 ? bytes : JSONObject.NULL);
+            if (!provider.isEmpty()) row.put("provider", provider);
+            return row;
         }
     }
 
@@ -178,6 +199,17 @@ final class MediaCatalog {
     static String availability(String imdbId, String title,String year,long deadline) {
         boolean episodic = imdbId.matches("tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}");
         if (!episodic && !imdbId.matches("tt[0-9]{7,10}")) return "unverified";
+        String serviceBase = SourceProviders.sourcesBaseUrl();
+        if (!serviceBase.isEmpty()) {
+            try {
+                String endpoint = serviceBase + "/v1/availability/" + (episodic ? "tv" : "movie") + "/" + imdbId;
+                JSONObject res = getJson(endpoint, 64 * 1024, 1500, 2500, deadline);
+                String st = res.optString("status", "");
+                if ("found".equals(st) || "limited".equals(st) || "unavailable".equals(st) || "unverified".equals(st)) {
+                    return st;
+                }
+            } catch (Exception ignored) { /* Fall back to direct provider inspection. */ }
+        }
         String path = "/stream/" + (episodic ? "series" : "movie") + "/" + imdbId + ".json";
         return SourceProviders.inspectUntil(provider -> {
             JSONObject result = getJson(provider.base + path, 2 * 1024 * 1024, 1200, 1500, deadline);
@@ -186,7 +218,7 @@ final class MediaCatalog {
             List<Source> eligible=eligibleMovieSources(rows,title,year);
             if(!rows.isEmpty()&&eligible.isEmpty())throw new IOException("Movie identity unverified");
             return eligible;
-        }, source -> source.seeders > 0, deadline);
+        }, source -> source.seeders > 0 || source.isHttp(), deadline);
     }
 
     static List<Source> parseAvailabilitySources(JSONObject result, String title, boolean episodic) throws Exception {
@@ -223,16 +255,141 @@ final class MediaCatalog {
     static List<Source> resolve(String imdbId,String title,MobileQualityPolicy policy,boolean playback) throws Exception {
         boolean episodic=imdbId.matches("tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}");
         if (!episodic&&!imdbId.matches("tt[0-9]{7,10}")) throw new IOException("Invalid media ID");
+        CodecRanking.Capabilities capabilities = playback ? AndroidCodecCapabilities.get() : null;
+        String serviceBase = SourceProviders.sourcesBaseUrl();
+        if (!serviceBase.isEmpty()) {
+            try {
+                long svcDeadline = SourceProviders.deadlineAfter(6500);
+                List<Source> remote = resolveFromService(serviceBase, imdbId, title, episodic, policy, capabilities, svcDeadline);
+                if (!remote.isEmpty()) return remote;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw e;
+            } catch (Exception ignored) { /* Fall back to direct client-side parallel providers. */ }
+        }
         String path = "/stream/" + (episodic ? "series" : "movie") + "/" + imdbId + ".json";
         if (!playback) return SourceProviders.firstAvailable(provider -> {
             JSONObject result = getJson(provider.base + path, 2 * 1024 * 1024, 4000, 6000);
             return parseSources(result,title,episodic,policy,null);
         });
-        final long deadline = SourceProviders.deadlineAfter(18000);
-        return SourceProviders.firstViable(provider -> {
+        final long deadline = SourceProviders.deadlineAfter(10000);
+        List<Source> merged = SourceProviders.parallelAll(provider -> {
             JSONObject result = getJson(provider.base + path, 2 * 1024 * 1024, 3500, 4500, deadline);
-            return parseSources(result,title,episodic,policy,AndroidCodecCapabilities.get());
-        }, source -> source.seeders > 0 && source.support != CodecRanking.Support.LIMITED, deadline);
+            return parseSources(result,title,episodic,policy,capabilities);
+        }, deadline);
+        return sortAndDiversify(merged, policy, capabilities);
+    }
+
+    static List<Source> resolveFromService(String serviceBase, String imdbId, String title, boolean episodic,
+            MobileQualityPolicy policy, CodecRanking.Capabilities capabilities, long deadline) throws Exception {
+        String endpoint;
+        if (episodic) {
+            String[] parts = imdbId.split(":");
+            endpoint = serviceBase + "/v1/sources/tv/" + parts[0] + "/" + parts[1] + "/" + parts[2];
+        } else {
+            endpoint = serviceBase + "/v1/sources/movie/" + imdbId;
+        }
+        JSONObject data = getJson(endpoint, 2 * 1024 * 1024, 2500, 4500, deadline);
+        return parseServiceSources(data, title, episodic, policy, capabilities);
+    }
+
+    static List<Source> parseServiceSources(JSONObject data, String title, boolean episodic,
+            MobileQualityPolicy policy, CodecRanking.Capabilities capabilities) {
+        JSONArray rows = data.optJSONArray("sources");
+        List<Source> found = new ArrayList<>();
+        if (rows == null) return found;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null) continue;
+            String transport = row.optString("transport", "torrent").toLowerCase(Locale.ROOT);
+            String name = row.optString("name", "").trim();
+            if (name.isEmpty()) continue;
+            String quality = row.optString("quality", "Unknown");
+            String provider = row.optString("provider", "");
+            long bytes = row.optLong("bytes", -1);
+            CodecRanking.Codec codec = CodecRanking.classify(name, row.optString("codecHint", ""));
+            CodecRanking.Support support = CodecRanking.support(codec, quality, capabilities);
+            if ("http".equals(transport)) {
+                String streamUrl = row.optString("url", "").trim();
+                if (!isSafeHttpStreamUrl(streamUrl)) continue;
+                String key = row.optString("downloadKey", "").trim();
+                if (!key.matches("http:[a-f0-9]{16,64}")) continue;
+                java.util.Map<String, String> hdrs = new java.util.LinkedHashMap<>();
+                JSONObject rawHeaders = row.optJSONObject("headers");
+                if (rawHeaders != null) {
+                    java.util.Iterator<String> it = rawHeaders.keys();
+                    while (it.hasNext()) {
+                        String hk = it.next();
+                        String hv = rawHeaders.optString(hk, "").trim();
+                        if (!hv.isEmpty() && hv.length() <= 512 && !hv.contains("\r") && !hv.contains("\n")) {
+                            hdrs.put(hk, hv);
+                        }
+                    }
+                }
+                found.add(new Source(name, "", "", quality, 0, bytes, 0, -1, codec, support,
+                    "http", streamUrl, key, hdrs, provider));
+            } else {
+                String hash = row.optString("hash", "").toLowerCase(Locale.ROOT);
+                String magnet = row.optString("magnet", "").trim();
+                int fileIndex = row.optInt("fileIndex", -1);
+                if (!hash.matches("[a-f0-9]{40}") || fileIndex < -1) continue;
+                if (!magnet.matches("(?i)^magnet:\\?xt=urn:btih:[a-f0-9]{40}(?:&[^\\r\\n]*)?$")) {
+                    magnet = "magnet:?xt=urn:btih:" + hash + "&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce";
+                }
+                if (!episodic && !containsTitle(name, title)) continue;
+                if (bytes > MAX_BYTES && (!episodic || fileIndex < 0)) continue;
+                int seeders = Math.max(0, row.optInt("seeders", 0));
+                found.add(new Source(name, magnet, hash, quality, seeders, bytes, 0, fileIndex, codec, support,
+                    "torrent", "", "", java.util.Collections.emptyMap(), provider));
+            }
+        }
+        return sortAndDiversify(found, policy, capabilities);
+    }
+
+    static boolean isSafeHttpStreamUrl(String raw) {
+        if (raw == null || raw.isEmpty() || raw.length() > 2048) return false;
+        try {
+            java.net.URI uri = java.net.URI.create(raw);
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getUserInfo() != null) return false;
+            String host = uri.getHost();
+            if (host == null || host.isEmpty()) return false;
+            String lower = host.toLowerCase(Locale.ROOT);
+            if (lower.equals("localhost") || lower.endsWith(".local") || lower.endsWith(".internal")
+                || lower.startsWith("127.") || lower.startsWith("10.") || lower.startsWith("192.168.")
+                || lower.equals("::1")) return false;
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    static List<Source> sortAndDiversify(List<Source> found, MobileQualityPolicy policy, CodecRanking.Capabilities capabilities) {
+        List<Source> torrents = new ArrayList<>();
+        List<Source> https = new ArrayList<>();
+        for (Source s : found) {
+            if (s.isHttp()) https.add(s);
+            else torrents.add(s);
+        }
+        java.util.Comparator<Source> cmp = (a, b) -> {
+            if (capabilities != null) {
+                int support = Integer.compare(CodecRanking.tier(a.support), CodecRanking.tier(b.support));
+                if (support != 0) return support;
+                if (policy != MobileQualityPolicy.CELLULAR) {
+                    int viability = Boolean.compare(b.seeders > 0, a.seeders > 0);
+                    if (viability != 0) return viability;
+                }
+                return CodecRanking.compare(policy, a.quality, a.bytes, score(a, true), a.support,
+                    b.quality, b.bytes, score(b, true), b.support);
+            }
+            return policy.compare(a.quality, a.bytes, score(a, false), b.quality, b.bytes, score(b, false));
+        };
+        torrents.sort(cmp);
+        https.sort(cmp);
+        // Torrents first (embedded subtitles & multi-audio), HTTP strictly as fallback tier.
+        List<Source> combined = new ArrayList<>(torrents.size() + https.size());
+        combined.addAll(torrents);
+        combined.addAll(https);
+        return diverseSources(combined);
     }
 
     static List<Source> parseSources(JSONObject result, String title, boolean episodic) throws Exception {
@@ -350,7 +507,8 @@ final class MediaCatalog {
         for(Source entry:unique){
             if(!keep.contains(entry))continue;
             resultList.add(new Source(entry.name,entry.magnet,entry.hash,entry.quality,
-                entry.seeders,entry.bytes,resultList.size(),entry.fileIndex,entry.codec,entry.support));
+                entry.seeders,entry.bytes,resultList.size(),entry.fileIndex,entry.codec,entry.support,
+                entry.transport,entry.streamUrl,entry.isHttp()?entry.downloadKey():"",entry.httpHeaders,entry.provider));
         }
         return resultList;
     }
@@ -360,7 +518,9 @@ final class MediaCatalog {
      * Actual selected-file metadata is checked independently before readiness. */
     static List<Source> eligibleMovieSources(List<Source> rows,String title,String year) {
         List<Source> eligible=new ArrayList<>();
-        for(Source row:rows)if(MediaFileIdentity.movieEvidence(row.name,title,year))eligible.add(row);
+        for(Source row:rows){
+            if(row.isHttp()||MediaFileIdentity.movieEvidence(row.name,title,year))eligible.add(row);
+        }
         return diverseSources(eligible);
     }
 

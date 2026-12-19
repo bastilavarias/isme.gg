@@ -1,11 +1,38 @@
 package gg.isme.tv;
 
 import java.io.IOException;
+import java.net.URI;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
-/** Fixed discovery priority. Playback may continue past weak results; offline discovery retains firstAvailable. */
+/** Discovery priority and parallel fan-out. Optional configured microservice runs first. */
 final class SourceProviders {
+    private static volatile String configuredBaseUrl = "";
+
+    static void configureBaseUrl(String raw) {
+        if (raw == null) { configuredBaseUrl = ""; return; }
+        String trimmed = raw.trim();
+        while (trimmed.endsWith("/")) trimmed = trimmed.substring(0, trimmed.length() - 1);
+        if (trimmed.isEmpty()) { configuredBaseUrl = ""; return; }
+        try {
+            URI uri = URI.create(trimmed);
+            if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && !uri.getHost().isEmpty()) {
+                configuredBaseUrl = trimmed;
+                return;
+            }
+        } catch (IllegalArgumentException ignored) {}
+        configuredBaseUrl = "";
+    }
+
+    static String sourcesBaseUrl() { return configuredBaseUrl; }
+
     enum Provider {
         TORRENTIO("https://torrentio.strem.fun"),
         MEDIAFUSION("https://mediafusionfortheweebs.midnightignite.me"),
@@ -18,6 +45,48 @@ final class SourceProviders {
 
     interface Lookup<T> {
         List<T> resolve(Provider provider) throws Exception;
+    }
+
+    /** Query all providers concurrently within deadline and merge non-empty results. */
+    static <T> List<T> parallelAll(Lookup<T> lookup, long deadline) throws Exception {
+        Provider[] providers = Provider.values();
+        ExecutorService pool = Executors.newFixedThreadPool(providers.length, r -> {
+            Thread t = new Thread(r, "isme-source-fanout");
+            t.setDaemon(true);
+            return t;
+        });
+        try {
+            List<Future<List<T>>> futures = new ArrayList<>(providers.length);
+            for (Provider provider : providers) {
+                futures.add(pool.submit((Callable<List<T>>) () -> lookup.resolve(provider)));
+            }
+            List<T> merged = new ArrayList<>();
+            boolean responded = false;
+            for (Future<List<T>> future : futures) {
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                long remainingMs = deadline == 0 ? 6000L
+                    : Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()));
+                if (deadline != 0 && System.nanoTime() >= deadline) {
+                    future.cancel(true);
+                    continue;
+                }
+                try {
+                    List<T> rows = future.get(remainingMs, TimeUnit.MILLISECONDS);
+                    responded = true;
+                    if (rows != null && !rows.isEmpty()) merged.addAll(rows);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                } catch (Exception unavailable) {
+                    future.cancel(true);
+                }
+            }
+            if (!merged.isEmpty()) return merged;
+            if (!responded) throw new IOException("Media source providers unavailable");
+            return Collections.emptyList();
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     static <T> List<T> firstAvailable(Lookup<T> lookup) throws Exception {

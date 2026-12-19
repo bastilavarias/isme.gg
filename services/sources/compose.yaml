@@ -1,0 +1,36 @@
+services:
+  sources:
+    build:
+      context: .
+      dockerfile: "${SOURCES_DOCKERFILE:-Dockerfile.local}"
+    image: ismegg-sources:local
+    container_name: ismegg-sources
+    restart: unless-stopped
+    # Use existing Docker bridge: host's automatic subnet pool is exhausted.
+    network_mode: bridge
+    ports:
+      - "${SOURCES_BIND_IP:-192.168.1.109}:${SOURCES_PORT:-18772}:8080"
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    environment:
+      GOMEMLIMIT: 128MiB
+      SOURCES_DB: /data/sources.db
+      PROVIDER_TIMEOUT_MS: "${PROVIDER_TIMEOUT_MS:-4000}"
+      TORRENT_ADDONS: "${TORRENT_ADDONS:-https://torrentio.strem.fun,https://mediafusionfortheweebs.midnightignite.me,https://comet.feels.legal,https://peerflix.mov}"
+      HTTP_ADDONS: "${HTTP_ADDONS:-}"
+      TORZNAB_URL: "${TORZNAB_URL:-}"
+      TORZNAB_API_KEY: "${TORZNAB_API_KEY:-}"
+    volumes:
+      - sources-data:/data
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "2"
+volumes:
+  sources-data:
