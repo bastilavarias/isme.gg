@@ -6,6 +6,7 @@ import 'design.dart';
 /// Display connected peer telemetry only. Resolving/retiring sessions and
 /// missing counts are unknown, not zero. Never infer from advertised seeds.
 String connectedPeerCaption(Map<String,dynamic> state,{bool unavailable=false}){
+  if(!unavailable&&state['transport']=='http')return 'Direct HTTP stream';
   if(!unavailable&&const ['loading','buffering','ready'].contains(state['status'])){
     final count=state['peers'];
     if(count is int&&count>=0)return '$count ${count==1?'peer':'peers'} connected';

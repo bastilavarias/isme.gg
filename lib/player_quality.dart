@@ -17,7 +17,7 @@ String? sourceKey(Iterable<dynamic> rows,int index){
   final matches=qualityCandidates(rows,null).where((r)=>r['index']==index).toList();
   if(matches.length!=1)return null;
   final key=matches.single['downloadKey'];
-  return key is String&&RegExp(r'^[a-f0-9]{40}:(?:-1|[0-9]{1,10})$').hasMatch(key)?key:null;
+  return key is String&&RegExp(r'^(?:[a-f0-9]{40}:(?:-1|[0-9]{1,10})|http:[a-f0-9]{16,64})$').hasMatch(key)?key:null;
 }
 class QualityChoice{
   final String? quality;
