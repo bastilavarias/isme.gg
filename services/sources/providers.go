@@ -39,8 +39,11 @@ var (
 	reH264       = regexp.MustCompile(`(?i)(?:x264|h\.?264|avc)`)
 	reHDR        = regexp.MustCompile(`(?i)(?:\bhdr10?\b|\bdolby[\s.]?vision\b|\bdv\b)`)
 	reEmbeddedOK = regexp.MustCompile(`(?i)(?:\.mkv\b|\bweb-?dl\b|\bbluray\b|\bremux\b|\bmulti\b|\bdual[\s.-]?audio\b)`)
-	reNonAlpha   = regexp.MustCompile(`[^a-z0-9]+`)
-	reBTIH       = regexp.MustCompile(`(?i)xt=urn:btih:([a-f0-9]{40})`)
+	reNonAlpha       = regexp.MustCompile(`[^a-z0-9]+`)
+	reBTIH           = regexp.MustCompile(`(?i)xt=urn:btih:([a-f0-9]{40})`)
+	reHTTPJunk       = regexp.MustCompile(`(?is)(?:\bfree\s*trial\b|\bpremium\s*only\b|\bsign\s*in\b|\blog\s*in\b|\bother\s*version\b|🔒)`)
+	reHTTPForeignDub = regexp.MustCompile(`(?is)(?:\baudio\s+latino\b|\blatino\b|\bespa[ñn]ol\b|\bcastellano\b|\bt[üu]rk[çc]e\b|\bfran[çc]ais\b|\bdeutsch\b|\bitaliano\b|\bportugu[êe]s\b|\bdublado\b|\bрусский\b|\bhindi\s+dub\b|\bpolski\b)`)
+	reHTTPOriginal   = regexp.MustCompile(`(?is)(?:\boriginal\s+audio\b|\benglish\b|\beng\b)`)
 )
 
 type Source struct {
@@ -358,6 +361,9 @@ func parseStremioStreams(streams []stremioStream, p ProviderConfig, q ProviderQu
 		// Direct HTTP/HLS stream (Tier 2 fallback)
 		if rawURL != "" && isSafeMediaURL(rawURL) {
 			if bytesVal > maxFileBytes {
+				continue
+			}
+			if isUnwantedHTTPStream(release) {
 				continue
 			}
 			out = append(out, Source{
@@ -797,4 +803,14 @@ func selectDiverse(ranked []Source, limit int) []Source {
 		}
 	}
 	return out
+}
+
+func isUnwantedHTTPStream(release string) bool {
+	if reHTTPJunk.MatchString(release) {
+		return true
+	}
+	if reHTTPForeignDub.MatchString(release) && !reHTTPOriginal.MatchString(release) {
+		return true
+	}
+	return false
 }

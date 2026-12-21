@@ -187,3 +187,63 @@ func TestTorznabXMLParsing(t *testing.T) {
 		t.Fatalf("unexpected torznab sources: %+v", resp.Sources)
 	}
 }
+
+func TestHTTPStreamJunkAndForeignDubFiltering(t *testing.T) {
+	httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"streams": [
+				{
+					"name": "🔒 4K/1080p",
+					"title": "Original Audio [FREE TRIAL]",
+					"url": "https://cdn.example.invalid/trial.mp4"
+				},
+				{
+					"name": "🌐 720p",
+					"title": "Audio Latino [FREE]",
+					"url": "https://cdn.example.invalid/latino.mp4"
+				},
+				{
+					"name": "🌐 720p",
+					"title": "Türkçe Ses [FREE]",
+					"url": "https://cdn.example.invalid/turkish.mp4"
+				},
+				{
+					"name": "🌐",
+					"title": "✅ OTHER VERSION",
+					"url": "https://cdn.example.invalid/other.mp4"
+				},
+				{
+					"name": "🌐 480p - VLC Player",
+					"title": "Original Audio [FREE]",
+					"url": "https://cdn.example.invalid/clean.mp4"
+				}
+			]
+		}`))
+	}))
+	defer httpSrv.Close()
+
+	cache, err := OpenCache(":memory:")
+	if err != nil {
+		t.Fatalf("open cache: %v", err)
+	}
+	defer cache.Close()
+
+	svc := NewService(cache, httpSrv.Client(), []ProviderConfig{
+		{Name: "notorrent", BaseURL: httpSrv.URL, Kind: "stremio-http", AllowHTTP: true},
+	}, 2*time.Second)
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/sources/movie/tt34385689", nil)
+	rec := httptest.NewRecorder()
+	svc.Routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	var resp SourcesResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(resp.Sources) != 1 || resp.Sources[0].URL != "https://cdn.example.invalid/clean.mp4" {
+		t.Fatalf("expected only clean Original Audio [FREE] stream, got %+v", resp.Sources)
+	}
+}
