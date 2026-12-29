@@ -324,6 +324,7 @@ final class LocalCinemaServer {
             if (method.equals("GET") && (path.equals("/api/subtitles") || path.equals("/api/subtitle"))) {
                 final long generation = torrents.generation();
                 final String imdb = torrents.currentImdbId();
+                final String videoFileName = torrents.currentFileName();
                 handedOff.set(true);
                 try {
                     subtitleWorkers.execute(() -> {
@@ -331,7 +332,7 @@ final class LocalCinemaServer {
                             try {
                                 if (generation != torrents.generation()) throw new IOException("Stale subtitle request");
                                 if (path.equals("/api/subtitles")) {
-                                    JSONObject tracks = subtitles.tracks(imdb, generation);
+                                    JSONObject tracks = subtitles.tracks(imdb, generation, videoFileName);
                                     if (generation != torrents.generation()) throw new IOException("Stale subtitle request");
                                     sendJson(out, 200, tracks);
                                 } else {

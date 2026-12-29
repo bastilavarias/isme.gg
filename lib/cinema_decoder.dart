@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart' as mk;
 import 'package:video_player/video_player.dart';
 import 'automatic_subtitles.dart';
+import 'subtitle_policy.dart';
 
 /// Android playback adapter. ExoPlayer is the only active decoder; Windows
 /// retains its own libmpv adapter and shares subtitle policy.
@@ -30,6 +31,7 @@ abstract class CinemaDecoder extends ValueNotifier<VideoPlayerValue>{
   Listenable get subtitleUpdates => this;
   Future<void> suspendEmbeddedSubtitles() async {}
   void startSubtitles(String language) {}
+  Future<void> waitForEmbeddedSubtitles({required String language, Duration timeout = const Duration(milliseconds: 1500)}) async {}
   Future<void> selectSubtitle(String id) async {}
   Future<Map<String,dynamic>> diagnostics() async => {};
   bool get renderedFrameObserved=>false;
@@ -51,7 +53,8 @@ class ExoPlayerDecoder extends CinemaDecoder{
   String _caption='';
   Uint8List? _bitmap;
   Timer? _captionPoll;
-  bool _sampling=false,_bridgeAvailable=true,_suppressCues=true,_seeking=false,_renderedFrame=false;
+  Completer<void>? _initialSnapshot;
+  bool _sampling=false,_bridgeAvailable=true,_suppressCues=true,_seeking=false,_renderedFrame=false,_snapshotSeen=false;
   @override bool get renderedFrameObserved=>_renderedFrame;
   int _captionRevision=0;
   bool get _canBridge=>!_released&&_bridgeAvailable&&controller.value.isInitialized;
@@ -70,8 +73,45 @@ class ExoPlayerDecoder extends CinemaDecoder{
   @override void startSubtitles(String language){
     if(!_canBridge)return;
     _subtitles.start(language:language);
-    _captionPoll??=Timer.periodic(const Duration(milliseconds:350),(_)=>unawaited(_sampleCaptions()));
+    _captionPoll??=Timer.periodic(const Duration(milliseconds:100),(_)=>unawaited(_sampleCaptions()));
     unawaited(_sampleCaptions());
+  }
+  @override Future<void> waitForEmbeddedSubtitles({
+    required String language,
+    Duration timeout = const Duration(milliseconds: 1500),
+  }) async {
+    if (!_canBridge) return;
+    final deadline = DateTime.now().add(timeout);
+    if (!_snapshotSeen) {
+      final waiter = _initialSnapshot ??= Completer<void>();
+      unawaited(_sampleCaptions());
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining > Duration.zero) {
+        await waiter.future.timeout(remaining, onTimeout: () {});
+      }
+    }
+    if (!_canBridge) return;
+    // After a resume seek, ExoPlayer may publish embedded text tracks a few
+    // hundred milliseconds after the initial snapshot. Give it a short window
+    // before falling back to external subtitles.
+    final trackGrace = DateTime.now().add(const Duration(milliseconds: 450));
+    while (_canBridge && _tracks.isEmpty && DateTime.now().isBefore(trackGrace) && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 75));
+      if (_canBridge && _tracks.isEmpty) await _sampleCaptions();
+    }
+    if (!_canBridge || !SubtitlePolicy.preferredEmbedded(_tracks, language)) return;
+    // A preferred embedded track exists; let AutomaticSubtitles finish its
+    // debounce and native track selection so external subtitles don't preempt it.
+    while (_canBridge && DateTime.now().isBefore(deadline)) {
+      final current = activeSubtitle;
+      if (current != null && SubtitlePolicy.preferredEmbedded([current], language)) return;
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+    }
+  }
+  void _markSnapshotSeen() {
+    _snapshotSeen = true;
+    final waiter = _initialSnapshot;
+    if (waiter != null && !waiter.isCompleted) waiter.complete();
   }
   Future<void> _sampleCaptions()async{
     if(!_canBridge||_sampling||_seeking)return;
@@ -93,10 +133,12 @@ class ExoPlayerDecoder extends CinemaDecoder{
       _selected=selected;_caption=text;_bitmap=bitmap;
       if(changed)_trackChanges.add(tracks);
       if(changed||displayChanged){_subtitleUpdates.notifyListeners();notifyListeners();}
+      _markSnapshotSeen();
     }catch(_){
       // Bridge failures must never break ExoPlayer playback or external CC.
       if(!_released){_bridgeAvailable=false;_captionPoll?.cancel();_captionPoll=null;
         _tracks=[];_selected=null;_caption='';_bitmap=null;_subtitleUpdates.notifyListeners();notifyListeners();}
+      _markSnapshotSeen();
     }finally{_sampling=false;}
   }
   Future<void> _selectTrack(String id)async{
@@ -152,6 +194,7 @@ class ExoPlayerDecoder extends CinemaDecoder{
   @override Future<void> release()async{
     if(_released)return;
     _released=true;_captionRevision++;_captionPoll?.cancel();controller.removeListener(_sync);
+    _markSnapshotSeen();
     try{await _subtitles.dispose().timeout(const Duration(seconds:3));}catch(_){}
     await _trackChanges.close();_subtitleUpdates.dispose();
     try{await controller.dispose();}finally{super.dispose();}

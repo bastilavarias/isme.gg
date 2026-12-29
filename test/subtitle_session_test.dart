@@ -126,4 +126,40 @@ void main() {
     expect(session.textAt(position), isEmpty);
     expect(session.selectedId, isNull);
   });
+
+  test('offset shifts cue lookup earlier or later and clamps to 30 seconds', () async {
+    final session = SubtitleSession();
+    await session.select(
+      session.begin(),
+      1,
+      (_) async => 'WEBVTT\n\n00:00:10.000 --> 00:00:14.000\nSynced line\n\n',
+    );
+    expect(session.hasOverlay, isTrue);
+    expect(session.textAt(const Duration(seconds: 9)), isEmpty);
+    expect(session.textAt(const Duration(seconds: 10)), 'Synced line');
+
+    // Negative offset makes delayed subtitles appear earlier.
+    session.shiftOffset(const Duration(milliseconds: -1000));
+    expect(SubtitleSession.formatOffset(session.offset), '-1.0s');
+    expect(session.textAt(const Duration(seconds: 9)), 'Synced line');
+    expect(session.textAt(const Duration(seconds: 13)), isEmpty);
+
+    // Positive offset delays early subtitles.
+    session.setOffset(const Duration(milliseconds: 1500));
+    expect(SubtitleSession.formatOffset(session.offset), '+1.5s');
+    expect(session.textAt(const Duration(seconds: 10)), isEmpty);
+    expect(session.textAt(const Duration(seconds: 12)), 'Synced line');
+
+    // Clamping and safe behavior before 0:00.
+    session.setOffset(const Duration(seconds: 90));
+    expect(session.offset, SubtitleSession.maxOffset);
+    expect(session.textAt(const Duration(seconds: 5)), isEmpty);
+
+    session.setOffset(const Duration(seconds: -90));
+    expect(session.offset, -SubtitleSession.maxOffset);
+
+    session.reset();
+    expect(session.offset, Duration.zero);
+    expect(SubtitleSession.formatOffset(session.offset), '0.0s');
+  });
 }

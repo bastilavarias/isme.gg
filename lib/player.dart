@@ -248,7 +248,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     // the next episode. Native preparation is consumed by its exact ID.
     setState((){
       _movie=next;resume=widget.history.position(next);lastPosition=resume;
-      lastAdvance=DateTime.now();sources=[];requestedQuality=null;manualSubtitleChoice=null;localSubtitleText=null;subtitleSession.reset();lastControl=null;lastBottom=null;
+      lastAdvance=DateTime.now();sources=[];requestedQuality=null;localSubtitleText=null;subtitleSession.reset();lastControl=null;lastBottom=null;
+      _restoreSavedSubtitleChoice();
       _resetNext();_transitioning=false;wantsPlayback=true;
     });
     await start();
@@ -444,10 +445,21 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     return true;
   }
   String get subtitleLanguage=>AppPreferences.subtitles(widget.history.prefs);
+  void _restoreSavedSubtitleChoice() {
+    if (widget.magnet.isNotEmpty) {
+      manualSubtitleChoice = null;
+      return;
+    }
+    final saved = SubtitleChoiceStore.load(widget.history.prefs, _movie.id);
+    manualSubtitleChoice = saved;
+    final offsetMs = SubtitleChoiceStore.offsetMsOf(saved);
+    if (offsetMs != 0) subtitleSession.setOffset(Duration(milliseconds: offsetMs));
+  }
   @override void initState(){
     super.initState();WidgetsBinding.instance.addObserver(this);
     unawaited(widget.engine.setPlaybackActive(true));
     _movie=widget.movie;
+    _restoreSavedSubtitleChoice();
     resume=widget.magnet.isEmpty?widget.history.position(_movie):Duration.zero;
     HardwareKeyboard.instance.addHandler(fallbackRemote);
     if(!widget.engine.tv)unawaited(_setMobileFullscreen(true));
@@ -1020,33 +1032,50 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     final revision=subtitleSession.begin();
     final language=subtitleLanguage;
     if(!samePlayer(c,n))return;
+    final savedOffsetMs = SubtitleChoiceStore.offsetMsOf(manualSubtitleChoice);
+    subtitleSession.setOffset(Duration(milliseconds: savedOffsetMs));
+    final manual=manualSubtitleChoice;
+    if(manual!=null&&manual['off']==true){
+      await c.selectSubtitle('no');
+      subtitleSession.clear(revision);
+      if(samePlayer(c,n)&&subtitleSession.isCurrent(revision))setState((){});
+      return;
+    }
     c.startSubtitles(language);
-    if(language=='off')return;
+    if(language=='off'&&(manual==null||manual['off']==true))return;
     bool valid()=>samePlayer(c,n)&&subtitleSession.isCurrent(revision);
     final local=localSubtitleText;
     if(local!=null){
       try{if(await applyLocalSubtitle(c,revision,local)&&valid()){setState((){});return;}}catch(_){if(!valid())return;}
     }
-    final manual=manualSubtitleChoice;
-    if(manual!=null&&manual['embedded']==true&&c.supportsEmbeddedSubtitles){
-      // ExoPlayer tracks can arrive asynchronously after the decoder is ready.
-      for(var i=0;i<5&&valid()&&c.embeddedSubtitles.isEmpty;i++){
-        await Future<void>.delayed(const Duration(milliseconds:200));
-      }
+    // Wait for ExoPlayer embedded tracks to be discovered and automatically
+    // selected before considering external OpenSubtitles tracks. Without this,
+    // resumed/continued videos can lose the race to a cached or fast external
+    // track and disable the synced embedded subtitle.
+    if(c.supportsEmbeddedSubtitles){
+      await c.waitForEmbeddedSubtitles(language:language);
       if(!valid())return;
-      final match=c.embeddedSubtitles.where((t)=>t.title==manual['name']&&t.language==manual['lang']).firstOrNull;
-      if(match!=null){try{await c.selectSubtitle(match.id);if(valid())setState((){});return;}catch(_){if(!valid())return;}}
+    }
+    if(manual!=null&&manual['embedded']==true&&c.supportsEmbeddedSubtitles){
+      final wantedName=manual['name']?.toString();
+      final wantedLang=manual['lang']?.toString();
+      final exactEmbedded=c.embeddedSubtitles.where((t)=>t.title==wantedName&&t.language==wantedLang).firstOrNull;
+      final langEmbedded=exactEmbedded??(wantedLang!=null&&wantedLang.isNotEmpty
+        ? c.embeddedSubtitles.where((t)=>t.language==wantedLang&&preferredEmbeddedSubtitle([t],wantedLang)).firstOrNull
+        : null);
+      if(langEmbedded!=null){try{await c.selectSubtitle(langEmbedded.id);if(valid())setState((){});return;}catch(_){if(!valid())return;}}
     }
     if(widget.magnet.isNotEmpty)return;
     bool preferredActive(){
       final track=c.activeSubtitle;
       return track!=null&&preferredEmbeddedSubtitle([track],language);
     }
-    if(manual==null&&preferredActive())return;
+    final wantsExternal=manual!=null&&manual['embedded']!=true&&manual['name']!=null;
+    if(!wantsExternal&&preferredActive())return;
     final tracks=await SubtitlePolicy.discover(widget.engine.subtitles,valid:valid);
     if(!valid())return;
     final ranked=subtitleCandidates(tracks,language);
-    final exact=manual!=null&&manual['embedded']!=true?ranked.where((t)=>t['name']==manual['name']&&t['lang']==manual['lang']).firstOrNull:null;
+    final exact=wantsExternal?ranked.where((t)=>t['name']==manual['name']&&t['lang']==manual['lang']).firstOrNull:null;
     if(exact==null&&preferredActive())return;
     final candidates=[if(exact!=null)exact,...ranked.where((t)=>t!=exact)];
     final applied=await SubtitlePolicy.select(candidates,valid:valid,
@@ -1079,6 +1108,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
         title:const Text('Subtitles'),children:[
           Padding(padding:const EdgeInsets.fromLTRB(24,0,24,8),child:Text('Active: $activeSubtitleLabel')),
           TextButton(autofocus:true,onPressed:()=>Navigator.pop(ctx,{'id':-2}),child:Text('Subtitle size: ${subtitleSizes[subtitleSize]}')),
+          TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-6}),child:Text(
+            subtitleSession.hasOverlay
+              ? 'Subtitle sync: ${SubtitleSession.formatOffset(subtitleSession.offset)}'
+              : 'Subtitle sync (external/local only)')),
           TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-3}),child:const Text('Automatic')),
           TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-5}),child:const Text('Open subtitle file (SRT/VTT)')),
           if(c.supportsEmbeddedSubtitles&&c.embeddedSubtitles.isNotEmpty)const Padding(padding:EdgeInsets.all(8),child:Text('Embedded subtitles')),
@@ -1103,6 +1136,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       if(choice==null||!samePlayer(c,n))return;
       final id=choice['id'] as int;
       if(id==-2){await chooseSubtitleSize();return;}
+      if(id==-6){await chooseSubtitleSync();return;}
       final revision=subtitleSession.begin();
       if(id==-5){
         final raw=await widget.engine.pickSubtitle();
@@ -1117,7 +1151,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       }
       if(id==-3){
         localSubtitleText=null;manualSubtitleChoice=null;
+        subtitleSession.setOffset(Duration.zero);
         subtitleSession.clear(revision);
+        if(widget.magnet.isEmpty)await SubtitleChoiceStore.clear(widget.history.prefs,_movie.id);
         if(subtitleLanguage=='off')await widget.history.prefs.setString(AppPreferences.subtitleLanguageKey,'eng');
         if(samePlayer(c,n)&&subtitleSession.isCurrent(revision))unawaited(autoSubtitles(c,n));
         return;
@@ -1131,7 +1167,27 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       }
       if(applied&&samePlayer(c,n)&&subtitleSession.isCurrent(revision)){
         localSubtitleText=null;
-        manualSubtitleChoice=id==-1?null:Map<String,dynamic>.of(choice);
+        if(id==-1){
+          subtitleSession.setOffset(Duration.zero);
+          manualSubtitleChoice={'off':true,'offsetMs':0};
+          if(widget.magnet.isEmpty){
+            await SubtitleChoiceStore.save(widget.history.prefs,_movie.id,off:true);
+          }
+        }else{
+          if(id==-4)subtitleSession.setOffset(Duration.zero);
+          manualSubtitleChoice={
+            'off':false,
+            'embedded':id==-4,
+            if(choice['name']!=null)'name':choice['name'],
+            if(choice['lang']!=null)'lang':choice['lang'],
+            'offsetMs':subtitleSession.offset.inMilliseconds,
+          };
+          if(widget.magnet.isEmpty){
+            await SubtitleChoiceStore.save(widget.history.prefs,_movie.id,
+              embedded:id==-4,name:choice['name']?.toString(),lang:choice['lang']?.toString(),
+              offsetMs:subtitleSession.offset.inMilliseconds);
+          }
+        }
         setState((){});
         debugPrint('IsmePlayback: subtitle selection applied generation=$n');
         await widget.history.prefs.setString(AppPreferences.subtitleLanguageKey,
@@ -1139,6 +1195,58 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       }
     }catch(_){if(samePlayer(c,n))notice('Subtitles unavailable.');}
     finally{if(samePlayer(c,n))showControls();}
+  }
+  Future<void> chooseSubtitleSync() async {
+    if (!subtitleSession.hasOverlay) {
+      notice('Subtitle sync adjusts external or local subtitles. Embedded subtitles follow the video track.');
+      return;
+    }
+    await settingsDialog<void>((ctx)=>ListenableBuilder(
+      listenable: subtitleSession,
+      builder: (_, __) => SimpleDialog(
+        title: const Text('Subtitle sync'),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text(
+              'Current offset: ${SubtitleSession.formatOffset(subtitleSession.offset)}\n'
+              'Use negative values if subtitles appear late, positive if early.',
+            ),
+          ),
+          for (final step in const <({String label, Duration delta})>[
+            (label: 'Earlier -1.0s', delta: Duration(milliseconds: -1000)),
+            (label: 'Earlier -0.5s', delta: Duration(milliseconds: -500)),
+            (label: 'Earlier -0.25s', delta: Duration(milliseconds: -250)),
+            (label: 'Later +0.25s', delta: Duration(milliseconds: 250)),
+            (label: 'Later +0.5s', delta: Duration(milliseconds: 500)),
+            (label: 'Later +1.0s', delta: Duration(milliseconds: 1000)),
+          ])
+            TextButton(
+              autofocus: step.delta == const Duration(milliseconds: -500),
+              onPressed: () => subtitleSession.shiftOffset(step.delta),
+              child: Text(step.label),
+            ),
+          TextButton(
+            onPressed: () => subtitleSession.setOffset(Duration.zero),
+            child: const Text('Reset (0.0s)'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    ));
+    if (!mounted || closed) return;
+    final offsetMs = subtitleSession.offset.inMilliseconds;
+    manualSubtitleChoice = {
+      if (manualSubtitleChoice != null) ...manualSubtitleChoice!,
+      'offsetMs': offsetMs,
+    };
+    if (widget.magnet.isEmpty) {
+      await SubtitleChoiceStore.save(widget.history.prefs, _movie.id, offsetMs: offsetMs);
+    }
+    if (mounted && !closed) setState(() {});
   }
   Future<void> chooseSubtitleSize() async {
     final value=await settingsDialog<int>((ctx)=>SimpleDialog(title:const Text('Subtitle size'),children:[
@@ -1544,7 +1652,8 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           const SizedBox(height:16),FilledButton(focusNode:retryFocus,autofocus:true,onPressed:playbackCore.identityRejected(sources,source)?null:()=>start(index:source,manual:explicitSource),child:const Text('Retry')),
           if(playbackCore.rank(sources,preserveQuality:preserveSourceQuality).isNotEmpty)TextButton(focusNode:otherSourceFocus,onPressed:chooseSource,child:const Text('Other source'))
         ]))),
-        if(c!=null&&!leaving&&!_inPip)ValueListenableBuilder<VideoPlayerValue>(valueListenable:c,builder:(_,v,__){
+        if(c!=null&&!leaving&&!_inPip)ListenableBuilder(listenable:Listenable.merge([c,subtitleSession]),builder:(_,__){
+          final v=c.value;
           final caption=captionId!=null?subtitleSession.textAt(v.position):c.embeddedCaptionText;
           final bitmap=captionId==null?c.embeddedCaptionBitmap:null;
           return Stack(children:[

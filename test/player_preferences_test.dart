@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:video_player/video_player.dart';
 import 'package:ismegg/player_preferences.dart';
 import 'package:ismegg/app_preferences.dart';
@@ -58,5 +59,50 @@ void main() {
     expect(compatibleAudioTrack([surround, dubbed])?.id, 'surround');
     expect(compatibleAudioTrack([dubbed]), isNull);
     expect(audioTrackLabel(stereo), contains('Stereo'));
+  });
+  test('subtitleCandidates prioritizes higher filename-match scores within each language', () {
+    final scored = <Map<String, dynamic>>[
+      {'id': 0, 'lang': 'eng', 'score': 0},
+      {'id': 1, 'lang': 'eng', 'score': 65},
+      {'id': 2, 'lang': 'eng', 'score': 20},
+      {'id': 3, 'lang': 'fil', 'score': 10},
+      {'id': 4, 'lang': 'fil', 'score': 45},
+    ];
+    expect(subtitleCandidates(scored, 'eng').map((t) => t['id']), [1, 2, 0, 4, 3]);
+    expect(subtitleCandidates(scored, 'fil').map((t) => t['id']), [4, 3, 1, 2, 0]);
+  });
+  test('SubtitleChoiceStore persists per-media track and offset across resume with bounded cache', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await SubtitleChoiceStore.save(
+      prefs,
+      'imdb:tt1234567:s2:e5',
+      embedded: true,
+      name: 'English',
+      lang: 'eng',
+      offsetMs: -500,
+    );
+    final loaded = SubtitleChoiceStore.load(prefs, 'imdb:tt1234567:s2:e5');
+    expect(loaded?['embedded'], isTrue);
+    expect(loaded?['name'], 'English');
+    expect(loaded?['lang'], 'eng');
+    expect(SubtitleChoiceStore.offsetMsOf(loaded), -500);
+
+    await SubtitleChoiceStore.save(prefs, 'imdb:tt1234567:s2:e5', offsetMs: 99999);
+    expect(SubtitleChoiceStore.offsetMsOf(SubtitleChoiceStore.load(prefs, 'imdb:tt1234567:s2:e5')), 30000);
+
+    await SubtitleChoiceStore.save(prefs, 'imdb:tt1234567:s2:e5', off: true);
+    final offRow = SubtitleChoiceStore.load(prefs, 'imdb:tt1234567:s2:e5');
+    expect(offRow?['off'], isTrue);
+    expect(SubtitleChoiceStore.offsetMsOf(offRow), 0);
+
+    await SubtitleChoiceStore.clear(prefs, 'imdb:tt1234567:s2:e5');
+    expect(SubtitleChoiceStore.load(prefs, 'imdb:tt1234567:s2:e5'), isNull);
+
+    for (var i = 0; i < SubtitleChoiceStore.maxEntries + 5; i++) {
+      await SubtitleChoiceStore.save(prefs, 'imdb:tt00000$i', embedded: false, name: 'Sub $i', lang: 'eng');
+    }
+    expect(SubtitleChoiceStore.load(prefs, 'imdb:tt000000'), isNull);
+    expect(SubtitleChoiceStore.load(prefs, 'imdb:tt0000034')?['name'], 'Sub 34');
   });
 }
