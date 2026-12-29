@@ -1103,36 +1103,53 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     // Show a focusable menu immediately, while provider discovery runs.
     final tracksFuture=widget.magnet.isEmpty?widget.engine.subtitles():Future.value(<Map<String,dynamic>>[]);
     try {
-      final choice=await settingsDialog<Map<String,dynamic>>((ctx)=>ListenableBuilder(
-        listenable:Listenable.merge([subtitleSession,c.subtitleUpdates]),builder:(_,__)=>SimpleDialog(
-        title:const Text('Subtitles'),children:[
-          Padding(padding:const EdgeInsets.fromLTRB(24,0,24,8),child:Text('Active: $activeSubtitleLabel')),
-          TextButton(autofocus:true,onPressed:()=>Navigator.pop(ctx,{'id':-2}),child:Text('Subtitle size: ${subtitleSizes[subtitleSize]}')),
-          TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-6}),child:Text(
-            subtitleSession.hasOverlay
-              ? 'Subtitle sync: ${SubtitleSession.formatOffset(subtitleSession.offset)}'
-              : 'Subtitle sync (external/local only)')),
-          TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-3}),child:const Text('Automatic')),
-          TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-5}),child:const Text('Open subtitle file (SRT/VTT)')),
-          if(c.supportsEmbeddedSubtitles&&c.embeddedSubtitles.isNotEmpty)const Padding(padding:EdgeInsets.all(8),child:Text('Embedded subtitles')),
-          for(final track in c.embeddedSubtitles)TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-4,'trackId':track.id,'name':track.title,'lang':track.language,'embedded':true}),
-            child:Text([if(c.activeSubtitle?.id==track.id)'✓',track.title??'Track ${track.id}',track.language??''].join(' · '))),
-          TextButton(onPressed:()=>Navigator.pop(ctx,{'id':-1,'lang':'off'}),child:Row(mainAxisSize:MainAxisSize.min,children:[
-            if(activeSubtitleLabel=='Off')const Icon(Icons.check,size:18),const SizedBox(width:6),const Text('Off'),
-          ])),
+      final choice=await playerPanel<Map<String,dynamic>>('Subtitles',Builder(builder:(ctx)=>ListenableBuilder(
+        listenable:Listenable.merge([subtitleSession,c.subtitleUpdates]),builder:(_,__)=>Column(
+          mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+          Padding(padding:const EdgeInsets.fromLTRB(16,4,16,8),child:Text('Active: $activeSubtitleLabel',
+            style:const TextStyle(color:CinemaColors.muted,fontSize:13))),
+          ListTile(autofocus:true,leading:const Icon(Icons.format_size),title:const Text('Subtitle size'),
+            subtitle:Text(subtitleSizes[subtitleSize]),trailing:const Icon(Icons.chevron_right),
+            onTap:()=>Navigator.pop(ctx,{'id':-2})),
+          ListTile(leading:const Icon(Icons.tune),title:const Text('Subtitle sync'),
+            subtitle:Text(subtitleSession.hasOverlay
+              ? SubtitleSession.formatOffset(subtitleSession.offset)
+              : 'External/local subtitles only'),
+            trailing:const Icon(Icons.chevron_right),
+            onTap:()=>Navigator.pop(ctx,{'id':-6})),
+          ListTile(leading:const Icon(Icons.auto_awesome),title:const Text('Automatic'),
+            onTap:()=>Navigator.pop(ctx,{'id':-3})),
+          ListTile(leading:const Icon(Icons.folder_open),title:const Text('Open subtitle file (SRT/VTT)'),
+            onTap:()=>Navigator.pop(ctx,{'id':-5})),
+          ListTile(leading:const Icon(Icons.closed_caption_disabled),title:const Text('Off'),
+            trailing:activeSubtitleLabel=='Off'?const Icon(Icons.check):null,
+            onTap:()=>Navigator.pop(ctx,{'id':-1,'lang':'off'})),
+          if(c.supportsEmbeddedSubtitles&&c.embeddedSubtitles.isNotEmpty)...[
+            const Divider(),
+            const Padding(padding:EdgeInsets.fromLTRB(16,8,16,4),
+              child:Text('Embedded subtitles',style:TextStyle(fontWeight:FontWeight.w600))),
+            for(final track in c.embeddedSubtitles)ListTile(
+              title:Text([track.title??'Track ${track.id}',if((track.language??'').isNotEmpty)track.language!].join(' · ')),
+              trailing:captionId==null&&c.activeSubtitle?.id==track.id?const Icon(Icons.check):null,
+              onTap:()=>Navigator.pop(ctx,{'id':-4,'trackId':track.id,'name':track.title,'lang':track.language,'embedded':true})),
+          ],
+          const Divider(),
+          const Padding(padding:EdgeInsets.fromLTRB(16,8,16,4),
+            child:Text('External subtitles',style:TextStyle(fontWeight:FontWeight.w600))),
           FutureBuilder<List<Map<String,dynamic>>>(future:tracksFuture,builder:(_,snapshot){
             if(snapshot.hasError)return const Padding(padding:EdgeInsets.all(16),child:Text('Subtitles unavailable'));
             if(!snapshot.hasData)return const Padding(padding:EdgeInsets.all(16),child:LinearProgressIndicator());
             final tracks=snapshot.data!;
             if(tracks.isEmpty)return const Padding(padding:EdgeInsets.all(16),child:Text('No external subtitles found'));
-            return SizedBox(width:420,child:ConstrainedBox(constraints:const BoxConstraints(maxHeight:300),child:ListView(
-              shrinkWrap:true,children:[
-                for(final track in tracks.take(60)) TextButton(onPressed:()=>Navigator.pop(ctx,track),
-                  child:Row(children:[SizedBox(width:24,child:track['id']==captionId?const Icon(Icons.check,size:18):null),
-                    Expanded(child:Text(subtitleTrackLabel(track).isEmpty?'Subtitle':subtitleTrackLabel(track),maxLines:2,overflow:TextOverflow.ellipsis))]))
-              ])));
-          })
-        ])));
+            return Column(mainAxisSize:MainAxisSize.min,children:[
+              for(final track in tracks.take(60))ListTile(
+                title:Text(subtitleTrackLabel(track).isEmpty?'Subtitle':subtitleTrackLabel(track),
+                  maxLines:2,overflow:TextOverflow.ellipsis),
+                trailing:track['id']==captionId?const Icon(Icons.check):null,
+                onTap:()=>Navigator.pop(ctx,track)),
+            ]);
+          }),
+        ]))));
       if(choice==null||!samePlayer(c,n))return;
       final id=choice['id'] as int;
       if(id==-2){await chooseSubtitleSize();return;}
@@ -1201,16 +1218,18 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       notice('Subtitle sync adjusts external or local subtitles. Embedded subtitles follow the video track.');
       return;
     }
-    await settingsDialog<void>((ctx)=>ListenableBuilder(
+    await playerPanel<void>('Subtitle sync', Builder(builder: (ctx) => ListenableBuilder(
       listenable: subtitleSession,
-      builder: (_, __) => SimpleDialog(
-        title: const Text('Subtitle sync'),
+      builder: (_, __) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: Text(
               'Current offset: ${SubtitleSession.formatOffset(subtitleSession.offset)}\n'
               'Use negative values if subtitles appear late, positive if early.',
+              style: const TextStyle(color: CinemaColors.muted, fontSize: 13),
             ),
           ),
           for (final step in const <({String label, Duration delta})>[
@@ -1221,22 +1240,24 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
             (label: 'Later +0.5s', delta: Duration(milliseconds: 500)),
             (label: 'Later +1.0s', delta: Duration(milliseconds: 1000)),
           ])
-            TextButton(
+            ListTile(
               autofocus: step.delta == const Duration(milliseconds: -500),
-              onPressed: () => subtitleSession.shiftOffset(step.delta),
-              child: Text(step.label),
+              title: Text(step.label),
+              onTap: () => subtitleSession.shiftOffset(step.delta),
             ),
-          TextButton(
-            onPressed: () => subtitleSession.setOffset(Duration.zero),
-            child: const Text('Reset (0.0s)'),
+          ListTile(
+            leading: const Icon(Icons.refresh),
+            title: const Text('Reset (0.0s)'),
+            onTap: () => subtitleSession.setOffset(Duration.zero),
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Done'),
+          ListTile(
+            leading: const Icon(Icons.check),
+            title: const Text('Done'),
+            onTap: () => Navigator.pop(ctx),
           ),
         ],
       ),
-    ));
+    )));
     if (!mounted || closed) return;
     final offsetMs = subtitleSession.offset.inMilliseconds;
     manualSubtitleChoice = {
@@ -1249,11 +1270,11 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     if (mounted && !closed) setState(() {});
   }
   Future<void> chooseSubtitleSize() async {
-    final value=await settingsDialog<int>((ctx)=>SimpleDialog(title:const Text('Subtitle size'),children:[
+    final value=await playerPanel<int>('Subtitle size',Builder(builder:(ctx)=>Column(mainAxisSize:MainAxisSize.min,children:[
       for(var i=0;i<subtitleSizes.length;i++)
-        TextButton(autofocus:i==subtitleSize,onPressed:()=>Navigator.pop(ctx,i),
-          child:Text(subtitleSizes[i]+(i==subtitleSize?' (selected)':''),style:TextStyle(fontSize:16.0+i*3))),
-    ]));
+        ListTile(autofocus:i==subtitleSize,title:Text(subtitleSizes[i],style:TextStyle(fontSize:16.0+i*3)),
+          trailing:i==subtitleSize?const Icon(Icons.check):null,onTap:()=>Navigator.pop(ctx,i)),
+    ])));
     if(value==null||!mounted||closed)return;
     await widget.history.prefs.setInt(AppPreferences.subtitleSizeKey,value);
     if(mounted&&!closed)setState((){});
