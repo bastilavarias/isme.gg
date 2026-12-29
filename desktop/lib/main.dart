@@ -39,6 +39,7 @@ import 'package:ismegg/whats_new/releases/v0_5_3.dart';
 import 'package:ismegg/whats_new/releases/v0_5_4.dart';
 import 'package:ismegg/whats_new/releases/v0_6_0.dart';
 import 'package:ismegg/whats_new/releases/v0_6_1.dart';
+import 'package:ismegg/whats_new/releases/v0_6_2.dart';
 import 'package:ismegg/holiday/holiday_screen.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -222,7 +223,11 @@ class _DesktopHomeState extends State<DesktopHome>{
     }
     try{
       // Version-specific owner-approved content on fresh install or upgrade.
-      if(DesktopUpdates.version==holidayReleaseVersion){
+      if(DesktopUpdates.version=='0.6.2'&&(previous==null||DesktopUpdates.isUpgrade(previous,DesktopUpdates.version))){
+        if(!canOfferUpdate)return;
+        await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>
+          buildV062(widget.prefs,DesktopUpdates.version,previous!=null,acknowledge));
+      }else if(DesktopUpdates.version==holidayReleaseVersion){
         await showHoliday(acknowledge);
       }else if(DesktopUpdates.version=='0.6.0'&&(previous==null||DesktopUpdates.isUpgrade(previous,DesktopUpdates.version))){
         if(!canOfferUpdate)return;

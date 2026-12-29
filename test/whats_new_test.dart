@@ -756,6 +756,35 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),40);
   });
+  testWidgets('v0.6.2 mobile shows approved subtitle modal and acknowledges once',(t)async{
+    final p=await open(t,version:'0.6.2',code:43,saved:{
+      WhatsNewController.acknowledgedKey:42,AppPreferences.pictureInPictureKey:false,
+    });
+    for(final label in ["What's New",'Cleaner, more accurate subtitles.','v0.6.2',
+      'Subtitle sync','Adjust subtitle timing (-1.0s to +1.0s steps, up to ±30s) live during playback.',
+      'Smarter subtitle selection','Keeps synced embedded subtitles on resumed videos, remembers your per-title choice and sync offset, and filters mismatched episodes/seasons.',
+      'Refined subtitle menu','Redesigned landscape side panel so you can adjust captions without leaving the video.','Continue']){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await confirm(t);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),43);
+    expect(AppPreferences.pictureInPicture(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.6.2 TV remote can acknowledge the modal',(t)async{
+    final p=await open(t,version:'0.6.2',code:43,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),43);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);
