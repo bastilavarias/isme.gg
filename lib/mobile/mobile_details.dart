@@ -123,8 +123,13 @@ class _MobileDetailsState extends State<MobileDetails>{
         if(movie.description.isNotEmpty)Text(movie.description,style:const TextStyle(fontSize:14,height:1.5)),
         const SizedBox(height:8),
         if(movie.episodic)Row(children:[
-          const Expanded(child:Text('Episodes',style:TextStyle(fontSize:20,fontWeight:FontWeight.w700))),
-          if(seasons.isNotEmpty)TextButton.icon(onPressed:chooseSeason,icon:const Icon(Icons.expand_more),label:Text(seasons.where((s)=>s.number==season).firstOrNull?.name??'Season')),
+          const Text('Episodes',maxLines:1,softWrap:false,style:TextStyle(fontSize:20,fontWeight:FontWeight.w700)),
+          const SizedBox(width:12),
+          if(seasons.isNotEmpty)Expanded(child:Align(alignment:Alignment.centerRight,child:TextButton.icon(
+            onPressed:chooseSeason,
+            icon:const Icon(Icons.expand_more),
+            label:Text(seasons.where((s)=>s.number==season).firstOrNull?.name??'Season',maxLines:1,overflow:TextOverflow.ellipsis),
+          ))),
         ]),
         if(movie.episodic&&widget.downloads!=null&&!widget.engine.tv&&season!=null&&!busy)
           Align(alignment:Alignment.centerLeft,child:TextButton.icon(
