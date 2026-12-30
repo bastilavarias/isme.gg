@@ -181,4 +181,32 @@ void main(){
     expect(engine.availabilityIds.last,'imdb:tt1234568:s2:e1');
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('long season name truncates without vertically squeezing Episodes heading',(tester)async{
+    SharedPreferences.setMockInitialValues({});
+    final engine=LongSeasonMobileTestEngine();addTearDown(engine.dispose);
+    final library=MobileLibrary(History.inMemory(await SharedPreferences.getInstance()));
+    tester.view.physicalSize=const Size(360,780);tester.view.devicePixelRatio=1;
+    addTearDown(tester.view.resetPhysicalSize);addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(theme:cinemaTheme(),home:MobileDetails(movie:MobileTestEngine.show,engine:engine,library:library)));
+    await tester.pumpAndSettle();
+    final heading=find.text('Episodes');
+    expect(heading,findsOneWidget);
+    final headingSize=tester.getSize(heading);
+    expect(headingSize.height,lessThan(40));
+    expect(headingSize.width,greaterThan(60));
+    final seasonLabel=find.text("Harry Potter and the Philosopher's Stone");
+    expect(seasonLabel,findsOneWidget);
+    final labelWidget=tester.widget<Text>(seasonLabel);
+    expect(labelWidget.maxLines,1);
+    expect(labelWidget.overflow,TextOverflow.ellipsis);
+    expect(tester.takeException(),isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}
+
+class LongSeasonMobileTestEngine extends MobileTestEngine {
+  @override Future<List<Season>> seasons(Movie show) async=>const [
+    Season(1,"Harry Potter and the Philosopher's Stone"),
+    Season(2,'Harry Potter and the Chamber of Secrets'),
+  ];
 }
