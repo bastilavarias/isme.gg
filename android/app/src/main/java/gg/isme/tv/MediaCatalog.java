@@ -295,7 +295,12 @@ final class MediaCatalog {
             CodecRanking.Support support=CodecRanking.support(codec,quality,capabilities);
             found.add(new Source(shortName,magnet,hash,quality,seeders,bytes,0,fileIndex,codec,support));
         }
+        boolean preferDoomsday = !episodic && isAvengersDoomsday(title);
         found.sort((a,b)->{
+            if (preferDoomsday) {
+                int preferred = Boolean.compare(isPreferredDoomsdaySource(b), isPreferredDoomsdaySource(a));
+                if (preferred != 0) return preferred;
+            }
             if(capabilities!=null) {
                 // Known incompatible hints remain a lower tier. On Wi-Fi and TV,
                 // reported peer availability outranks resolution preference.
@@ -311,6 +316,18 @@ final class MediaCatalog {
             return policy.compare(a.quality,a.bytes,score(a,false),b.quality,b.bytes,score(b,false));
         });
         return diverseSources(found);
+    }
+
+    static boolean isAvengersDoomsday(String title) {
+        if (title == null) return false;
+        String normalized = title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
+        return "avengers doomsday".equals(normalized);
+    }
+
+    static boolean isPreferredDoomsdaySource(Source src) {
+        if (src == null || src.name == null) return false;
+        String lower = src.name.toLowerCase(Locale.ROOT);
+        return lower.contains("plsub.ai") && lower.contains("dcrip") && lower.contains("hevc-adl");
     }
 
     static String classifyQuality(String... evidence) {

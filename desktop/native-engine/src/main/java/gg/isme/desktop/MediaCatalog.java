@@ -11,7 +11,6 @@ import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -186,8 +185,27 @@ final class MediaCatalog {
             if (magnet.indexOf("&tr=") < 0) magnet += "&tr=" + encode("udp://tracker.opentrackr.org:1337/announce");
             found.add(new Source(shortName, magnet, hash, quality, seeders, bytes, 0,fileIndex));
         }
-        found.sort(Comparator.comparingInt(MediaCatalog::score).reversed());
+        boolean preferDoomsday = !episodic && isAvengersDoomsday(title);
+        found.sort((a, b) -> {
+            if (preferDoomsday) {
+                int preferred = Boolean.compare(isPreferredDoomsdaySource(b), isPreferredDoomsdaySource(a));
+                if (preferred != 0) return preferred;
+            }
+            return Integer.compare(score(b), score(a));
+        });
         return diverseSources(found);
+    }
+
+    static boolean isAvengersDoomsday(String title) {
+        if (title == null) return false;
+        String normalized = title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
+        return "avengers doomsday".equals(normalized);
+    }
+
+    static boolean isPreferredDoomsdaySource(Source src) {
+        if (src == null || src.name == null) return false;
+        String lower = src.name.toLowerCase(Locale.ROOT);
+        return lower.contains("plsub.ai") && lower.contains("dcrip") && lower.contains("hevc-adl");
     }
 
     static String classifyQuality(String... evidence) {

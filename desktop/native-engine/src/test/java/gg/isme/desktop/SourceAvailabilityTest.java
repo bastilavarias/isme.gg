@@ -58,6 +58,50 @@ class SourceAvailabilityTest {
         assertTrue(retained.stream().anyMatch(s->s.quality.equals("720p")));
         for(int i=0;i<retained.size();i++)assertEquals(i,retained.get(i).index);
     }
+    @Test void prefersPlsubHevcAdlDefaultOnlyForAvengersDoomsday() throws Exception {
+        String webripHash = "1".repeat(40);
+        String adlHash = "2".repeat(40);
+        var payload = new org.json.JSONObject()
+            .put("streams", new org.json.JSONArray()
+                .put(new org.json.JSONObject()
+                    .put("infoHash", webripHash)
+                    .put("title", "Avengers.Doomsday.2026.1080p.WEBRip.x264-RMXG.mp4\n👤 90"))
+                .put(new org.json.JSONObject()
+                    .put("infoHash", adlHash)
+                    .put("title", "Avengers.Doomsday.2026.PLSUB.AI.1080p.10bit.DCRip.DD5.1.x265.HEVC-AdL.mkv\n👤 12")));
+
+        var doomsday = MediaCatalog.parseSources(payload, "Avengers: Doomsday", false);
+        assertEquals(2, doomsday.size());
+        assertEquals(adlHash + ":-1", doomsday.get(0).downloadKey());
+        assertEquals(0, doomsday.get(0).index);
+
+        var eligible = MediaCatalog.eligibleMovieSources(doomsday, "Avengers: Doomsday", "2026");
+        assertEquals(adlHash + ":-1", eligible.get(0).downloadKey());
+        assertEquals(0, eligible.get(0).index);
+
+        // Fallback when HEVC-AdL is absent from the scrape
+        var fallbackPayload = new org.json.JSONObject()
+            .put("streams", new org.json.JSONArray()
+                .put(new org.json.JSONObject()
+                    .put("infoHash", webripHash)
+                    .put("title", "Avengers.Doomsday.2026.1080p.WEBRip.x264-RMXG.mp4\n👤 90")));
+        var fallback = MediaCatalog.parseSources(fallbackPayload, "Avengers: Doomsday", false);
+        assertEquals(1, fallback.size());
+        assertEquals(webripHash + ":-1", fallback.get(0).downloadKey());
+
+        // Non-Doomsday movies keep normal ranking (x264 mp4 with more seeders outranks x265 HEVC-AdL)
+        var otherPayload = new org.json.JSONObject()
+            .put("streams", new org.json.JSONArray()
+                .put(new org.json.JSONObject()
+                    .put("infoHash", webripHash)
+                    .put("title", "Some.Other.Movie.2026.1080p.WEBRip.x264-RMXG.mp4\n👤 90"))
+                .put(new org.json.JSONObject()
+                    .put("infoHash", adlHash)
+                    .put("title", "Some.Other.Movie.2026.PLSUB.AI.1080p.10bit.DCRip.DD5.1.x265.HEVC-AdL.mkv\n👤 12")));
+        var other = MediaCatalog.parseSources(otherPayload, "Some Other Movie", false);
+        assertEquals(webripHash + ":-1", other.get(0).downloadKey());
+    }
+
     @Test void distinguishesEmptyFromFailure() {
         assertEquals("unavailable", SourceProviders.<Integer>inspect(p -> List.of(), n -> n > 0, 1000));
         assertEquals("unverified", SourceProviders.<Integer>inspect(p -> {
