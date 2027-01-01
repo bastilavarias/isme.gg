@@ -41,6 +41,7 @@ import 'package:ismegg/whats_new/releases/v0_6_0.dart';
 import 'package:ismegg/whats_new/releases/v0_6_1.dart';
 import 'package:ismegg/whats_new/releases/v0_6_2.dart';
 import 'package:ismegg/whats_new/releases/v0_6_3.dart';
+import 'package:ismegg/whats_new/releases/v0_6_4.dart';
 import 'package:ismegg/holiday/holiday_screen.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -224,7 +225,11 @@ class _DesktopHomeState extends State<DesktopHome>{
     }
     try{
       // Version-specific owner-approved content on fresh install or upgrade.
-      if(DesktopUpdates.version=='0.6.3'&&(previous==null||DesktopUpdates.isUpgrade(previous,DesktopUpdates.version))){
+      if(DesktopUpdates.version=='0.6.4'&&(previous==null||DesktopUpdates.isUpgrade(previous,DesktopUpdates.version))){
+        if(!canOfferUpdate)return;
+        await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>
+          buildV064(widget.prefs,DesktopUpdates.version,previous!=null,acknowledge));
+      }else if(DesktopUpdates.version=='0.6.3'&&(previous==null||DesktopUpdates.isUpgrade(previous,DesktopUpdates.version))){
         if(!canOfferUpdate)return;
         await showDialog<void>(context:context,barrierDismissible:false,builder:(_)=>
           buildV063(widget.prefs,DesktopUpdates.version,previous!=null,acknowledge));
