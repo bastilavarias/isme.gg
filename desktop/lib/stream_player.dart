@@ -12,6 +12,7 @@ import 'package:ismegg/playback_selection.dart';
 import 'package:ismegg/player_quality.dart';
 import 'package:ismegg/playback_recovery.dart';
 import 'package:ismegg/playback_core.dart';
+import 'package:ismegg/source_reports.dart';
 import 'package:ismegg/source_health.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -515,6 +516,9 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
   Future<void> switchBadSource()async{
     if(opening||qualitySwitching||sources.isEmpty)return;
     final current=activePlaybackSource?.index??source;
+    final currentKey=sourceKey(sources,current);
+    SourceReports.reportInBackground(
+      stateImdbId:latestMetrics['imdbId'],mediaId:widget.movie.id,downloadKey:currentKey);
     final next=playbackCore.switchBadSource(rows:sources,current:current,quality:requestedQuality);
     if(next==null){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No other sources available for this title.')));

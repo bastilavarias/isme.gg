@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'playback_recovery.dart';
 import 'playback_core.dart';
+import 'source_reports.dart';
 import 'subtitle_policy.dart';
 import 'playback_device_profile.dart';
 import 'media_identity.dart';
@@ -1383,6 +1384,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Future<void> switchBadSource()async{
     if(leaving||qualitySwitching||sources.isEmpty)return;
     final current=activePlaybackSource?.index??source;
+    final currentKey=sourceKey(sources,current);
+    SourceReports.reportInBackground(
+      stateImdbId:nativeState['imdbId'],mediaId:_movie.id,downloadKey:currentKey);
     final next=playbackCore.switchBadSource(
       rows:sources,current:current,quality:requestedQuality,preserveQuality:preserveSourceQuality);
     if(next==null){
