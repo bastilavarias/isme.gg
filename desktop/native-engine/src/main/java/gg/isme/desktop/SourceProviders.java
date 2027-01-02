@@ -1,8 +1,12 @@
 package gg.isme.desktop;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Fixed, client-side discovery priority. Never query a lower provider after success. */
 final class SourceProviders {
@@ -36,6 +40,89 @@ final class SourceProviders {
                 // A network error, rate limit or invalid response must not
                 // prevent the next independent provider from being tried.
             }
+        }
+        if (!responded) throw new IOException("Media source providers unavailable");
+        return Collections.emptyList();
+    }
+
+    /**
+     * Fan out to the top {@code parallelCount} providers concurrently within a bounded budget
+     * so sources that intermittently drop out of one scraper are merged from another.
+     * Falls back sequentially to remaining providers if the parallel batch yields no rows.
+     */
+    static <T> List<List<T>> mergeTopProviders(Lookup<T> lookup, int parallelCount,
+                                               long parallelBudgetMs, long deadline) throws Exception {
+        Provider[] all = Provider.values();
+        int batch = Math.max(1, Math.min(parallelCount, all.length));
+        @SuppressWarnings("unchecked")
+        final List<T>[] results = new List[batch];
+        final AtomicBoolean anyResponded = new AtomicBoolean(false);
+        final CountDownLatch latch = new CountDownLatch(batch);
+        final List<Thread> threads = new ArrayList<>(batch);
+
+        for (int i = 0; i < batch; i++) {
+            final int idx = i;
+            final Provider provider = all[i];
+            Thread worker = new Thread(() -> {
+                try {
+                    List<T> rows = lookup.resolve(provider);
+                    anyResponded.set(true);
+                    if (rows != null && !rows.isEmpty()) {
+                        results[idx] = rows;
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (Exception ignored) {
+                    // One provider failing must not block merging from peers.
+                } finally {
+                    latch.countDown();
+                }
+            }, "isme-provider-" + provider.name().toLowerCase(java.util.Locale.ROOT));
+            worker.setDaemon(true);
+            threads.add(worker);
+            worker.start();
+        }
+
+        long waitMs = parallelBudgetMs;
+        if (deadline != 0) {
+            long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
+            waitMs = Math.max(1L, Math.min(waitMs, remainingMs));
+        }
+        try {
+            latch.await(waitMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            for (Thread t : threads) t.interrupt();
+            Thread.currentThread().interrupt();
+            throw e;
+        }
+        for (Thread t : threads) {
+            if (t.isAlive()) t.interrupt();
+        }
+
+        List<List<T>> merged = new ArrayList<>();
+        for (int i = 0; i < batch; i++) {
+            if (results[i] != null && !results[i].isEmpty()) {
+                merged.add(results[i]);
+            }
+        }
+        if (!merged.isEmpty()) return merged;
+
+        boolean responded = anyResponded.get();
+        for (int i = batch; i < all.length; i++) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            if (deadline != 0 && System.nanoTime() >= deadline) break;
+            try {
+                List<T> rows = lookup.resolve(all[i]);
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                responded = true;
+                if (rows != null && !rows.isEmpty()) {
+                    merged.add(rows);
+                    return merged;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw e;
+            } catch (Exception ignored) { /* Try next fallback provider. */ }
         }
         if (!responded) throw new IOException("Media source providers unavailable");
         return Collections.emptyList();

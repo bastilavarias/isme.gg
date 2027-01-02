@@ -51,4 +51,24 @@ void main(){
     expect(await findNextEpisode(engine,episodeMovie(show,0,const Episode(number:1,title:'Special'))),isNull);
     expect(await findNextEpisode(engine,const Movie(id:'imdb:tt1234567',title:'Movie')),isNull);
   });
+  test('prebuffer window triggers at 90s remaining and SkipIntroPolicy skips +85s safely',(){
+    expect(NextEpisodeGate.withinPrebufferWindow(const Duration(minutes:22,seconds:29),const Duration(minutes:24)),isFalse);
+    expect(NextEpisodeGate.withinPrebufferWindow(const Duration(minutes:22,seconds:30),const Duration(minutes:24)),isTrue);
+    expect(NextEpisodeGate.withinPrebufferWindow(const Duration(minutes:23,seconds:45),const Duration(minutes:24)),isTrue);
+
+    expect(SkipIntroPolicy.visible(episodic:false,position:const Duration(seconds:30),
+      duration:const Duration(minutes:24),dismissed:false),isFalse);
+    expect(SkipIntroPolicy.visible(episodic:true,position:const Duration(seconds:3),
+      duration:const Duration(minutes:24),dismissed:false),isFalse);
+    expect(SkipIntroPolicy.visible(episodic:true,position:const Duration(seconds:25),
+      duration:const Duration(minutes:24),dismissed:false),isTrue);
+    expect(SkipIntroPolicy.visible(episodic:true,position:const Duration(seconds:25),
+      duration:const Duration(minutes:24),dismissed:true),isFalse);
+    expect(SkipIntroPolicy.visible(episodic:true,position:const Duration(minutes:3,seconds:5),
+      duration:const Duration(minutes:24),dismissed:false),isFalse);
+    expect(SkipIntroPolicy.targetPosition(const Duration(seconds:20),const Duration(minutes:24)),
+      const Duration(seconds:105));
+    expect(SkipIntroPolicy.targetPosition(const Duration(seconds:100),const Duration(seconds:120)),
+      const Duration(seconds:115));
+  });
 }

@@ -22,6 +22,23 @@ void main(){
     expect(core.identityRejected(rows,0),isTrue);
     expect(PlaybackCore().identityRejected(rows,0),isFalse);
   });
+  test('switchBadSource quarantines current source, prefers same quality, then falls back',(){
+    final core=PlaybackCore();
+    // Current is index 0 (1080p); next 1080p is index 2.
+    final first=core.switchBadSource(rows:rows,current:0,quality:'1080p');
+    expect(first,2);
+    expect(core.badSourceRejected(rows,0),isTrue);
+    expect(core.rank(rows).map((r)=>r['index']),isNot(contains(0)));
+    // Flagging index 2 exhausts 1080p, so it falls back to index 1 (720p).
+    final second=core.switchBadSource(rows:rows,current:2,quality:'1080p');
+    expect(second,1);
+    expect(core.badSourceRejected(rows,2),isTrue);
+    // Flagging the last remaining source returns null cleanly.
+    expect(core.switchBadSource(rows:rows,current:1,quality:'1080p'),isNull);
+    expect(core.rank(rows),isEmpty);
+    // Quarantining is scoped to the current player session.
+    expect(PlaybackCore().badSourceRejected(rows,0),isFalse);
+  });
   test('known duration rejection can recover once per eligible candidate, without accepting wrong media',(){
     final core=PlaybackCore();
     const expected=Duration(minutes:173);

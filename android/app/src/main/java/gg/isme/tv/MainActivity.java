@@ -177,6 +177,10 @@ public final class MainActivity extends FlutterActivity {
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         }
         updater = new UpdateFlow(this);
+        SourceRules.configure(
+            "https://isme-sources.techisnotconstant.shop/v1/source-rules",
+            new java.io.File(getCacheDir(), "source-rules-cache.json")
+        );
     }
     @Override public void configureFlutterEngine(FlutterEngine engine) {
         super.configureFlutterEngine(engine);

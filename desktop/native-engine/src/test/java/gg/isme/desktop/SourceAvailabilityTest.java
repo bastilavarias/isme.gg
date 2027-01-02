@@ -102,6 +102,90 @@ class SourceAvailabilityTest {
         assertEquals(webripHash + ":-1", other.get(0).downloadKey());
     }
 
+    @Test void sourceRulesRemoteFetchETagBlockingAndParallelMerge() throws Exception {
+        SourceRules.resetForTesting();
+        try {
+            String h1 = "a".repeat(40);
+            String h2 = "b".repeat(40);
+            String h3 = "c".repeat(40);
+
+            String rulesJson = """
+                {
+                  "schema": 1,
+                  "ttlSeconds": 600,
+                  "global": {
+                    "boostTokens": ["web-dl", "bluray"],
+                    "demoteTokens": ["hdtc", "line"],
+                    "blockTokens": ["cam"]
+                  },
+                  "titles": {
+                    "tt9999999": {
+                      "matchTitle": "example film",
+                      "prefer": [
+                        { "infoHash": "%s" },
+                        { "allTokens": ["dcprip", "rmteam"] }
+                      ],
+                      "blockHashes": ["%s"],
+                      "blockTokens": ["480p"]
+                    }
+                  }
+                }
+                """.formatted(h2, h3);
+
+            com.sun.net.httpserver.HttpServer srv = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            java.util.concurrent.atomic.AtomicInteger hits = new java.util.concurrent.atomic.AtomicInteger();
+            srv.createContext("/v1/source-rules", ex -> {
+                hits.incrementAndGet();
+                String inm = ex.getRequestHeaders().getFirst("If-None-Match");
+                ex.getResponseHeaders().set("ETag", "\"etag-v1\"");
+                if ("\"etag-v1\"".equals(inm)) {
+                    ex.sendResponseHeaders(304, -1);
+                } else {
+                    byte[] body = rulesJson.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    ex.sendResponseHeaders(200, body.length);
+                    ex.getResponseBody().write(body);
+                }
+                ex.close();
+            });
+            srv.start();
+            try {
+                String url = "http://127.0.0.1:" + srv.getAddress().getPort() + "/v1/source-rules";
+                assertTrue(SourceRules.fetchAndApply(url, null, true));
+                // Second fetch sends If-None-Match and receives 304 -> returns false
+                assertFalse(SourceRules.fetchAndApply(url, null, true));
+                assertEquals(2, hits.get());
+            } finally {
+                srv.stop(0);
+            }
+
+            // Provider 1 has h1 (high seeders) + h3 (blocked hash); Provider 2 has h2 (preferred hash) + h1 (higher seeders)
+            var p1 = List.of(
+                new MediaCatalog.Source("Example.Film.2026.1080p.WEB-DL.x264", "", h1, "1080p", 50, 2000, 0, -1),
+                new MediaCatalog.Source("Example.Film.2026.1080p.Blocked", "", h3, "1080p", 200, 2000, 1, -1)
+            );
+            var p2 = List.of(
+                new MediaCatalog.Source("Example.Film.2026.1080p.WEB-DL.x264", "", h1, "1080p", 80, 2000, 0, -1),
+                new MediaCatalog.Source("Example.Film.2026.1080p.Clean", "", h2, "1080p", 10, 2000, 1, -1)
+            );
+
+            var lists = SourceProviders.mergeTopProviders(provider -> {
+                if (provider == SourceProviders.Provider.TORRENTIO) return p1;
+                if (provider == SourceProviders.Provider.MEDIAFUSION) return p2;
+                return List.of();
+            }, 2, 2000L, SourceProviders.deadlineAfter(5000));
+
+            var merged = MediaCatalog.mergeAndRankSources(lists, "tt9999999", "Example Film", false);
+            assertEquals(2, merged.size());
+            // h2 is preferred by rule, h3 is blocked, h1 kept the higher seeder count (80) from provider 2
+            assertEquals(h2 + ":-1", merged.get(0).downloadKey());
+            assertEquals(h1 + ":-1", merged.get(1).downloadKey());
+            assertEquals(80, merged.get(1).seeders);
+        } finally {
+            SourceRules.resetForTesting();
+        }
+    }
+
     @Test void distinguishesEmptyFromFailure() {
         assertEquals("unavailable", SourceProviders.<Integer>inspect(p -> List.of(), n -> n > 0, 1000));
         assertEquals("unverified", SourceProviders.<Integer>inspect(p -> {

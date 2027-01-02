@@ -117,11 +117,19 @@ class DesktopNativeEngine {
     final rng=Random.secure();
     _token=List.generate(32,(_)=>rng.nextInt(256).toRadixString(16).padLeft(2,'0')).join();
     try{
+      final rulesUrl = const String.fromEnvironment(
+        'ISME_SOURCE_RULES_URL',
+        defaultValue: 'https://isme-sources.techisnotconstant.shop/v1/source-rules',
+      );
       final process=await Process.start(_javaExecutable(dir),[
         '-Dlibtorrent4j.jni.path=${nativeLibrary(dir).path}',
         '-cp','${dir.path}${sep}classes${Platform.isWindows?';':':'}${dir.path}${sep}dependency${sep}*',
         'gg.isme.desktop.DesktopServer',
-      ],environment:{'ISME_DESKTOP_TOKEN':_token,'ISME_DESKTOP_CACHE':cache.path});
+      ],environment:{
+        'ISME_DESKTOP_TOKEN':_token,
+        'ISME_DESKTOP_CACHE':cache.path,
+        if(rulesUrl.isNotEmpty)'ISME_SOURCE_RULES_URL':rulesUrl,
+      });
       _process=process;
       if(_closed){process.kill();await process.exitCode;try{await cache.delete(recursive:true);}catch(_){}throw StateError('Engine closed');}
       unawaited(process.stderr.drain<void>());

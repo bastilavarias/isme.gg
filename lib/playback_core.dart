@@ -17,11 +17,40 @@ class PlaybackCore {
   // Identity failures are not transient network failures. Keep them out of
   // this player's selectable candidates without altering native snapshot indices.
   final _rejectedIdentityKeys=<String>{};
+  // User-flagged bad rips (wrong language, cam audio, broken sync) quarantined for this session.
+  final _rejectedBadSourceKeys=<String>{};
   bool rejectIdentity(Iterable<dynamic> rows,int index){
     final key=sourceKey(rows,index);
     if(key==null||QualityChoice(null,index,key:key).indexIn(rows)!=index)return false;
     _rejectedIdentityKeys.add(key);
     return true;
+  }
+  bool rejectBadSource(Iterable<dynamic> rows,int index){
+    final key=sourceKey(rows,index);
+    if(key==null||QualityChoice(null,index,key:key).indexIn(rows)!=index)return false;
+    _rejectedBadSourceKeys.add(key);
+    health.record(key,successful:false);
+    return true;
+  }
+  bool badSourceRejected(Iterable<dynamic> rows,int index){
+    final key=sourceKey(rows,index);
+    return key!=null&&_rejectedBadSourceKeys.contains(key);
+  }
+  /// Quarantine the current source locally and return the next best alternative index.
+  /// Prefers the requested quality bucket first, then falls back to any remaining source.
+  int? switchBadSource({required Iterable<dynamic> rows,required int current,
+    String? quality,bool preserveQuality=false}) {
+    rejectBadSource(rows,current);
+    int? firstValid(String? targetQuality){
+      for(final row in rank(rows,quality:targetQuality,preserveQuality:preserveQuality)){
+        final index=row['index'];
+        if(index is! int||index==current)continue;
+        final key=sourceKey(rows,index);
+        if(key!=null&&QualityChoice(null,index,key:key).indexIn(rows)==index)return index;
+      }
+      return null;
+    }
+    return firstValid(quality)??(quality!=null?firstValid(null):null);
   }
   /// Only a native typed, candidate-local metadata failure from the matching
   /// movie session may enter recovery. Missing/ambiguous keys fail closed.
@@ -49,7 +78,8 @@ class PlaybackCore {
   }
   List<Map<String,dynamic>> rank(Iterable<dynamic> rows,{String? quality,bool preserveQuality=false}) =>
     health.rank(qualityCandidates(rows,quality).where((row)=>
-      !identityRejected(rows,row['index'] as int)).toList(),preserveQuality:preserveQuality);
+      !identityRejected(rows,row['index'] as int)&&
+      !badSourceRejected(rows,row['index'] as int)).toList(),preserveQuality:preserveQuality);
   void record(Iterable<dynamic> rows,int source,{required bool successful}) =>
     health.record(sourceKey(rows,source),successful:successful);
   int? next({required Iterable<dynamic> rows,required int current,required PlaybackFault fault,

@@ -58,4 +58,53 @@ void main(){
     expect(picked?.index,4);expect(picked?.exact,true);
     expect(tester.takeException(),isNull);
   });
+  test('sourceBadges parses clean/low-audio tiers, peer speed, file size, and recommended',(){
+    final clean=sourceBadges({
+      'name':'Avengers.Doomsday.2026.PLSUB.AI.1080p.10bit.DCRip.DD5.1.x265.HEVC-AdL',
+      'quality':'1080p','seeders':48,'bytes':1503238554,
+    },recommended:true);
+    expect(clean.map((b)=>b.label),['Recommended','Clean 1080p','Fast · 48 peers','1.4 GB']);
+    expect(clean[0].tone,SourceBadgeTone.accent);
+    expect(clean[1].tone,SourceBadgeTone.positive);
+
+    final cam=sourceBadges({
+      'name':'Avengers.Doomsday.2026.HDTC.LiNE.720p',
+      'quality':'720p','seeders':3,'bytes':734003200,
+    });
+    expect(cam.map((b)=>b.label),['Cam / Low Audio','Slow · 3 peers','700 MB']);
+    expect(cam[0].tone,SourceBadgeTone.warning);
+    expect(cam[1].tone,SourceBadgeTone.warning);
+
+    final fourK=sourceBadges({'name':'Movie.2026.2160p.WEB-DL.mkv','quality':'2160p','seeders':0,'bytes':0});
+    expect(fourK.map((b)=>b.label),['Clean 4K']);
+    expect(formatSourceBytes(null),isNull);
+    expect(formatSourceBytes(0),isNull);
+  });
+  testWidgets('advanced source list renders human-readable source badges',(tester)async{
+    final badgeRows=[
+      {
+        'index':0,'quality':'1080p','seeders':60,'bytes':1503238554,
+        'name':'Avengers.Doomsday.2026.PLSUB.AI.1080p.10bit.DCRip.HEVC-AdL',
+        'downloadKey':'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:0',
+      },
+      {
+        'index':1,'quality':'720p','seeders':2,'bytes':629145600,
+        'name':'Avengers.Doomsday.2026.HDTC.LiNE.720p',
+        'downloadKey':'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:0',
+      },
+    ];
+    await tester.pumpWidget(MaterialApp(theme:ThemeData.dark(),home:Scaffold(body:Builder(builder:(ctx)=>TextButton(
+      onPressed:()=>showPlayerPanel<QualityChoice>(ctx,title:'Quality',child:PlayerQualityMenu(rows:badgeRows,current:0)),
+      child:const Text('Open'))))));
+    await tester.tap(find.text('Open'));await tester.pumpAndSettle();
+    await tester.tap(find.text('Advanced source selection'));await tester.pumpAndSettle();
+    expect(find.text('Recommended'),findsOneWidget);
+    expect(find.text('Clean 1080p'),findsOneWidget);
+    expect(find.text('Fast · 60 peers'),findsOneWidget);
+    expect(find.text('1.4 GB'),findsOneWidget);
+    expect(find.text('Cam / Low Audio'),findsOneWidget);
+    expect(find.text('Slow · 2 peers'),findsOneWidget);
+    expect(find.text('600 MB'),findsOneWidget);
+    expect(tester.takeException(),isNull);
+  });
 }

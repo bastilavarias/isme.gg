@@ -43,6 +43,11 @@ public final class DesktopServer {
         }
         // Fail the handshake if the packaged JNI library cannot actually load.
         Class.forName("org.libtorrent4j.swig.libtorrent_jni");
+        String rulesUrl = System.getenv("ISME_SOURCE_RULES_URL");
+        if (rulesUrl != null && !rulesUrl.trim().isEmpty()) {
+            SourceRules.configure(rulesUrl.trim(), path.getParent() != null
+                ? path.getParent().resolve("source-rules-cache.json").toFile() : null);
+        }
         DesktopServer app = new DesktopServer(path.toFile(), token);
         Runtime.getRuntime().addShutdownHook(new Thread(app::close));
         app.start();

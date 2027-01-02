@@ -128,17 +128,25 @@ final class MediaCatalog {
     static List<Source> resolve(String imdbId, String title) throws Exception {
         boolean episodic=imdbId.matches("tt[0-9]{7,10}:[0-9]{1,5}:[0-9]{1,5}");
         if (!episodic&&!imdbId.matches("tt[0-9]{7,10}")) throw new IOException("Invalid media ID");
+        SourceRules.refreshAsync();
         String path = "/stream/" + (episodic ? "series" : "movie") + "/" + imdbId + ".json";
-        return SourceProviders.firstAvailable(provider -> {
-            JSONObject result = getJson(provider.base + path, 2 * 1024 * 1024, 4000, 6000);
-            return parseSources(result, title, episodic);
-        });
+        final long deadline = SourceProviders.deadlineAfter(15000);
+        List<List<Source>> providerLists = SourceProviders.mergeTopProviders(provider -> {
+            JSONObject result = getJson(provider.base + path, 2 * 1024 * 1024, 3500, 4500, deadline);
+            return parseSources(result, imdbId, title, episodic);
+        }, 2, 3500L, deadline);
+        return mergeAndRankSources(providerLists, imdbId, title, episodic);
     }
 
     static List<Source> parseSources(JSONObject result, String title, boolean episodic) throws Exception {
+        return parseSources(result, "", title, episodic);
+    }
+
+    static List<Source> parseSources(JSONObject result, String imdbId, String title, boolean episodic) throws Exception {
         JSONArray streams = result.optJSONArray("streams");
         List<Source> found = new ArrayList<>();
         if (streams == null) return found;
+        SourceRules rules = SourceRules.current();
         for (int i = 0; i < streams.length(); i++) {
             JSONObject stream = streams.optJSONObject(i);
             if (stream == null) continue;
@@ -166,6 +174,7 @@ final class MediaCatalog {
             if (bytes > MAX_BYTES&&(!episodic||fileIndex<0)) continue;
             String quality = classifyQuality(filename,shortName,stream.optString("name",""),release);
             if (release.toLowerCase(Locale.ROOT).matches("(?s).*(?:\\bcam\\b|telesync|hdcam).*")) continue;
+            if (!episodic && rules.isBlocked(imdbId, title, shortName, hash)) continue;
             int seeders = 0;
             java.util.regex.Matcher seedMatch = java.util.regex.Pattern.compile("👤\\s*(\\d+)").matcher(release);
             if (seedMatch.find()) {
@@ -185,27 +194,41 @@ final class MediaCatalog {
             if (magnet.indexOf("&tr=") < 0) magnet += "&tr=" + encode("udp://tracker.opentrackr.org:1337/announce");
             found.add(new Source(shortName, magnet, hash, quality, seeders, bytes, 0,fileIndex));
         }
-        boolean preferDoomsday = !episodic && isAvengersDoomsday(title);
+        return rankSources(found, imdbId, title, episodic);
+    }
+
+    static List<Source> mergeAndRankSources(List<List<Source>> providerLists, String imdbId, String title, boolean episodic) {
+        if (providerLists == null || providerLists.isEmpty()) return new ArrayList<>();
+        java.util.LinkedHashMap<String, Source> byKey = new java.util.LinkedHashMap<>();
+        SourceRules rules = SourceRules.current();
+        for (List<Source> rows : providerLists) {
+            if (rows == null) continue;
+            for (Source entry : rows) {
+                if (entry == null) continue;
+                if (!episodic && rules.isBlocked(imdbId, title, entry.name, entry.hash)) continue;
+                String key = entry.downloadKey();
+                Source existing = byKey.get(key);
+                if (existing == null || entry.seeders > existing.seeders ||
+                    (entry.seeders == existing.seeders && entry.bytes > existing.bytes)) {
+                    byKey.put(key, entry);
+                }
+            }
+        }
+        return rankSources(new ArrayList<>(byKey.values()), imdbId, title, episodic);
+    }
+
+    private static List<Source> rankSources(List<Source> found, String imdbId, String title, boolean episodic) {
+        SourceRules rules = SourceRules.current();
         found.sort((a, b) -> {
-            if (preferDoomsday) {
-                int preferred = Boolean.compare(isPreferredDoomsdaySource(b), isPreferredDoomsdaySource(a));
+            if (!episodic) {
+                int preferred = Integer.compare(
+                    rules.preferRank(imdbId, title, a.name, a.hash),
+                    rules.preferRank(imdbId, title, b.name, b.hash));
                 if (preferred != 0) return preferred;
             }
             return Integer.compare(score(b), score(a));
         });
         return diverseSources(found);
-    }
-
-    static boolean isAvengersDoomsday(String title) {
-        if (title == null) return false;
-        String normalized = title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
-        return "avengers doomsday".equals(normalized);
-    }
-
-    static boolean isPreferredDoomsdaySource(Source src) {
-        if (src == null || src.name == null) return false;
-        String lower = src.name.toLowerCase(Locale.ROOT);
-        return lower.contains("plsub.ai") && lower.contains("dcrip") && lower.contains("hevc-adl");
     }
 
     static String classifyQuality(String... evidence) {
@@ -283,7 +306,7 @@ final class MediaCatalog {
             "480p".equals(src.quality) ? 40 : 0;
         int codec = src.name.matches("(?i).*(?:x265|hevc|av1|hdr).*") ? -50 : 0;
         if (src.name.toLowerCase(Locale.ROOT).contains("mp4")) codec += 12;
-        return q + codec + Math.min(45, src.seeders) * 2;
+        return q + codec + Math.min(45, src.seeders) * 2 + SourceRules.current().tokenScoreAdjustment(src.name);
     }
 
     private static boolean containsTitle(String release, String title) {

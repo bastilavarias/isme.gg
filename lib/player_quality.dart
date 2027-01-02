@@ -44,6 +44,84 @@ List<QualityChoice> qualityOptions(Iterable<dynamic> rows)=>[
       QualityChoice(q,row['index'] as int,key:sourceKey(rows,row['index'] as int))
 ];
 
+enum SourceBadgeTone { accent, positive, warning, neutral }
+
+class SourceBadge {
+  final String label;
+  final SourceBadgeTone tone;
+  const SourceBadge(this.label, [this.tone = SourceBadgeTone.neutral]);
+}
+
+String? formatSourceBytes(Object? rawBytes) {
+  if (rawBytes is! num) return null;
+  final bytes = rawBytes.toDouble();
+  if (bytes <= 0) return null;
+  const gib = 1024 * 1024 * 1024;
+  const mib = 1024 * 1024;
+  if (bytes >= gib) return '${(bytes / gib).toStringAsFixed(1)} GB';
+  if (bytes >= mib) return '${(bytes / mib).round()} MB';
+  return null;
+}
+
+final _lowAudioPattern = RegExp(
+  r'(?<![a-z0-9])(?:hdtc|hdts|telesync|hdcam|cam|line|hi-ta-te)(?![a-z0-9])',
+  caseSensitive: false,
+);
+final _cleanReleasePattern = RegExp(
+  r'(?<![a-z0-9])(?:web-?dl|bluray|blu-?ray|bdrip|remux|dcrip|dcprip|hq-?clean)(?![a-z0-9])',
+  caseSensitive: false,
+);
+
+/// Parse raw provider metadata into scannable, human-readable pills.
+List<SourceBadge> sourceBadges(Map<String, dynamic> row, {bool recommended = false}) {
+  final badges = <SourceBadge>[];
+  if (recommended) badges.add(const SourceBadge('Recommended', SourceBadgeTone.accent));
+
+  final name = row['name']?.toString() ?? '';
+  final quality = sourceQuality(row);
+  final qualityLabel = quality == '2160p' ? '4K' : quality == '4320p' ? '8K' : quality;
+
+  if (_lowAudioPattern.hasMatch(name)) {
+    badges.add(const SourceBadge('Cam / Low Audio', SourceBadgeTone.warning));
+  } else if (_cleanReleasePattern.hasMatch(name)) {
+    badges.add(SourceBadge(quality == 'Unknown' ? 'Clean' : 'Clean $qualityLabel', SourceBadgeTone.positive));
+  } else if (quality != 'Unknown') {
+    badges.add(SourceBadge(qualityLabel));
+  }
+
+  final seeders = (row['seeders'] as num?)?.toInt() ?? 0;
+  if (seeders >= 25) {
+    badges.add(SourceBadge('Fast · $seeders peers', SourceBadgeTone.positive));
+  } else if (seeders > 0 && seeders < 5) {
+    badges.add(SourceBadge('Slow · $seeders peers', SourceBadgeTone.warning));
+  }
+
+  final sizeLabel = formatSourceBytes(row['bytes']);
+  if (sizeLabel != null) {
+    badges.add(SourceBadge(sizeLabel));
+  }
+  return badges;
+}
+
+class _SourceBadgeChip extends StatelessWidget {
+  final SourceBadge badge;
+  const _SourceBadgeChip(this.badge);
+  @override
+  Widget build(BuildContext context) {
+    final (bg, fg) = switch (badge.tone) {
+      SourceBadgeTone.accent => (const Color(0x33FF8617), const Color(0xFFFFA54D)),
+      SourceBadgeTone.positive => (const Color(0x2E34D399), const Color(0xFF6EE7B7)),
+      SourceBadgeTone.warning => (const Color(0x2EF59E0B), const Color(0xFFFCD34D)),
+      SourceBadgeTone.neutral => (const Color(0x1FFFFFFF), const Color(0xFFD6D3D1)),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
+      child: Text(badge.label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: fg)),
+    );
+  }
+}
+
 class PlayerQualityMenu extends StatefulWidget{
   final List<dynamic> rows;
   final int current;
@@ -76,10 +154,18 @@ class _PlayerQualityMenuState extends State<PlayerQualityMenu>{
           onTap:()=>setState(()=>advanced=true)),
       ]else...[
         ListTile(autofocus:true,leading:const Icon(Icons.arrow_back),title:const Text('Quality'),onTap:()=>setState(()=>advanced=false)),
-        for(final row in rows)ListTile(
-          title:Text(row['name']?.toString()??'Source',maxLines:3,overflow:TextOverflow.ellipsis),
-          trailing:row['index']==widget.current?const Icon(Icons.check):null,
-          onTap:()=>Navigator.pop(context,QualityChoice(null,row['index'] as int,exact:true,key:sourceKey(rows,row['index'] as int)))),
+        for(var i=0;i<rows.length;i++)Builder(builder:(ctx){
+          final row=rows[i];
+          final badges=sourceBadges(row,recommended:i==0);
+          return ListTile(
+            title:Text(row['name']?.toString()??'Source',maxLines:2,overflow:TextOverflow.ellipsis),
+            subtitle:badges.isEmpty?null:Padding(
+              padding:const EdgeInsets.only(top:6),
+              child:Wrap(spacing:6,runSpacing:4,children:[for(final b in badges)_SourceBadgeChip(b)]),
+            ),
+            trailing:row['index']==widget.current?const Icon(Icons.check):null,
+            onTap:()=>Navigator.pop(context,QualityChoice(null,row['index'] as int,exact:true,key:sourceKey(rows,row['index'] as int))));
+        }),
       ],
       if(rows.isEmpty)const Padding(padding:EdgeInsets.all(16),child:Text('No selectable sources available.')),
     ]);

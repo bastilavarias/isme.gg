@@ -125,12 +125,13 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   Duration? _expectedMovieRuntime;
   final _nextGate=NextEpisodeGate();
   final _watchClock=Stopwatch()..start();
-  final _nextFocus=FocusNode(debugLabel:'Play next episode'),_creditsFocus=FocusNode(debugLabel:'Watch credits');
+  final _nextFocus=FocusNode(debugLabel:'Play next episode'),_creditsFocus=FocusNode(debugLabel:'Watch credits'),
+    _skipIntroFocus=FocusNode(debugLabel:'Skip intro');
   Movie? _next;
   Timer? _countdownTimer;
   int? _countdown;
   bool _nextKnown=false,_nextChecking=false,_nextDismissed=false,_nearEnd=false,
-    _prepareRequested=false,_transitioning=false,_foreground=true;
+    _prepareRequested=false,_transitioning=false,_foreground=true,_introSkipped=false;
   int _nextFailures=0;
   DateTime? _lastNextFailure;
   Future<void> _prepOps=Future.value();
@@ -157,7 +158,16 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   void _resetNext(){
     _stopCountdown();_nextGate.reset();
     _next=null;_nextKnown=false;_nextChecking=false;_nextDismissed=false;_nearEnd=false;
-    _prepareRequested=false;_nextFailures=0;_lastNextFailure=null;
+    _prepareRequested=false;_nextFailures=0;_lastNextFailure=null;_introSkipped=false;
+  }
+  Future<void> _skipIntro(CinemaDecoder c)async{
+    if(_introSkipped||leaving)return;
+    final target=SkipIntroPolicy.targetPosition(c.value.position,c.value.duration);
+    setState(()=>_introSkipped=true);
+    try{
+      await c.seekTo(target);
+      if(mounted)notice('Skipped intro (+85s)');
+    }catch(_){}
   }
   Future<void> _lookupNext(int n) async{
     if(_nextKnown||_nextChecking||_nextFailures>=2)return;
@@ -196,9 +206,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       setState(()=>_nextDismissed=false);
     }
     if(_nextDismissed)return;
-    if((stable&&_autoplay)||near){
+    if((stable&&_autoplay)||near||(_autoplay&&NextEpisodeGate.withinPrebufferWindow(v.position,v.duration)&&!v.isBuffering&&v.isPlaying)){
       if(!_nextKnown)unawaited(_lookupNext(n));
-      if(stable&&_autoplay&&_next!=null&&!v.isBuffering)_queuePreparation(_movie,_next!,n);
+      if((stable||NextEpisodeGate.withinPrebufferWindow(v.position,v.duration))&&_autoplay&&_next!=null&&!v.isBuffering)_queuePreparation(_movie,_next!,n);
     }
   }
   void _maybeCountdown(){
@@ -381,9 +391,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
   final FocusNode backFocus=FocusNode(debugLabel:'Back'), debugFocus=FocusNode(debugLabel:'Diagnostics'),
     seekFocus=FocusNode(debugLabel:'Progress bar'), rewindFocus=FocusNode(debugLabel:'Rewind'),
     forwardFocus=FocusNode(debugLabel:'Forward'), ccFocus=FocusNode(debugLabel:'Subtitles'),
-    audioFocus=FocusNode(debugLabel:'Audio'), sourceFocus=FocusNode(debugLabel:'Source');
+    audioFocus=FocusNode(debugLabel:'Audio'), switchSourceFocus=FocusNode(debugLabel:'Switch source'),
+    sourceFocus=FocusNode(debugLabel:'Source');
   FocusNode? lastControl, lastBottom;
-  List<FocusNode> get bottomNodes=>[rewindFocus,playFocus,forwardFocus,ccFocus,audioFocus,sourceFocus,if(_showNext)...[_nextFocus,_creditsFocus]];
+  List<FocusNode> get bottomNodes=>[rewindFocus,playFocus,forwardFocus,ccFocus,audioFocus,if(sources.length>1)switchSourceFocus,sourceFocus,if(_showNext)...[_nextFocus,_creditsFocus]];
   List<FocusNode> get topNodes=>[backFocus,if(kDebugMode)debugFocus];
   int get subtitleSize=>AppPreferences.size(widget.history.prefs);
   static const subtitleSizes=AppPreferences.sizes;
@@ -1369,6 +1380,27 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       if(active(n+2)&&error==null)notice('Quality switch failed. Previous source restored.');
     }finally{qualitySwitching=false;}
   }
+  Future<void> switchBadSource()async{
+    if(leaving||qualitySwitching||sources.isEmpty)return;
+    final current=activePlaybackSource?.index??source;
+    final next=playbackCore.switchBadSource(
+      rows:sources,current:current,quality:requestedQuality,preserveQuality:preserveSourceQuality);
+    if(next==null){
+      notice('No other sources available for this title.');
+      return;
+    }
+    final nextRow=qualityCandidates(sources,null).where((r)=>r['index']==next).firstOrNull;
+    if(requestedQuality!=null&&nextRow!=null&&sourceQuality(nextRow)!=requestedQuality){
+      requestedQuality=null;
+    }
+    final c=player;
+    if(c!=null)resume=c.value.position;
+    notice('Switching to next source…');
+    qualitySwitching=true;
+    try{
+      await start(index:next,manual:false);
+    }finally{qualitySwitching=false;}
+  }
   Future<void> showPlayerSettings()async{
     final c=player,n=generation;
     if(c==null)return;
@@ -1380,6 +1412,9 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       ListTile(autofocus:true,leading:const Icon(Icons.signal_cellular_alt),title:const Text('Quality'),
         subtitle:Text(explicitSource?'Manual source':requestedQuality??'Automatic'),trailing:const Icon(Icons.chevron_right),
         onTap:()=>Navigator.pop(ctx,'quality')),
+      if(sources.length>1)ListTile(leading:const Icon(Icons.swap_horiz),title:const Text('Bad quality or audio? Switch source'),
+        subtitle:const Text('Skip this copy and try the next source'),
+        onTap:()=>Navigator.pop(ctx,'switch_bad')),
       ListTile(leading:const Icon(Icons.audiotrack),title:const Text('Audio'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'audio')),
       ListTile(leading:const Icon(Icons.closed_caption_outlined),title:const Text('Subtitles'),subtitle:Text(activeSubtitleLabel),
         trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'subtitles')),
@@ -1388,6 +1423,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
     ])));
     if(!active(n)||action==null)return;
     if(action=='quality')await chooseSource();
+    if(action=='switch_bad')await switchBadSource();
     if(action=='audio')await chooseAudio();
     if(action=='subtitles')await captions();
     if(action=='picture'){
@@ -1448,7 +1484,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       if(mounted)popCurrentPage(context);
     }
   }
-  @override void dispose(){unawaited(widget.engine.setPlaybackActive(false));HardwareKeyboard.instance.removeHandler(fallbackRemote);WidgetsBinding.instance.removeObserver(this);unawaited(shutdown());subtitleSession.dispose();unawaited(_restoreMobileDisplay());playerFocus.dispose();for(final node in [retryFocus,otherSourceFocus,playFocus,backFocus,debugFocus,seekFocus,rewindFocus,forwardFocus,ccFocus,audioFocus,sourceFocus,_nextFocus,_creditsFocus]){node.dispose();}super.dispose();}
+  @override void dispose(){unawaited(widget.engine.setPlaybackActive(false));HardwareKeyboard.instance.removeHandler(fallbackRemote);WidgetsBinding.instance.removeObserver(this);unawaited(shutdown());subtitleSession.dispose();unawaited(_restoreMobileDisplay());playerFocus.dispose();for(final node in [retryFocus,otherSourceFocus,playFocus,backFocus,debugFocus,seekFocus,rewindFocus,forwardFocus,ccFocus,audioFocus,switchSourceFocus,sourceFocus,_nextFocus,_creditsFocus,_skipIntroFocus]){node.dispose();}super.dispose();}
   String clock(Duration d){final h=d.inHours,m=d.inMinutes.remainder(60).toString().padLeft(2,'0'),s=d.inSeconds.remainder(60).toString().padLeft(2,'0');return h>0?'$h:$m:$s':'$m:$s';}
   Widget diagnosticsPanel(VideoPlayerValue? v){
     final position=v?.position??resume;
@@ -1614,6 +1650,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
       Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:[
         _touchButton('Subtitles',Icons.closed_caption_outlined,captions),
         _touchButton('Audio tracks',Icons.audiotrack,chooseAudio),
+        if(sources.length>1)_touchButton('Switch source',Icons.swap_horiz,()=>unawaited(switchBadSource())),
         _touchButton('Player settings',Icons.settings,showPlayerSettings),
         _touchButton(_mobileFullscreen?'Exit fullscreen':'Fullscreen',_mobileFullscreen?Icons.fullscreen_exit:Icons.fullscreen,()=>unawaited(_toggleFullscreen())),
       ]),
@@ -1638,6 +1675,7 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
           controlButton(forwardFocus,'Forward 10 seconds',Icons.forward_10,()=>seek(10)),
           controlButton(ccFocus,'Subtitles',Icons.closed_caption,captions),
           controlButton(audioFocus,'Audio tracks',Icons.audiotrack,chooseAudio),
+          if(sources.length>1)controlButton(switchSourceFocus,'Switch source',Icons.swap_horiz,()=>unawaited(switchBadSource())),
           controlButton(sourceFocus,'Player settings',Icons.settings,showPlayerSettings),
         ]),
       ])),top:false);
@@ -1693,6 +1731,10 @@ class _CinemaPlayerState extends State<CinemaPlayer> with WidgetsBindingObserver
               child:Container(color:const Color(0xCC000000),padding:const EdgeInsets.symmetric(horizontal:10,vertical:5),
                 child:Text(caption,textAlign:TextAlign.center,style:TextStyle(fontSize:captionFontSize,height:1.25))))),
           if(!widget.engine.tv&&!_touchLocked&&!_showNext)Center(child:_touchCenter(v)),
+          if(SkipIntroPolicy.visible(episodic:_episodic,position:v.position,duration:v.duration,dismissed:_introSkipped)&&!_showNext&&!busy&&(widget.engine.tv||!_touchLocked))
+            Positioned(right:widget.engine.tv?32:16,bottom:controls?(widget.engine.tv?132:118):24,
+              child:FilledButton.tonalIcon(focusNode:_skipIntroFocus,onPressed:()=>unawaited(_skipIntro(c)),
+                icon:const Icon(Icons.fast_forward_rounded,size:18),label:const Text('Skip Intro'))),
           if(widget.engine.tv||!_touchLocked)Positioned(left:0,right:0,bottom:0,child:playbackControls(c,v)),
         ]);}),
         if(!leaving&&!_inPip&&(widget.engine.tv||!_touchLocked))Positioned(left:0,top:0,right:0,child:controlOverlay(Container(

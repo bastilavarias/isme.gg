@@ -60,7 +60,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     return next!=null&&airDateHasPassed(next.airDate,DateTime.now())?next:null;
   }
   bool get autoplay=>widget.prefs.getBool('desktop.autoplayNext')??true;
-  bool ready=false,polling=false,opening=false,explicitSource=false,qualitySwitching=false;
+  bool ready=false,polling=false,opening=false,explicitSource=false,qualitySwitching=false,introSkipped=false,showSkipIntro=false;
   static final _sourceHealth=SourceHealth();
   final playbackCore=PlaybackCore(health:_sourceHealth);
   RecoveryBudget get recovery=>playbackCore.recovery;
@@ -91,6 +91,16 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     progress=player.stream.position.listen((position){
       if(ready&&playbackCore.progress.observe(position,playing:player.state.playing)){
         playbackCore.record(sources,source,successful:true);
+      }
+      if(ready){
+        final dur=player.state.duration;
+        final canSkip=SkipIntroPolicy.visible(
+          episodic:activeEpisode.isNotEmpty,position:position,duration:dur,dismissed:introSkipped);
+        if(canSkip!=showSkipIntro&&mounted)setState(()=>showSkipIntro=canSkip);
+        final cur=engine;
+        if(cur!=null&&NextEpisodeGate.withinPrebufferWindow(position,dur)){
+          unawaited(prepareNext(generation,cur));
+        }
       }
       if(!ready||(position.inSeconds-lastSaved).abs()<10)return;
       lastSaved=position.inSeconds;
@@ -252,7 +262,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     final saved=wasReady?saveResume():historyWrites;
     setState((){source=index;activePlaybackSource=null;ready=false;opening=true;status='resolving';
       preparedEpisode='';
-      if(episode!=null&&episode!=activeEpisode){activeEpisode=episode;sources=[];requestedQuality=null;lastSaved=0;wantsPlayback=true;}
+      if(episode!=null&&episode!=activeEpisode){activeEpisode=episode;sources=[];requestedQuality=null;lastSaved=0;wantsPlayback=true;introSkipped=false;showSkipIntro=false;}
       message=resetBudget?'Finding a compatible source':'Recovering playback…';peers=0;percent=0;countdownSeconds=0;latestMetrics={};nativeReadyMs=null;decoderOpenMs=null;playRequestMs=null;});
     try{
       await saved;
@@ -502,6 +512,28 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       }
     }finally{qualitySwitching=false;}
   }
+  Future<void> switchBadSource()async{
+    if(opening||qualitySwitching||sources.isEmpty)return;
+    final current=activePlaybackSource?.index??source;
+    final next=playbackCore.switchBadSource(rows:sources,current:current,quality:requestedQuality);
+    if(next==null){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('No other sources available for this title.')));
+      return;
+    }
+    final nextRow=qualityCandidates(sources,null).where((r)=>r['index']==next).firstOrNull;
+    if(requestedQuality!=null&&nextRow!=null&&sourceQuality(nextRow)!=requestedQuality){
+      requestedQuality=null;
+    }
+    if(ready){
+      final pos=player.state.position.inSeconds;
+      if(pos>0)lastSaved=pos;
+    }
+    if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Switching to next source…')));
+    qualitySwitching=true;
+    try{
+      await begin(next,manual:false);
+    }finally{qualitySwitching=false;}
+  }
   Future<void> showSettings()async{
     if(opening||settingsOpen)return;
     final gen=generation;
@@ -513,6 +545,8 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
       const Divider(),
       ListTile(autofocus:true,leading:const Icon(Icons.signal_cellular_alt),title:const Text('Quality'),
         subtitle:Text(explicitSource?'Manual source':requestedQuality??'Automatic'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'quality')),
+      if(sources.length>1)ListTile(leading:const Icon(Icons.swap_horiz),title:const Text('Bad quality or audio? Switch source'),
+        subtitle:const Text('Skip this copy and try the next source'),onTap:()=>Navigator.pop(ctx,'switch_bad')),
       if(ready)...[
         ListTile(leading:const Icon(Icons.speed),title:const Text('Speed'),subtitle:Text('${player.state.rate}×'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'speed')),
         ListTile(leading:const Icon(Icons.audiotrack),title:const Text('Audio'),trailing:const Icon(Icons.chevron_right),onTap:()=>Navigator.pop(ctx,'audio')),
@@ -524,6 +558,7 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     finally{settingsOpen=false;}
     if(!mounted||gen!=generation||action==null)return;
     if(action=='quality')await chooseQuality();
+    if(action=='switch_bad')await switchBadSource();
     if(action=='subtitles')await DesktopSubtitleButton(player:player,session:externalSubtitles).show(context);
     if(action=='audio'){
       final menu=PlaybackTrackMenu(player:player,subtitles:false,automaticAudio:audio);
@@ -558,12 +593,23 @@ class _DesktopStreamPlayerState extends State<DesktopStreamPlayer>{
     appBar:AppBar(backgroundColor:CinemaColors.black,title:Text(displayTitle),
       actions:[IconButton(tooltip:'Playback diagnostics',onPressed:()=>unawaited(showDiagnostics()),icon:const Icon(Icons.info_outline)),if(ready)...[
         PlaybackTrackMenu(player:player,subtitles:false,automaticAudio:audio),DesktopSubtitleButton(player:player,session:externalSubtitles),
+        if(sources.length>1)IconButton(tooltip:'Bad source? Switch to next',icon:const Icon(Icons.swap_horiz),
+          onPressed:opening||qualitySwitching?null:()=>unawaited(switchBadSource())),
         if(nextEpisode!=null)IconButton(tooltip:'Next episode',icon:const Icon(Icons.skip_next),
           onPressed:opening?null:()=>unawaited(begin(0,episode:nextEpisode!.id))),
       ],if(sources.isNotEmpty||ready)IconButton(tooltip:'Player settings',
         onPressed:opening?null:()=>unawaited(showSettings()),icon:const Icon(Icons.settings))]),
-    body:ready?Video(controller:video,fit:fillPicture?BoxFit.cover:BoxFit.contain,wakelock:DesktopPlaybackPreferences.awake(widget.prefs),
-      subtitleViewConfiguration:DesktopPlaybackPreferences.subtitles(widget.prefs)):
+    body:ready?Stack(fit:StackFit.expand,children:[
+      Video(controller:video,fit:fillPicture?BoxFit.cover:BoxFit.contain,wakelock:DesktopPlaybackPreferences.awake(widget.prefs),
+        subtitleViewConfiguration:DesktopPlaybackPreferences.subtitles(widget.prefs)),
+      if(showSkipIntro)Positioned(right:24,bottom:72,child:FilledButton.tonalIcon(
+        onPressed:(){
+          final target=SkipIntroPolicy.targetPosition(player.state.position,player.state.duration);
+          setState((){introSkipped=true;showSkipIntro=false;});
+          unawaited(player.seek(target));
+        },
+        icon:const Icon(Icons.fast_forward_rounded,size:18),label:const Text('Skip Intro'))),
+    ]):
       status!='error'&&status!='completed'?MinimalPlaybackLoading(
         caption:status=='ready'&&message!='Recovering playback…'?'Starting playback…':message,
         peerCaption:connectedPeerCaption(latestMetrics,unavailable:status=='recovering'||status=='resolving'),

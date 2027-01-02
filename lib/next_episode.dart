@@ -21,8 +21,29 @@ class NextEpisodeGate {
     stable+=elapsed;
     return position.inMilliseconds/duration.inMilliseconds>=.70&&stable>=const Duration(seconds:5);
   }
+  static const prebufferLead=Duration(seconds:90);
+  static bool withinPrebufferWindow(Duration position,Duration duration)=>
+    duration>Duration.zero&&position>=Duration.zero&&(duration-position)<=prebufferLead;
   static bool preview(Duration position,Duration duration)=>duration>Duration.zero&&
     position.inMilliseconds/duration.inMilliseconds>=.95;
+}
+
+/// Configurable client-side intro skip (+85s) shown during the opening window of episodes.
+class SkipIntroPolicy {
+  static const defaultSkip=Duration(seconds:85);
+  static const windowStart=Duration(seconds:5);
+  static const windowEnd=Duration(minutes:3);
+  static bool visible({required bool episodic,required Duration position,
+      required Duration duration,required bool dismissed}){
+    if(!episodic||dismissed)return false;
+    if(duration<=defaultSkip+const Duration(seconds:30))return false;
+    return position>=windowStart&&position<=windowEnd;
+  }
+  static Duration targetPosition(Duration position,Duration duration,{Duration skip=defaultSkip}){
+    final maxPos=duration>const Duration(seconds:5)?duration-const Duration(seconds:5):duration;
+    final target=position+skip;
+    return target>maxPos?maxPos:target;
+  }
 }
 
 class EpisodeIdentity {
