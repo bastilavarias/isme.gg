@@ -26,6 +26,7 @@ import 'releases/v0_6_1.dart';
 import 'releases/v0_6_2.dart';
 import 'releases/v0_6_3.dart';
 import 'releases/v0_6_4.dart';
+import 'releases/v0_7_0.dart';
 import 'releases/v2_0_1.dart';
 import 'releases/v2_1_0.dart';
 import 'releases/v2_1_1.dart';
@@ -61,6 +62,7 @@ const Map<String,WhatsNewBuilder> whatsNewRegistry={
   '0.6.2+43':buildV062,
   '0.6.3+44':buildV063,
   '0.6.4+45':buildV064,
+  '0.7.0+46':buildV070,
   '2.0.1+18':buildV201,
   '2.1.0+19':buildV210,
   '2.1.1+20':buildV211,

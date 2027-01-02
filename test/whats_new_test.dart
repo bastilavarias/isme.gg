@@ -843,6 +843,37 @@ void main(){
     expect(find.byType(AlertDialog),findsNothing);
     expect(p.getInt(WhatsNewController.acknowledgedKey),45);
   });
+  testWidgets('v0.7.0 mobile shows approved modal and acknowledges once',(t)async{
+    final p=await open(t,version:'0.7.0',code:46,saved:{
+      WhatsNewController.acknowledgedKey:45,AppPreferences.pictureInPictureKey:false,
+    });
+    for(final label in ["What's New",'Smarter source selection, faster switching, and binge upgrades.','v0.7.0',
+      'Live source rules & merged providers',
+      'Source badges & one-tap switching',
+      'Skip Intro & faster next episodes',
+      'Account-free LAN QR sync',
+      'Continue']){
+      expect(find.text(label),findsOneWidget);
+    }
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await confirm(t);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),46);
+    expect(AppPreferences.pictureInPicture(p),isFalse);
+    await t.tap(find.text('Open release'));await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+  });
+  testWidgets('v0.7.0 TV remote can acknowledge the modal',(t)async{
+    final p=await open(t,version:'0.7.0',code:46,size:const Size(960,540));
+    final button=find.byType(FilledButton);
+    expect(t.widget<FilledButton>(button).autofocus,isTrue);
+    expect(t.getRect(button).bottom,lessThan(540));
+    expect(t.takeException(),isNull);
+    await t.runAsync(()=>Future<void>.delayed(appBackGate.cooldown));
+    await t.sendKeyEvent(LogicalKeyboardKey.select);await t.pumpAndSettle();
+    expect(find.byType(AlertDialog),findsNothing);
+    expect(p.getInt(WhatsNewController.acknowledgedKey),46);
+  });
   testWidgets('preview leaves acknowledgment and preferences unchanged',(t)async{
     final p=await open(t,preview:true,saved:{AppPreferences.fastStartupKey:false});
     await confirm(t);
