@@ -39,6 +39,8 @@ type Service struct {
 	client          *http.Client
 	providers       []ProviderConfig
 	providerTimeout time.Duration
+	rules           *RulesStore
+	reports         *ReportStore
 	sf              singleflight.Group
 }
 
@@ -49,18 +51,38 @@ func NewService(cache *Cache, client *http.Client, providers []ProviderConfig, p
 	if providerTimeout <= 0 {
 		providerTimeout = defaultProviderWait
 	}
+	var reports *ReportStore
+	if cache != nil {
+		reports, _ = NewReportStore(cache, "")
+	}
 	return &Service{
 		cache:           cache,
 		client:          client,
 		providers:       providers,
 		providerTimeout: providerTimeout,
+		rules:           NewRulesStore("", defaultRulesReloadPeriod),
+		reports:         reports,
 	}
+}
+
+func (s *Service) SetReportStore(reports *ReportStore) {
+	s.reports = reports
+}
+
+func (s *Service) SetRulesStore(rules *RulesStore) {
+	if rules == nil {
+		s.rules = NewRulesStore("", defaultRulesReloadPeriod)
+		return
+	}
+	s.rules = rules
 }
 
 func (s *Service) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /readyz", s.handleReady)
+	mux.HandleFunc("GET /v1/source-rules", s.handleSourceRules)
+	mux.HandleFunc("POST /v1/source-reports", s.handleSourceReport)
 	mux.HandleFunc("GET /v1/sources/movie/{id}", s.handleMovieSources)
 	mux.HandleFunc("GET /v1/sources/tv/{id}/{season}/{episode}", s.handleTVSources)
 	mux.HandleFunc("GET /v1/availability/{kind}/{id}", s.handleAvailability)

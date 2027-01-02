@@ -18,6 +18,7 @@ services:
     environment:
       GOMEMLIMIT: 128MiB
       SOURCES_DB: /data/sources.db
+      SOURCE_RULES_PATH: /config/source-rules.json
       PROVIDER_TIMEOUT_MS: "${PROVIDER_TIMEOUT_MS:-4000}"
       TORRENT_ADDONS: "${TORRENT_ADDONS:-https://torrentio.strem.fun,https://mediafusionfortheweebs.midnightignite.me,https://comet.feels.legal,https://peerflix.mov}"
       HTTP_ADDONS: "${HTTP_ADDONS:-}"
@@ -25,6 +26,7 @@ services:
       TORZNAB_API_KEY: "${TORZNAB_API_KEY:-}"
     volumes:
       - sources-data:/data
+      - ./source-rules.json:/config/source-rules.json:ro
     tmpfs:
       - /tmp:size=16m,mode=1777
     logging:

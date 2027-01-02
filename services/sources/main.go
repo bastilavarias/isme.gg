@@ -47,6 +47,11 @@ func main() {
 	}
 
 	svc := NewService(cache, client, providers, timeout)
+	rulesPath := os.Getenv("SOURCE_RULES_PATH")
+	if rulesPath == "" {
+		rulesPath = "/config/source-rules.json"
+	}
+	svc.SetRulesStore(NewRulesStore(rulesPath, defaultRulesReloadPeriod))
 	listenAddr := os.Getenv("LISTEN_ADDR")
 	if listenAddr == "" {
 		listenAddr = ":8080"

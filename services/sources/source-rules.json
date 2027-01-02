@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "updatedAt": "2027-01-02T05:55:00Z",
+  "ttlSeconds": 900,
+  "global": {
+    "boostTokens": ["dcrip", "hq-clean", "web-dl", "bluray"],
+    "demoteTokens": ["hdtc", "hdts", "line", "hi-ta-te"],
+    "blockTokens": ["cam", "hdcam", "telesync"]
+  },
+  "titles": {
+    "tt21357150": {
+      "matchTitle": "avengers doomsday",
+      "prefer": [
+        { "allTokens": ["plsub.ai", "dcrip", "hevc-adl"] },
+        { "allTokens": ["dcprip", "rmteam"] }
+      ],
+      "blockHashes": [],
+      "blockTokens": ["480p", "hdtc"]
+    }
+  }
+}

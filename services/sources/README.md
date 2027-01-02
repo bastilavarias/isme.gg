@@ -18,6 +18,8 @@ Point a Cloudflare Tunnel subdomain at `192.168.1.109:18772`, then pass `--dart-
 
 - `GET /healthz` — liveness
 - `GET /readyz` — SQLite cache readiness + configured provider count
+- `GET /v1/source-rules` — hot-reloading source ranking/blocking rules with `ETag` / `304 Not Modified` (merges crowd-demoted hashes)
+- `POST /v1/source-reports` — anonymous IP-rate-limited bad-source reports (`{ imdbId, infoHash, reason }`); auto-demotes hashes hitting the 24h threshold
 - `GET /v1/sources/movie/{imdbId}` — parallel fan-out, merged & ranked (`torrent` first, `http` fallback)
 - `GET /v1/sources/tv/{imdbId}/{season}/{episode}` — episodic parallel fan-out
 - `GET /v1/availability/{kind}/{id}` — availability status (`found`, `limited`, `unavailable`, `unverified`)
